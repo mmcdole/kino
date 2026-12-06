@@ -16,7 +16,7 @@ func (m *Model) collection(r catalog.Collection) catalog.State {
 // librariesKnown reports whether the model has a library list to check
 // library-scoped collections against.
 func (m *Model) librariesKnown() bool {
-	return m.collection(catalog.Collection{Kind: catalog.Libraries}).Known
+	return m.collection(catalog.Libraries()).Known
 }
 
 func (m *Model) loadCollection(r catalog.Collection, policy catalog.Policy, background bool) tea.Cmd {
@@ -72,17 +72,17 @@ func (m *Model) applyState(st catalog.State) tea.Cmd {
 	if st.Fetching && st.Attempt != prev.Attempt {
 		cmds = append(cmds, showLoadingCmd(key, st.Attempt))
 	}
-	changed := st.Known && (!prev.Known || st.Snapshot.Revision != prev.Snapshot.Revision)
+	changed := st.Known && (!prev.Known || st.Revision != prev.Revision)
 	if changed {
-		m.project(r, st.Snapshot)
+		m.project(r, st)
 	}
-	if r.Kind == catalog.Libraries && changed && (!prev.Known || st.Snapshot.Validated) {
-		if st.Snapshot.Validated {
+	if r.Kind == catalog.KindLibraries && changed && (!prev.Known || st.Validated) {
+		if st.Validated {
 			m.pruneLibraryRequests()
 		}
 		cmds = append(cmds, m.syncLibraries(catalog.Revalidate))
 	}
-	if changed && st.Snapshot.Validated {
+	if changed && st.Validated {
 		m.pruneNavigation()
 	}
 	if st.Known {
@@ -92,12 +92,12 @@ func (m *Model) applyState(st catalog.State) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// project shows a snapshot in every column displaying its collection and
+// project shows state items in every column displaying its collection and
 // feeds library contents to the search index.
-func (m *Model) project(r catalog.Collection, snapshot catalog.Snapshot) {
-	if r.Kind == catalog.Libraries {
+func (m *Model) project(r catalog.Collection, st catalog.State) {
+	if r.Kind == catalog.KindLibraries {
 		m.libraries = nil
-		for _, item := range snapshot.Items {
+		for _, item := range st.Items {
 			if lib, ok := item.(*media.Library); ok {
 				m.libraries = append(m.libraries, *lib)
 			}
@@ -106,12 +106,12 @@ func (m *Model) project(r catalog.Collection, snapshot catalog.Snapshot) {
 	} else {
 		for _, col := range m.columns {
 			if col.collection.Key() == r.Key() {
-				col.ReplaceItems(snapshot.Items)
+				col.ReplaceItems(st.Items)
 			}
 		}
 	}
-	if r.Kind == catalog.Movies || r.Kind == catalog.Shows || r.Kind == catalog.Mixed {
-		m.searchIndex.ReplaceLibrary(r.LibraryID, snapshot.Revision, snapshot.Items)
+	if r.Kind == catalog.KindMovies || r.Kind == catalog.KindShows || r.Kind == catalog.KindMixed {
+		m.searchIndex.ReplaceLibrary(r.LibraryID, st.Revision, st.Items)
 		if m.overlay == overlaySearch {
 			m.refreshSearch()
 		}
@@ -123,10 +123,10 @@ func (m *Model) project(r catalog.Collection, snapshot catalog.Snapshot) {
 func (m *Model) syncLibraries(policy catalog.Policy) tea.Cmd {
 	var cmds []tea.Cmd
 	for _, lib := range m.libraries {
-		cmds = append(cmds, m.loadCollection(catalog.LibraryCollection(lib), policy, true))
+		cmds = append(cmds, m.loadCollection(catalog.Library(lib), policy, true))
 	}
 	if !m.opts.NoPlaylists {
-		cmds = append(cmds, m.loadCollection(catalog.Collection{Kind: catalog.Playlists}, policy, true))
+		cmds = append(cmds, m.loadCollection(catalog.Playlists(), policy, true))
 	}
 	return tea.Batch(cmds...)
 }
@@ -139,10 +139,10 @@ func (m *Model) topCollection() (catalog.Collection, bool) {
 }
 
 func (m *Model) collectionName(r catalog.Collection) string {
-	if r.Kind == catalog.Libraries {
+	if r.Kind == catalog.KindLibraries {
 		return "libraries"
 	}
-	if r.Kind == catalog.Playlists {
+	if r.Kind == catalog.KindPlaylists {
 		return "playlists"
 	}
 	for _, col := range m.columns {

@@ -17,14 +17,14 @@ import (
 
 func TestGlobalSearchTypingUpdatesImmediatelyAndStaysAnchored(t *testing.T) {
 	m := updateModel(testModel(t), tea.WindowSizeMsg{Width: 120, Height: 40})
-	r := catalog.LibraryCollection(m.libraries[0])
+	r := catalog.Library(m.libraries[0])
 	items := make([]media.ListItem, 15)
 	for i := range items {
 		title := fmt.Sprintf("Movie %02d", i)
 		items[i] = &media.Item{ID: title, Title: title, Type: media.TypeMovie}
 	}
 	st := state(r, 1)
-	st.Snapshot.Items = items
+	st.Items = items
 	m = publish(m, st)
 
 	m.handleGlobalSearch()
@@ -45,7 +45,7 @@ func TestGlobalSearchTypingUpdatesImmediatelyAndStaysAnchored(t *testing.T) {
 
 	// Background snapshot arrival updates an open search in place.
 	updated := state(r, 2)
-	updated.Snapshot.Items = []media.ListItem{&media.Item{ID: "mv", Title: "Movie Updated", Type: media.TypeMovie}}
+	updated.Items = []media.ListItem{&media.Item{ID: "mv", Title: "Movie Updated", Type: media.TypeMovie}}
 	m = publish(m, updated)
 	assertStable()
 	if !strings.Contains(ansi.Strip(m.View()), "Movie Updated") {
@@ -73,7 +73,7 @@ func TestSearchNavigationCompletesFromFreshCache(t *testing.T) {
 	svc := catalog.New(context.Background(), backend, mem)
 	defer svc.Close()
 	m.catalog = svc
-	r := catalog.LibraryCollection(m.libraries[0])
+	r := catalog.Library(m.libraries[0])
 	if err := mem.Put(r.Key(), cache.Entry{
 		Items: []media.ListItem{
 			&media.Item{ID: "first", Title: "First"},
@@ -99,18 +99,18 @@ func TestSearchNavigationCompletesFromFreshCache(t *testing.T) {
 // A show search result is selected in its library and then opened.
 func TestSearchNavigationOpensShow(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryCollection(m.libraries[0])
+	r := catalog.Library(m.libraries[0])
 	entry := search.Entry{Item: &media.Show{ID: "show", Title: "Show"}, LibraryID: r.LibraryID, Type: media.TypeShow}
 	m.navigateToSearchResult(entry)
 
 	st := state(r, 1)
-	st.Snapshot.Items = []media.ListItem{&media.Show{ID: "other", Title: "Other"}, &media.Show{ID: "show", Title: "Show"}}
+	st.Items = []media.ListItem{&media.Show{ID: "other", Title: "Other"}, &media.Show{ID: "show", Title: "Show"}}
 	m = publish(m, st)
 	if m.pendingSelect != nil {
 		t.Fatal("selection still pending after its content arrived")
 	}
 	seasons, ok := m.topCollection()
-	if !ok || seasons.Kind != catalog.Seasons || seasons.ShowID != "show" {
+	if !ok || seasons.Kind != catalog.KindSeasons || seasons.ShowID != "show" {
 		t.Fatalf("show not opened: %+v", seasons)
 	}
 }

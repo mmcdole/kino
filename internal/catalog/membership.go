@@ -28,7 +28,7 @@ func (s *Catalog) PlaylistMembership(ctx context.Context, itemID string) (Member
 	}
 	defer finish()
 
-	snapshot, err := s.Load(ctx, Collection{Kind: Playlists}, Revalidate)
+	snapshot, err := s.Load(ctx, Playlists(), Revalidate)
 	if err != nil {
 		return Membership{}, err
 	}
@@ -55,7 +55,7 @@ func (s *Catalog) PlaylistMembership(ctx context.Context, itemID string) (Member
 		}
 		wg.Go(func() {
 			defer func() { <-slots }()
-			items, err := s.Load(ctx, Collection{Kind: PlaylistItems, ID: playlist.ID}, Revalidate)
+			items, err := s.Load(ctx, PlaylistItems(playlist.ID), Revalidate)
 			present := slices.ContainsFunc(items.Items, func(item media.ListItem) bool { return item.GetID() == itemID })
 			mu.Lock()
 			defer mu.Unlock()

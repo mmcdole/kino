@@ -25,11 +25,11 @@ func TestCachedNavigationIsQuietAndHonorsCountPreference(t *testing.T) {
 		m := testModel(t)
 		m.libraryColumn().SetSize(40, 20)
 		m.libraryColumn().SetShowLibraryCounts(showCounts)
-		r := catalog.LibraryCollection(m.libraries[0])
+		r := catalog.Library(m.libraries[0])
 		m.pushColumn(r, "A")
 		req := m.requests.active[viewOwner(r)]
 		cached := state(r, 1, "one", "two")
-		cached.Snapshot.Validated = false
+		cached.Validated = false
 		m = publish(m, cached)
 		m = updateModel(m, loadDoneMsg{Request: req})
 		row := m.libraryColumn().View(true)
@@ -47,7 +47,7 @@ func TestCachedNavigationIsQuietAndHonorsCountPreference(t *testing.T) {
 
 func TestNetworkIndicatorIsDelayedAndLateTimerCannotReviveIt(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryCollection(m.libraries[0])
+	r := catalog.Library(m.libraries[0])
 	m.pushColumn(r, "A")
 	m = publish(m, fetching(catalog.State{Collection: r}, 1))
 	if m.activeSyncCount() != 0 {
@@ -72,7 +72,7 @@ func TestNetworkIndicatorIsDelayedAndLateTimerCannotReviveIt(t *testing.T) {
 
 func TestProgressDoesNotReplaceCompleteCount(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryCollection(m.libraries[0])
+	r := catalog.Library(m.libraries[0])
 	m.pushColumn(r, "A")
 	st := fetching(state(r, 4, "one", "two"), 1)
 	m = showSpinner(m, st)
@@ -91,7 +91,7 @@ func TestProgressDoesNotReplaceCompleteCount(t *testing.T) {
 
 func TestErrorShowsRetryUntilValidatedResult(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryCollection(m.libraries[0])
+	r := catalog.Library(m.libraries[0])
 	m.pushColumn(r, "A")
 	m = updateModel(m, loadDoneMsg{Request: m.requests.active[viewOwner(r)], Err: media.ErrItemNotFound})
 	failed := state(r, 4, "one", "two")
@@ -108,7 +108,7 @@ func TestErrorShowsRetryUntilValidatedResult(t *testing.T) {
 
 func TestNetworkIndicatorTracksAllSubscribersAndNavigation(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryCollection(m.libraries[0])
+	r := catalog.Library(m.libraries[0])
 	m.pushColumn(r, "A")
 	m.loadCollection(r, catalog.Revalidate, true)
 	sync := m.requests.active[syncOwner(r)]
@@ -128,7 +128,7 @@ func TestSpinnerTicksOnlyWhileSomethingAnimates(t *testing.T) {
 	if _, cmd := m.Update(tickMsg{}); cmd != nil || m.ticking {
 		t.Fatal("idle model scheduled another tick")
 	}
-	r := catalog.Collection{Kind: catalog.Seasons, ID: "show", ShowID: "show", LibraryID: "a"}
+	r := catalog.Seasons("a", "show")
 	m.pushColumn(r, "Show")
 	m = showSpinner(m, fetching(catalog.State{Collection: r}, 1))
 	if !m.ticking {

@@ -42,8 +42,18 @@ type PlaylistBackend interface {
 	DeletePlaylist(ctx context.Context, playlistID string) error
 }
 
-// ErrNoPlaylists is a playlist load or write on a server without playlists.
-var ErrNoPlaylists = errors.New("this server has no playlists")
+// SummaryBackend is a Backend whose listings leave out synopses, so the
+// inspector asks for one item's at a time.
+type SummaryBackend interface {
+	GetSummary(ctx context.Context, itemID string) (string, error)
+}
+
+var (
+	// ErrNoPlaylists is a playlist load or write on a server without playlists.
+	ErrNoPlaylists = errors.New("this server has no playlists")
+	// ErrNoSummaries is a summary request on a server whose listings already carry them.
+	ErrNoSummaries = errors.New("this server lists summaries with items")
+)
 
 // Cache supports concurrent reads and stores immutable entries. Update
 // passes every entry mentioning one of matchIDs to fn and saves the results.

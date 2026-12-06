@@ -11,44 +11,44 @@ import (
 const pageSize = 50
 
 // fetch downloads col's complete item list from the server.
-func (s *Catalog) fetch(ctx context.Context, col Collection, progress progressFunc) ([]media.ListItem, error) {
+func (c *Catalog) fetch(ctx context.Context, col Collection, progress progressFunc) ([]media.ListItem, error) {
 	switch col.Kind {
-	case Libraries:
-		libs, err := s.backend.GetLibraries(ctx)
+	case KindLibraries:
+		libs, err := c.backend.GetLibraries(ctx)
 		return media.LibraryItems(libs), err
-	case Movies:
+	case KindMovies:
 		items, err := fetchAll(ctx, func(ctx context.Context, offset, limit int) ([]*media.Item, int, error) {
-			return s.backend.GetMovies(ctx, col.LibraryID, offset, limit)
+			return c.backend.GetMovies(ctx, col.LibraryID, offset, limit)
 		}, pageSize, progress)
 		return media.ListItems(items), err
-	case Shows:
+	case KindShows:
 		items, err := fetchAll(ctx, func(ctx context.Context, offset, limit int) ([]*media.Show, int, error) {
-			return s.backend.GetShows(ctx, col.LibraryID, offset, limit)
+			return c.backend.GetShows(ctx, col.LibraryID, offset, limit)
 		}, pageSize, progress)
 		return media.ListItems(items), err
-	case Mixed:
-		mb, ok := s.backend.(MixedBackend)
+	case KindMixed:
+		mb, ok := c.backend.(MixedBackend)
 		if !ok {
 			return nil, fmt.Errorf("this server does not support mixed libraries")
 		}
 		return fetchAll(ctx, func(ctx context.Context, offset, limit int) ([]media.ListItem, int, error) {
 			return mb.GetMixedContent(ctx, col.LibraryID, offset, limit)
 		}, pageSize, progress)
-	case Seasons:
-		items, err := s.backend.GetSeasons(ctx, col.ShowID)
+	case KindSeasons:
+		items, err := c.backend.GetSeasons(ctx, col.ShowID)
 		return media.ListItems(items), err
-	case Episodes:
-		items, err := s.backend.GetEpisodes(ctx, col.ID)
+	case KindEpisodes:
+		items, err := c.backend.GetEpisodes(ctx, col.ID)
 		return media.ListItems(items), err
-	case Playlists, PlaylistItems:
-		if s.playlists == nil {
+	case KindPlaylists, KindPlaylistItems:
+		if c.playlists == nil {
 			return nil, ErrNoPlaylists
 		}
-		if col.Kind == PlaylistItems {
-			items, err := s.playlists.GetPlaylistItems(ctx, col.ID)
+		if col.Kind == KindPlaylistItems {
+			items, err := c.playlists.GetPlaylistItems(ctx, col.ID)
 			return media.ListItems(items), err
 		}
-		items, err := s.playlists.GetPlaylists(ctx)
+		items, err := c.playlists.GetPlaylists(ctx)
 		return media.ListItems(items), err
 	default:
 		return nil, fmt.Errorf("unknown collection kind %d", col.Kind)

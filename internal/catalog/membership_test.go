@@ -43,7 +43,7 @@ func TestMembershipRevalidatesEvenFreshCachedItems(t *testing.T) {
 		calls.Add(1)
 		return []*media.Item{{ID: "movie"}}, nil
 	}})
-	mem.Put((Collection{Kind: PlaylistItems, ID: "p"}).Key(), cache.Entry{FetchedAt: time.Now()})
+	mem.Put(PlaylistItems("p").Key(), cache.Entry{FetchedAt: time.Now()})
 	result, err := svc.PlaylistMembership(context.Background(), "movie")
 	if err != nil || !result.Present["p"] || calls.Load() != 1 {
 		t.Fatalf("membership trusted stale cached absence: %+v %v", result, err)
@@ -57,7 +57,7 @@ func TestServerWithoutPlaylists(t *testing.T) {
 	if svc.HasPlaylists() {
 		t.Fatal("backend without playlist methods reported playlists")
 	}
-	if _, err := svc.Load(context.Background(), Collection{Kind: Playlists}, Revalidate); !errors.Is(err, ErrNoPlaylists) {
+	if _, err := svc.Load(context.Background(), Playlists(), Revalidate); !errors.Is(err, ErrNoPlaylists) {
 		t.Fatalf("load: %v", err)
 	}
 	if _, err := svc.Mutate(context.Background(), Mutation{Kind: MutationCreatePlaylist, Title: "x"}); !errors.Is(err, ErrNoPlaylists) {

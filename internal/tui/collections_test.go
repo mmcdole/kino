@@ -12,7 +12,7 @@ import (
 
 func TestFailureFromAbandonedViewCannotFailCurrentLoad(t *testing.T) {
 	m := testModel(t)
-	a, b := catalog.LibraryCollection(m.libraries[0]), catalog.LibraryCollection(m.libraries[1])
+	a, b := catalog.Library(m.libraries[0]), catalog.Library(m.libraries[1])
 	m.pushColumn(a, "A")
 	old := m.requests.active[viewOwner(a)]
 	m.handleBack()
@@ -28,11 +28,11 @@ func TestFailureFromAbandonedViewCannotFailCurrentLoad(t *testing.T) {
 
 func TestBackgroundCompletionUpdatesOpenCachedView(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryCollection(m.libraries[0])
+	r := catalog.Library(m.libraries[0])
 	m.pushColumn(r, "A")
 	view := m.requests.active[viewOwner(r)]
 	cached := state(r, 0, "old")
-	cached.Snapshot.Validated, cached.Fetching, cached.Attempt = false, true, 1
+	cached.Validated, cached.Fetching, cached.Attempt = false, true, 1
 	m = publish(m, cached)
 	col := m.topColumn()
 	if col.IsLoading() || !col.IsRefreshing() || col.ItemCount() != 1 {
@@ -56,7 +56,7 @@ func TestBackgroundCompletionUpdatesOpenCachedView(t *testing.T) {
 
 func TestRefreshFailureRetainsContentAndStopsSpinner(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryCollection(m.libraries[0])
+	r := catalog.Library(m.libraries[0])
 	m.pushColumn(r, "A")
 	req := m.requests.active[viewOwner(r)]
 	failed := state(r, 1, "old")
@@ -75,8 +75,8 @@ func TestRefreshFailureRetainsContentAndStopsSpinner(t *testing.T) {
 func TestColdStartupFailureKeepsRetryableRoot(t *testing.T) {
 	m := NewModel(context.Background(), nil, nil, nil, search.NewIndex(), Options{})
 	t.Cleanup(m.requests.cancel)
-	m.loadCollection(catalog.Collection{Kind: catalog.Libraries}, catalog.Revalidate, false)
-	r := catalog.Collection{Kind: catalog.Libraries}
+	m.loadCollection(catalog.Libraries(), catalog.Revalidate, false)
+	r := catalog.Libraries()
 	req := m.requests.active[viewOwner(r)]
 	m = updateModel(m, loadDoneMsg{Request: req, Err: media.ErrServerOffline})
 	if m.topColumn() == nil || m.topColumn().IsLoading() {

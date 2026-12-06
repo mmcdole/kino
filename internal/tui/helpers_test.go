@@ -3,10 +3,8 @@ package tui
 import (
 	"context"
 	"testing"
-	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
 	"github.com/mmcdole/kino/internal/search"
@@ -21,17 +19,13 @@ func testModel(t *testing.T) *Model {
 	return m
 }
 
-func snapshot(r catalog.Collection, revision uint64, ids ...string) catalog.Snapshot {
-	result := catalog.Snapshot{Revision: revision, Validated: true, Entry: cache.Entry{FetchedAt: time.Now()}}
-	for _, id := range ids {
-		result.Items = append(result.Items, &media.Item{ID: id, Title: id})
-	}
-	return result
-}
-
-// state is a published collection state holding a validated snapshot.
+// state is a published collection state holding validated items.
 func state(r catalog.Collection, revision uint64, ids ...string) catalog.State {
-	return catalog.State{Collection: r, Known: true, Snapshot: snapshot(r, revision, ids...)}
+	st := catalog.State{Collection: r, Revision: revision, Known: true, Validated: true}
+	for _, id := range ids {
+		st.Items = append(st.Items, &media.Item{ID: id, Title: id})
+	}
+	return st
 }
 
 func updateModel(m *Model, msg tea.Msg) *Model { m.Update(msg); return m }

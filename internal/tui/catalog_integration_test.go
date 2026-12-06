@@ -108,7 +108,7 @@ func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 	defer svc.Close()
 	m := testModel(t)
 	m.catalog = svc
-	r := catalog.LibraryCollection(m.libraries[0])
+	r := catalog.Library(m.libraries[0])
 	if err := store.Put(r.Key(), cache.Entry{
 		Items:     []media.ListItem{&media.Item{ID: "movie", Title: "Cached title"}},
 		FetchedAt: time.Now().Add(-time.Hour),

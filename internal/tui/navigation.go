@@ -26,13 +26,13 @@ type pendingSelect struct {
 // columnOptions describes what a column of each collection kind offers.
 func columnOptions(kind catalog.Kind) columnConfig {
 	switch kind {
-	case catalog.Movies, catalog.Mixed:
+	case catalog.KindMovies, catalog.KindMixed:
 		return columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle}
-	case catalog.Shows:
+	case catalog.KindShows:
 		return columnConfig{SortFields: showSortOptions(), DefaultSort: sortTitle}
-	case catalog.Episodes:
+	case catalog.KindEpisodes:
 		return columnConfig{SortFields: episodeSortOptions(), DefaultSort: sortEpisodeNum}
-	case catalog.PlaylistItems:
+	case catalog.KindPlaylistItems:
 		return columnConfig{ShowParent: true}
 	default:
 		return columnConfig{}
@@ -45,7 +45,7 @@ func (m *Model) pushColumn(r catalog.Collection, title string) tea.Cmd {
 	col.SetShowWatchStatus(m.opts.ShowWatchStatus)
 	m.columns = append(m.columns, col)
 	if st := m.collection(r); st.Known {
-		col.ReplaceItems(st.Snapshot.Items)
+		col.ReplaceItems(st.Items)
 	}
 	m.updateLayout()
 	return m.loadCollection(r, catalog.Browse, false)
@@ -60,19 +60,19 @@ func (m *Model) drillSelected() tea.Cmd {
 	switch item := top.SelectedItem().(type) {
 	case *media.Library:
 		if item.ID == playlistsLibraryID {
-			return m.pushColumn(catalog.Collection{Kind: catalog.Playlists}, "Playlists")
+			return m.pushColumn(catalog.Playlists(), "Playlists")
 		}
-		return m.pushColumn(catalog.LibraryCollection(*item), item.Name)
+		return m.pushColumn(catalog.Library(*item), item.Name)
 	case *media.Show:
-		return m.pushColumn(catalog.Collection{Kind: catalog.Seasons, ID: item.ID, LibraryID: parent.LibraryID, ShowID: item.ID}, item.Title)
+		return m.pushColumn(catalog.Seasons(parent.LibraryID, item.ID), item.Title)
 	case *media.Season:
 		title := fmt.Sprintf("%s - S%02d", item.ShowTitle, item.SeasonNum)
 		if item.SeasonNum == 0 {
 			title = item.ShowTitle + " - Specials"
 		}
-		return m.pushColumn(catalog.Collection{Kind: catalog.Episodes, ID: item.ID, LibraryID: parent.LibraryID, ShowID: parent.ShowID}, title)
+		return m.pushColumn(catalog.Episodes(parent.LibraryID, parent.ShowID, item.ID), title)
 	case *media.Playlist:
-		return m.pushColumn(catalog.Collection{Kind: catalog.PlaylistItems, ID: item.ID}, item.Title)
+		return m.pushColumn(catalog.PlaylistItems(item.ID), item.Title)
 	}
 	return nil
 }
@@ -128,7 +128,7 @@ func (m *Model) pruneNavigation() {
 	for i := 1; i < len(m.columns); i++ {
 		r := m.columns[i].collection
 		expected := r.ID
-		if r.Kind == catalog.Playlists {
+		if r.Kind == catalog.KindPlaylists {
 			expected = playlistsLibraryID
 		}
 		parent := m.columns[i-1]

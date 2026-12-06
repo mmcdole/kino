@@ -108,9 +108,9 @@ func (m *Model) renderFooter() string {
 	var center string
 	if r, ok := m.topCollection(); ok {
 		switch r.Kind {
-		case catalog.Playlists:
+		case catalog.KindPlaylists:
 			center = accentStyle.Render("x") + dimStyle.Render(" Delete")
-		case catalog.PlaylistItems:
+		case catalog.KindPlaylistItems:
 			center = accentStyle.Render("x") + dimStyle.Render(" Remove")
 		}
 	}

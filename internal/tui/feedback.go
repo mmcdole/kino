@@ -52,7 +52,7 @@ func (m *Model) updateCollectionFeedback(r catalog.Collection) {
 	}
 	feedback := collectionFeedback{
 		Pending: pending, Activity: activity, Error: st.Err,
-		Summary: collectionSummary{Count: len(st.Snapshot.Items), Known: st.Known, Stale: st.Snapshot.Stale || st.Err != nil},
+		Summary: collectionSummary{Count: len(st.Items), Known: st.Known, Stale: st.Stale || st.Err != nil},
 	}
 	for _, col := range m.columns {
 		if col.collection.Key() == key {

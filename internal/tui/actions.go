@@ -69,7 +69,7 @@ func (m *Model) handleAction(msg actionMsg) tea.Cmd {
 				break
 			}
 		}
-		if _, tracked := m.collections[r.Key()]; !tracked && !visible && r.Kind != catalog.Playlists {
+		if _, tracked := m.collections[r.Key()]; !tracked && !visible && r.Kind != catalog.KindPlaylists {
 			continue
 		}
 		// Reconciled snapshots arrive as published state. Collections the write
@@ -81,7 +81,7 @@ func (m *Model) handleAction(msg actionMsg) tea.Cmd {
 	}
 
 	if change.Applied && change.Mutation.Kind == catalog.MutationDeletePlaylist {
-		if r, ok := m.topCollection(); ok && r.Kind == catalog.PlaylistItems && r.ID == change.Mutation.PlaylistID {
+		if r, ok := m.topCollection(); ok && r.Kind == catalog.KindPlaylistItems && r.ID == change.Mutation.PlaylistID {
 			cmds = append(cmds, m.handleBack())
 		}
 	}

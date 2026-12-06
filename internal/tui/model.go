@@ -12,7 +12,7 @@ import (
 // Catalog is the collection data the TUI browses and changes. The TUI has no
 // cache or backend access: all data reaches the model through a scoped result.
 type Catalog interface {
-	Load(context.Context, catalog.Collection, catalog.Policy) (catalog.Snapshot, error)
+	Load(context.Context, catalog.Collection, catalog.Policy) (catalog.Result, error)
 	Updates(context.Context) ([]catalog.State, error)
 	Mutate(context.Context, catalog.Mutation) (catalog.Change, error)
 	PlaylistMembership(context.Context, string) (catalog.Membership, error)
@@ -117,7 +117,7 @@ func NewModel(ctx context.Context, svc Catalog, playback Playback, session Sessi
 		indicators:    make(map[string]uint64),
 		summaries:     make(map[string]string),
 	}
-	root := catalog.Collection{Kind: catalog.Libraries}
+	root := catalog.Libraries()
 	col := newListColumn("Libraries", columnConfig{})
 	col.collection = root
 	col.SetFeedback(collectionFeedback{Pending: true})
@@ -137,7 +137,7 @@ func (m *Model) topColumn() *listColumn {
 func (m *Model) Init() tea.Cmd {
 	return tea.Batch(
 		listen(m.catalog, m.requests.ctx),
-		m.loadCollection(catalog.Collection{Kind: catalog.Libraries}, catalog.Revalidate, false),
+		m.loadCollection(catalog.Libraries(), catalog.Revalidate, false),
 	)
 }
 

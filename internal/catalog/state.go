@@ -4,27 +4,28 @@ import (
 	"context"
 
 	"github.com/mmcdole/kino/internal/cache"
+	"github.com/mmcdole/kino/internal/media"
 )
 
-// State is the catalog's current view of one collection. Published snapshots
+// State is the catalog's current view of one collection. Published item slices
 // are never modified afterwards, so consumers may keep them without copying.
 type State struct {
 	Collection Collection
-	Snapshot   Snapshot
-	Known      bool // Snapshot holds data, from the cache or the server
+	Items      []media.ListItem
+	Revision   uint64
+	Known      bool // Items holds data, from the cache or the server
+	Validated  bool // checked against the server (including via count check)
+	Stale      bool
 	Fetching   bool // a server request for this collection is in flight
 	Attempt    uint64
 	Progress   Progress
 	Err        error // the last attempt's failure; only a validated result clears it
 }
 
-// Snapshot is one complete item list for a collection, with where it came
-// from and how far it can be trusted.
-type Snapshot struct {
-	cache.Entry
-	Revision uint64
-	// Validated is true only when this result was checked against the server.
-	// A count check can validate a payload that still comes from cache.
+// Result is one complete item list returned by Load, with freshness metadata.
+type Result struct {
+	Items     []media.ListItem
+	Revision  uint64
 	Validated bool
 	Stale     bool
 	// Warning means usable data was fetched but could not be persisted.
@@ -38,71 +39,77 @@ type Progress struct{ Loaded, Total int }
 // call, then returns the latest state of each changed collection. States are
 // complete, so a consumer that only keeps the latest never needs the ones in
 // between.
-func (s *Catalog) Updates(ctx context.Context) ([]State, error) {
+func (c *Catalog) Updates(ctx context.Context) ([]State, error) {
 	select {
-	case <-s.signal:
+	case <-c.signal:
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]State, 0, len(s.changed))
-	for key := range s.changed {
-		out = append(out, s.collections[key].state)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]State, 0, len(c.changed))
+	for key := range c.changed {
+		out = append(out, c.collections[key].state)
 	}
-	clear(s.changed)
+	clear(c.changed)
 	return out, nil
 }
 
-// publish records st as c's state, marks it changed and wakes Updates. It
-// never blocks. Callers hold s.mu.
-func (s *Catalog) publish(c *trackedCollection, st State) {
-	st.Fetching = c.flight != nil
-	c.state, c.published = st, true
-	s.changed[c.key] = struct{}{}
+// publish records st as tc's state, marks it changed and wakes Updates. It
+// never blocks. Callers hold c.mu.
+func (c *Catalog) publish(tc *trackedCollection, st State) {
+	st.Fetching = tc.flight != nil
+	tc.state, tc.published = st, true
+	c.changed[tc.key] = struct{}{}
 	select {
-	case s.signal <- struct{}{}:
+	case c.signal <- struct{}{}:
 	default:
 	}
 }
 
-// accept records snapshot if it is newer than the published one. A validated
-// snapshot clears the collection's error. Callers hold s.mu.
-func (s *Catalog) accept(col Collection, snapshot Snapshot) {
-	c := s.track(col.Key())
-	st := c.state
-	if st.Known && (snapshot.Revision < st.Snapshot.Revision ||
-		snapshot.Revision == st.Snapshot.Revision && snapshot.Stale == st.Snapshot.Stale && !snapshot.Validated) {
+// accept records entry and res if newer than the published state. A validated
+// result clears the collection's error. Callers hold c.mu.
+func (c *Catalog) accept(col Collection, entry cache.Entry, res Result) {
+	tc := c.track(col.Key())
+	st := tc.state
+	if st.Known && (res.Revision < st.Revision ||
+		res.Revision == st.Revision && res.Stale == st.Stale && !res.Validated) {
 		return
 	}
-	st.Collection, st.Snapshot, st.Known = col, snapshot, true
-	if snapshot.Validated {
+	tc.entry = entry
+	st.Collection = col
+	st.Items = res.Items
+	st.Revision = res.Revision
+	st.Known = true
+	st.Validated = res.Validated
+	st.Stale = res.Stale
+	if res.Validated {
 		st.Err = nil
 	}
-	s.publish(c, st)
+	c.publish(tc, st)
 }
 
-// startAttempt records a new server request for c. Callers hold s.mu.
-func (s *Catalog) startAttempt(c *trackedCollection) {
-	st := c.state
-	st.Collection = c.collection
+// startAttempt records a new server request for tc. Callers hold c.mu.
+func (c *Catalog) startAttempt(tc *trackedCollection) {
+	st := tc.state
+	st.Collection = tc.collection
 	st.Attempt++
 	st.Progress = Progress{}
-	s.publish(c, st)
+	c.publish(tc, st)
 }
 
-// refreshState republishes c after its flight or freshness changed.
-// Callers hold s.mu.
-func (s *Catalog) refreshState(c *trackedCollection, update func(*State)) {
-	st := c.state
-	if !c.published {
-		if !c.requested {
+// refreshState republishes tc after its flight or freshness changed.
+// Callers hold c.mu.
+func (c *Catalog) refreshState(tc *trackedCollection, update func(*State)) {
+	st := tc.state
+	if !tc.published {
+		if !tc.requested {
 			return // nothing has asked for this collection
 		}
-		st.Collection = c.collection
+		st.Collection = tc.collection
 	}
 	if update != nil {
 		update(&st)
 	}
-	s.publish(c, st)
+	c.publish(tc, st)
 }

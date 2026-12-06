@@ -136,7 +136,7 @@ func writeLabels(w io.Writer, entries []menu.Entry) error {
 // Only what was never cached, or everything with refresh, comes from the
 // server; kino's own browsing keeps the cache current.
 func listEntries(ctx context.Context, a *app, refresh bool) ([]menu.Entry, error) {
-	libs, err := a.load(ctx, catalog.Collection{Kind: catalog.Libraries}, refresh)
+	libs, err := a.load(ctx, catalog.Libraries(), refresh)
 	if err != nil {
 		return nil, fmt.Errorf("loading libraries: %w", err)
 	}
@@ -146,7 +146,7 @@ func listEntries(ctx context.Context, a *app, refresh bool) ([]menu.Entry, error
 		if !ok {
 			continue
 		}
-		items, err := a.load(ctx, catalog.LibraryCollection(*lib), refresh)
+		items, err := a.load(ctx, catalog.Library(*lib), refresh)
 		if err != nil {
 			return nil, fmt.Errorf("loading %s: %w", lib.Name, err)
 		}
@@ -155,22 +155,22 @@ func listEntries(ctx context.Context, a *app, refresh bool) ([]menu.Entry, error
 	return menu.Entries(libraries), nil
 }
 
-// load returns r's cached items when there are any, else asks the server.
-func (a *app) load(ctx context.Context, r catalog.Collection, refresh bool) ([]media.ListItem, error) {
+// load returns col's cached items when there are any, else asks the server.
+func (a *app) load(ctx context.Context, col catalog.Collection, refresh bool) ([]media.ListItem, error) {
 	if !refresh {
-		if entry, ok := a.cache.Get(r.Key()); ok {
-			return entry.Items, nil
+		if items, ok := a.catalog.Cached(col); ok {
+			return items, nil
 		}
 	}
 	policy := catalog.Revalidate
 	if refresh {
 		policy = catalog.Refresh
 	}
-	snapshot, err := a.catalog.Load(ctx, r, policy)
-	if err != nil && len(snapshot.Items) == 0 {
+	res, err := a.catalog.Load(ctx, col, policy)
+	if err != nil && len(res.Items) == 0 {
 		return nil, err
 	}
-	return snapshot.Items, nil
+	return res.Items, nil
 }
 
 func choose(ctx context.Context, a *app, line string, asURL, refresh bool) error {
@@ -213,10 +213,9 @@ func playable(ctx context.Context, a *app, entry menu.Entry, launcher []string) 
 		// The menu came from the cache; the resume point must not. Browse
 		// trusts a library fetched in the last few minutes and otherwise
 		// fetches it again.
-		r := catalog.LibraryCollection(entry.Library)
-		snapshot, err := a.catalog.Load(ctx, r, catalog.Browse)
+		res, err := a.catalog.Load(ctx, catalog.Library(entry.Library), catalog.Browse)
 		if err == nil {
-			for _, item := range snapshot.Items {
+			for _, item := range res.Items {
 				if fresh, ok := item.(*media.Item); ok && fresh.ID == v.ID {
 					return fresh, nil
 				}
@@ -258,19 +257,17 @@ func playable(ctx context.Context, a *app, entry menu.Entry, launcher []string) 
 
 // loadSeasons fetches a show's seasons and episodes with current watch state.
 func loadSeasons(ctx context.Context, a *app, lib media.Library, show *media.Show) ([]menu.Season, error) {
-	r := catalog.Collection{Kind: catalog.Seasons, ID: show.ID, LibraryID: lib.ID, ShowID: show.ID}
-	snapshot, err := a.catalog.Load(ctx, r, catalog.Revalidate)
+	res, err := a.catalog.Load(ctx, catalog.Seasons(lib.ID, show.ID), catalog.Revalidate)
 	if err != nil {
 		return nil, fmt.Errorf("loading %s's seasons: %w", show.Title, err)
 	}
 	var seasons []menu.Season
-	for _, item := range snapshot.Items {
+	for _, item := range res.Items {
 		season, ok := item.(*media.Season)
 		if !ok {
 			continue
 		}
-		r := catalog.Collection{Kind: catalog.Episodes, ID: season.ID, LibraryID: lib.ID, ShowID: show.ID}
-		eps, err := a.catalog.Load(ctx, r, catalog.Revalidate)
+		eps, err := a.catalog.Load(ctx, catalog.Episodes(lib.ID, show.ID, season.ID), catalog.Revalidate)
 		if err != nil {
 			return nil, fmt.Errorf("loading %s %s: %w", show.Title, season.Title, err)
 		}

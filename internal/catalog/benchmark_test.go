@@ -24,7 +24,7 @@ func BenchmarkCachedLibraries(b *testing.B) {
 			for i := range items {
 				items[i] = &media.Item{ID: fmt.Sprint(i), Title: "Movie title"}
 			}
-			r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
+			r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
 			if err := store.Put(r.Key(), cache.Entry{Items: items, FetchedAt: time.Now()}); err != nil {
 				b.Fatal(err)
 			}

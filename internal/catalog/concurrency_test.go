@@ -28,8 +28,8 @@ func (c *gatedCache) Get(key string) (cache.Entry, bool) {
 
 func TestCacheDecodeDoesNotBlockUnrelatedLoads(t *testing.T) {
 	mem := cache.NewMemory()
-	a := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
-	b := Collection{Kind: Movies, ID: "b", LibraryID: "b"}
+	a := Collection{Kind: KindMovies, ID: "a", LibraryID: "a"}
+	b := Collection{Kind: KindMovies, ID: "b", LibraryID: "b"}
 	for _, r := range []Collection{a, b} {
 		if err := mem.Put(r.Key(), cache.Entry{FetchedAt: time.Now()}); err != nil {
 			t.Fatal(err)
@@ -55,23 +55,23 @@ func TestCacheDecodeDoesNotBlockUnrelatedLoads(t *testing.T) {
 
 func TestMutationDuringCacheDecodeRejectsOldPayload(t *testing.T) {
 	mem := cache.NewMemory()
-	r := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
+	r := Collection{Kind: KindMovies, ID: "a", LibraryID: "a"}
 	if err := mem.Put(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
 		t.Fatal(err)
 	}
 	gate := &gatedCache{Cache: mem, key: r.Key(), started: make(chan struct{}), release: make(chan struct{})}
 	svc := New(context.Background(), watchBackend{watch: func(context.Context) error { return nil }}, gate)
 	defer svc.Close()
-	done := make(chan Snapshot, 1)
-	go func() { snapshot, _ := svc.Load(context.Background(), r, Browse); done <- snapshot }()
+	done := make(chan Result, 1)
+	go func() { res, _ := svc.Load(context.Background(), r, Browse); done <- res }()
 	<-gate.started
 	change, err := svc.Mutate(context.Background(), Mutation{Kind: MutationWatch, ItemID: "movie", LibraryID: "a", Played: true})
 	close(gate.release)
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot := <-done
-	if !change.Applied || !snapshot.Items[0].(*media.Item).IsPlayed || snapshot.Revision != svc.state(r).Snapshot.Revision {
+	res := <-done
+	if !change.Applied || !res.Items[0].(*media.Item).IsPlayed || res.Revision != svc.state(r).Revision {
 		t.Fatal("cache payload decoded before the mutation escaped its revision fence")
 	}
 }
@@ -89,8 +89,8 @@ func (c *slowSaveCache) Put(key string, l cache.Entry) error {
 
 func TestSlowCacheWriteDoesNotBlockCacheHits(t *testing.T) {
 	mem := cache.NewMemory()
-	a := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
-	b := Collection{Kind: Movies, ID: "b", LibraryID: "b"}
+	a := Collection{Kind: KindMovies, ID: "a", LibraryID: "a"}
+	b := Collection{Kind: KindMovies, ID: "b", LibraryID: "b"}
 	if err := mem.Put(b.Key(), cache.Entry{FetchedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}

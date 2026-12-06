@@ -33,7 +33,7 @@ func latest(t *testing.T, svc *Catalog, r Collection, pred func(State) bool) Sta
 }
 
 func TestSlowConsumerStillSeesFinalState(t *testing.T) {
-	r := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
+	r := Collection{Kind: KindMovies, ID: "a", LibraryID: "a"}
 	backend := fakeBackend{}
 	backend.movies = func(context.Context) ([]*media.Item, int, error) {
 		return []*media.Item{{ID: "m"}}, 1, nil
@@ -45,13 +45,13 @@ func TestSlowConsumerStillSeesFinalState(t *testing.T) {
 		}
 	}
 	st := latest(t, svc, r, func(st State) bool { return !st.Fetching })
-	if !st.Known || !st.Snapshot.Validated || len(st.Snapshot.Items) != 1 || st.Snapshot.Revision != 50 {
+	if !st.Known || !st.Validated || len(st.Items) != 1 || st.Revision != 50 {
 		t.Fatalf("final state lost: %+v", st)
 	}
 }
 
 func TestCacheHitDoesNotClearErrorButValidatedResultDoes(t *testing.T) {
-	r := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
+	r := Collection{Kind: KindMovies, ID: "a", LibraryID: "a"}
 	fail := true
 	backend := fakeBackend{movies: func(context.Context) ([]*media.Item, int, error) {
 		if fail {
@@ -75,15 +75,15 @@ func TestCacheHitDoesNotClearErrorButValidatedResultDoes(t *testing.T) {
 	if _, err := svc.Load(context.Background(), r, Refresh); err != nil {
 		t.Fatal(err)
 	}
-	st = latest(t, svc, r, func(st State) bool { return !st.Fetching && st.Snapshot.Validated })
-	if st.Err != nil || st.Snapshot.Items[0].GetID() != "m" {
+	st = latest(t, svc, r, func(st State) bool { return !st.Fetching && st.Validated })
+	if st.Err != nil || st.Items[0].GetID() != "m" {
 		t.Fatalf("validated result did not replace the error: %+v", st)
 	}
 }
 
 func TestWatchPublishesPatchedSnapshot(t *testing.T) {
 	svc, mem := testCatalog(t, watchBackend{watch: func(context.Context) error { return nil }})
-	r := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
+	r := Collection{Kind: KindMovies, ID: "a", LibraryID: "a"}
 	if err := mem.Put(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -93,5 +93,5 @@ func TestWatchPublishesPatchedSnapshot(t *testing.T) {
 	if _, err := svc.Mutate(context.Background(), Mutation{Kind: MutationWatch, ItemID: "movie", LibraryID: "a", Played: true}); err != nil {
 		t.Fatal(err)
 	}
-	latest(t, svc, r, func(st State) bool { return st.Snapshot.Items[0].(*media.Item).IsPlayed })
+	latest(t, svc, r, func(st State) bool { return st.Items[0].(*media.Item).IsPlayed })
 }

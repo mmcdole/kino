@@ -80,8 +80,8 @@ func TestRefreshFencesOlderFetchAndSharesReplacement(t *testing.T) {
 		}
 		return []*media.Item{{ID: "new"}}, 1, nil
 	}})
-	r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
-	oldDone := make(chan Snapshot, 1)
+	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
+	oldDone := make(chan Result, 1)
 	go func() { snap, _ := svc.Load(context.Background(), r, Browse); oldDone <- snap }()
 	<-started
 	fresh, err := svc.Load(context.Background(), r, Refresh)
@@ -107,17 +107,17 @@ func TestConcurrentBrowseSharesFetch(t *testing.T) {
 		<-release
 		return []*media.Item{{ID: "new"}}, 1, nil
 	}})
-	r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
+	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
 	mem.Put(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "cached"}}})
-	result := make(chan Snapshot, 2)
+	result := make(chan Result, 2)
 	for range 2 {
 		go func() {
-			snap, _ := svc.Load(context.Background(), r, Browse)
-			result <- snap
+			res, _ := svc.Load(context.Background(), r, Browse)
+			result <- res
 		}()
 	}
 	waitSubscribers(t, svc, r, 2)
-	if st := svc.state(r); !st.Known || !st.Fetching || st.Snapshot.Items[0].GetID() != "cached" {
+	if st := svc.state(r); !st.Known || !st.Fetching || st.Items[0].GetID() != "cached" {
 		t.Fatalf("cached data and shared fetch not published: %+v", st)
 	}
 	close(release)
@@ -153,7 +153,7 @@ func TestLibraryContentAndWatchStateAgeSeparately(t *testing.T) {
 					return []*media.Item{{ID: "movie", IsPlayed: true}}, 1, nil
 				},
 			})
-			r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib", Version: test.version}
+			r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib", Version: test.version}
 			fetched := time.Now().Add(-test.age)
 			mem.Put(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, Version: 100, FetchedAt: fetched})
 			result, err := svc.Load(context.Background(), r, test.policy)
@@ -163,7 +163,7 @@ func TestLibraryContentAndWatchStateAgeSeparately(t *testing.T) {
 			if got := fetches.Load() == 1; got != test.wantFetch {
 				t.Fatalf("downloaded = %v, want %v", got, test.wantFetch)
 			}
-			if !test.wantFetch && (!result.Validated || !result.FetchedAt.Equal(fetched)) {
+			if !test.wantFetch && (!result.Validated || !svc.collections[r.Key()].entry.FetchedAt.Equal(fetched)) {
 				t.Fatal("count check did not validate, or renewed the list's age")
 			}
 			if test.wantFetch && !result.Items[0].(*media.Item).IsPlayed {
@@ -177,7 +177,7 @@ func TestFailedStartupAndRefreshPreserveCacheAndError(t *testing.T) {
 	for _, failure := range []error{media.ErrServerOffline, media.ErrAuthFailed, context.DeadlineExceeded} {
 		t.Run(failure.Error(), func(t *testing.T) {
 			svc, mem := testCatalog(t, fakeBackend{libraries: func(context.Context) ([]media.Library, error) { return nil, failure }})
-			r := Collection{Kind: Libraries}
+			r := Libraries()
 			mem.Put(r.Key(), cache.Entry{Items: []media.ListItem{&media.Library{ID: "lib"}}})
 			result, err := svc.Load(context.Background(), r, Refresh)
 			st := svc.state(r)
@@ -200,14 +200,14 @@ func TestCountValidationDoesNotExtendFreshness(t *testing.T) {
 			return []*media.Item{{ID: "movie"}}, 1, nil
 		},
 	})
-	r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
+	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
 	fetched := time.Now().Add(-time.Minute)
 	mem.Put(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: fetched})
-	result, err := svc.Load(context.Background(), r, Revalidate)
-	if err != nil {
+	if _, err := svc.Load(context.Background(), r, Revalidate); err != nil {
 		t.Fatal(err)
 	}
-	if fetches.Load() != 0 || !result.FetchedAt.Equal(fetched) {
+	diskEntry, _ := mem.Get(r.Key())
+	if fetches.Load() != 0 || !svc.collections[r.Key()].entry.FetchedAt.Equal(fetched) || !diskEntry.FetchedAt.Equal(fetched) {
 		t.Fatal("count check renewed stale user data or refetched full list")
 	}
 }
@@ -222,7 +222,7 @@ func TestLastSubscriberCancellationStopsNetworkWork(t *testing.T) {
 	}})
 	ctx, cancel := context.WithCancel(context.Background())
 	result := make(chan error, 1)
-	go func() { _, err := svc.Load(ctx, Collection{Kind: Movies}, Browse); result <- err }()
+	go func() { _, err := svc.Load(ctx, Collection{Kind: KindMovies}, Browse); result <- err }()
 	<-started
 	cancel()
 	if err := <-result; !errors.Is(err, context.Canceled) {
@@ -256,7 +256,7 @@ func TestFailedPersistenceKeepsInMemoryResultWithoutResurrectingOldDisk(t *testi
 		},
 		count: func(context.Context) (int, error) { return 2, nil },
 	})
-	r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
+	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
 	mem.Put(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "old"}}, FetchedAt: time.Now()})
 	svc.cache = &failingCache{Cache: mem, fail: true}
 	result, err := svc.Load(context.Background(), r, Revalidate)
@@ -281,7 +281,7 @@ func (c *countingCache) Get(key string) (cache.Entry, bool) {
 
 func TestHotBrowseServesFromMemoryWithoutDiskRead(t *testing.T) {
 	svc, mem := testCatalog(t, fakeBackend{})
-	r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
+	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
 	_ = mem.Put(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now()})
 	counted := &countingCache{Cache: mem}
 	svc.cache = counted
@@ -308,7 +308,7 @@ func TestLoadReportsNetworkWorkSeparatelyFromPayloadSource(t *testing.T) {
 					return []*media.Item{{ID: "movie"}}, 1, nil
 				},
 			})
-			r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
+			r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
 			if err := mem.Put(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now()}); err != nil {
 				t.Fatal(err)
 			}
@@ -324,5 +324,21 @@ func TestLoadReportsNetworkWorkSeparatelyFromPayloadSource(t *testing.T) {
 				t.Fatalf("policy %v: fullFetches=%d, wantFull=%v", policy, fullFetches.Load(), wantFull)
 			}
 		})
+	}
+}
+
+func TestCachedReadsMemoryThenDiskWithoutNetwork(t *testing.T) {
+	svc, mem := testCatalog(t, fakeBackend{movies: func(context.Context) ([]*media.Item, int, error) {
+		t.Fatal("Cached must not hit the server")
+		return nil, 0, nil
+	}})
+	r := Library(media.Library{ID: "lib", Type: "movie"})
+	if _, ok := svc.Cached(r); ok {
+		t.Fatal("expected miss on empty cache")
+	}
+	_ = mem.Put(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "from-disk"}}, FetchedAt: time.Now()})
+	items, ok := svc.Cached(r)
+	if !ok || len(items) != 1 || items[0].GetID() != "from-disk" {
+		t.Fatalf("Cached cold disk read = %+v, %v", items, ok)
 	}
 }

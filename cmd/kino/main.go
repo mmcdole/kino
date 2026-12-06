@@ -129,11 +129,10 @@ func run() error {
 	return nil
 }
 
-// app is a configured server client with its cache, catalog and player.
+// app is a configured server client with its catalog and player.
 type app struct {
 	cfg      *config.Config
 	client   mediaserver.Server
-	cache    catalog.Cache
 	catalog  *catalog.Catalog
 	playback *player.Player
 	cancel   context.CancelFunc
@@ -157,7 +156,6 @@ func newApp(cfg *config.Config, logger *slog.Logger) (*app, error) {
 	return &app{
 		cfg:      cfg,
 		client:   client,
-		cache:    snapCache,
 		catalog:  catalog.New(ctx, client, snapCache),
 		playback: player.New(cfg.Player.Command, cfg.Player.Args, cfg.Player.StartFlag, client, logger),
 		cancel:   cancel,

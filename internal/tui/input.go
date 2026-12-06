@@ -185,15 +185,15 @@ func (m *Model) handleRefresh() tea.Cmd {
 	if !ok {
 		return nil
 	}
-	if r.Kind == catalog.Libraries {
+	if r.Kind == catalog.KindLibraries {
 		lib := m.topColumn().SelectedLibrary()
 		if lib == nil {
 			return m.loadCollection(r, catalog.Refresh, false)
 		}
 		if lib.ID == playlistsLibraryID {
-			r = catalog.Collection{Kind: catalog.Playlists}
+			r = catalog.Playlists()
 		} else {
-			r = catalog.LibraryCollection(*lib)
+			r = catalog.Library(*lib)
 		}
 		return m.loadCollection(r, catalog.Refresh, true)
 	}
@@ -203,12 +203,12 @@ func (m *Model) handleRefresh() tea.Cmd {
 func (m *Model) handleRefreshAll() tea.Cmd {
 	m.pendingSelect = nil
 	cmds := []tea.Cmd{
-		m.loadCollection(catalog.Collection{Kind: catalog.Libraries}, catalog.Refresh, false),
+		m.loadCollection(catalog.Libraries(), catalog.Refresh, false),
 		m.syncLibraries(catalog.Refresh),
 	}
 	for _, col := range m.columns[1:] {
 		r := col.collection
-		if r.Kind == catalog.Seasons || r.Kind == catalog.Episodes || r.Kind == catalog.PlaylistItems {
+		if r.Kind == catalog.KindSeasons || r.Kind == catalog.KindEpisodes || r.Kind == catalog.KindPlaylistItems {
 			cmds = append(cmds, m.loadCollection(r, catalog.Refresh, false))
 		}
 	}
@@ -292,11 +292,11 @@ func (m *Model) handleDelete() tea.Cmd {
 		return nil
 	}
 	switch r.Kind {
-	case catalog.PlaylistItems:
+	case catalog.KindPlaylistItems:
 		if item := top.SelectedMediaItem(); item != nil {
 			return m.beginMutation(catalog.Mutation{Kind: catalog.MutationRemoveFromPlaylist, PlaylistID: r.ID, ItemID: item.ID})
 		}
-	case catalog.Playlists:
+	case catalog.KindPlaylists:
 		// Deleting a playlist is irreversible and server-side: confirm first
 		if playlist := top.SelectedPlaylist(); playlist != nil {
 			m.overlay, m.confirmDelete = overlayConfirmDelete, playlist
@@ -310,7 +310,7 @@ func (m *Model) handleDelete() tea.Cmd {
 
 // handleNewPlaylist opens the new-playlist name input (playlists column only)
 func (m *Model) handleNewPlaylist() tea.Cmd {
-	if r, ok := m.topCollection(); !ok || r.Kind != catalog.Playlists {
+	if r, ok := m.topCollection(); !ok || r.Kind != catalog.KindPlaylists {
 		return nil
 	}
 	m.inputModal.Show("New Playlist")

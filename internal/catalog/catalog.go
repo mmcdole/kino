@@ -1,5 +1,5 @@
 // Package catalog owns collection state, freshness, shared server fetches,
-// pagination, and remote mutations reconciled with the local cache.
+// pagination, and remote writes reconciled with the local cache.
 package catalog
 
 import (
@@ -13,7 +13,7 @@ import (
 	"github.com/mmcdole/kino/internal/media"
 )
 
-// Catalog owns every collection's cached snapshot, server fetch and published
+// Catalog owns every collection's cached entry, server fetch, and published
 // state, and applies writes to the server and the cache.
 type Catalog struct {
 	backend        Backend
@@ -24,7 +24,7 @@ type Catalog struct {
 	cancel         context.CancelFunc
 	wg             sync.WaitGroup
 	mu             sync.Mutex // request ownership and revisions; never held across I/O
-	commit         sync.Mutex // orders cache writes: fetch commits and mutation reconciliation
+	commit         sync.Mutex // orders cache writes: fetch commits and write reconciliation
 	mutations      chan struct{}
 	collections    map[string]*trackedCollection
 	changed        map[string]struct{} // keys published since the last Updates
@@ -51,10 +51,10 @@ func New(ctx context.Context, backend Backend, cache Cache) *Catalog {
 type Policy uint8
 
 const (
-	// Browse serves a fresh snapshot; otherwise it revalidates after publishing
-	// any stale snapshot. It joins an existing fetch for the same collection.
+	// Browse serves a fresh entry; otherwise it revalidates after publishing
+	// any stale entry. It joins an existing fetch for the same collection.
 	Browse Policy = iota
-	// Revalidate checks the server even when the snapshot has not expired.
+	// Revalidate checks the server even when the entry has not expired.
 	Revalidate
 	// Refresh supersedes in-flight work and fetches a complete replacement.
 	Refresh
@@ -70,92 +70,114 @@ const maxAge = 5 * time.Minute
 const contentMaxAge = 24 * time.Hour
 
 // HasPlaylists reports whether the server has playlists.
-func (s *Catalog) HasPlaylists() bool { return s.playlists != nil }
+func (c *Catalog) HasPlaylists() bool { return c.playlists != nil }
 
 // Close cancels outstanding I/O and waits for in-flight catalog work to finish.
-func (s *Catalog) Close() {
-	s.mu.Lock()
-	s.cancel()
-	s.mu.Unlock()
-	s.wg.Wait()
+func (c *Catalog) Close() {
+	c.mu.Lock()
+	c.cancel()
+	c.mu.Unlock()
+	c.wg.Wait()
+}
+
+// Cached returns col's cached items without hitting the server, preferring
+// in-memory state over disk.
+func (c *Catalog) Cached(col Collection) ([]media.ListItem, bool) {
+	key := col.Key()
+	c.mu.Lock()
+	tc := c.collections[key]
+	if tc != nil && tc.state.Known {
+		items := tc.state.Items
+		c.mu.Unlock()
+		return items, true
+	}
+	c.mu.Unlock()
+	entry, ok := c.cache.Get(key)
+	return entry.Items, ok
 }
 
 // Load is the single browsing path. Cached data, foreground loads, startup
 // sync, and explicit refresh use the same ownership and persistence rules.
 // It returns when the collection settles; every intermediate state, including
 // cached data shown while the server is asked, is published through Updates.
-func (s *Catalog) Load(ctx context.Context, col Collection, policy Policy) (Snapshot, error) {
-	ctx, finish, err := s.operation(ctx, 0)
+func (c *Catalog) Load(ctx context.Context, col Collection, policy Policy) (Result, error) {
+	ctx, finish, err := c.operation(ctx, 0)
 	if err != nil {
-		return Snapshot{}, err
+		return Result{}, err
 	}
 	defer finish()
 
 	key := col.Key()
 	for {
-		s.mu.Lock()
-		if err := s.stopped(ctx); err != nil {
-			s.mu.Unlock()
-			return Snapshot{}, err
+		c.mu.Lock()
+		if err := c.stopped(ctx); err != nil {
+			c.mu.Unlock()
+			return Result{}, err
 		}
-		c := s.track(key)
-		if c.requested && c.collection.Version > col.Version {
-			col.Version = c.collection.Version
+		tc := c.track(key)
+		if tc.requested && tc.collection.Version > col.Version {
+			col.Version = tc.collection.Version
 		}
-		c.collection, c.requested = col, true
-		if !c.state.Known {
-			// Cold read from disk outside s.mu; fence against concurrent writes.
-			revision := c.revision
-			s.mu.Unlock()
-			entry, ok := s.cache.Get(key)
-			s.mu.Lock()
-			if revision != c.revision {
-				s.mu.Unlock()
+		tc.collection, tc.requested = col, true
+		if !tc.state.Known {
+			// Cold read from disk outside c.mu; fence against concurrent writes.
+			revision := tc.revision
+			c.mu.Unlock()
+			entry, ok := c.cache.Get(key)
+			c.mu.Lock()
+			if revision != tc.revision {
+				c.mu.Unlock()
 				continue
 			}
-			if err := s.stopped(ctx); err != nil {
-				s.mu.Unlock()
-				return Snapshot{}, err
+			if err := c.stopped(ctx); err != nil {
+				c.mu.Unlock()
+				return Result{}, err
 			}
 			if ok {
-				s.accept(col, Snapshot{Entry: entry, Revision: c.revision, Stale: !s.fresh(col, entry)})
+				c.accept(col, entry, Result{Items: entry.Items, Revision: tc.revision, Stale: !c.fresh(col, entry)})
 			}
 		}
-		ok := c.state.Known
-		var cached Snapshot
+		ok := tc.state.Known
+		var cached Result
+		var cachedEntry cache.Entry
 		if ok {
-			cached = c.state.Snapshot
-			cached.Stale = cached.Stale || !s.fresh(col, cached.Entry)
+			cachedEntry = tc.entry
+			cached = Result{
+				Items:     tc.state.Items,
+				Revision:  tc.state.Revision,
+				Validated: tc.state.Validated,
+				Stale:     tc.state.Stale || !c.fresh(col, cachedEntry),
+			}
 		}
-		if old := c.flight; old != nil && (policy == Refresh || old.collection.Version != col.Version) {
-			c.cancelFlight()
+		if old := tc.flight; old != nil && (policy == Refresh || old.collection.Version != col.Version) {
+			tc.cancelFlight()
 		}
-		current := c.flight
+		current := tc.flight
 		if current == nil && policy == Browse && ok && !cached.Stale {
-			s.mu.Unlock()
+			c.mu.Unlock()
 			return cached, nil
 		}
 		if current == nil {
-			workCtx, cancel := context.WithTimeout(s.ctx, col.timeout())
+			workCtx, cancel := context.WithTimeout(c.ctx, col.timeout())
 			current = &flight{collection: col, ctx: workCtx, cancel: cancel, done: make(chan struct{})}
-			c.flight = current
-			s.startAttempt(c)
-			s.wg.Add(1)
-			go s.run(c, col, current, cached, policy == Revalidate && ok && s.countCheckable(col, cached.Entry))
+			tc.flight = current
+			c.startAttempt(tc)
+			c.wg.Add(1)
+			go c.run(tc, col, current, cachedEntry, policy == Revalidate && ok && c.countCheckable(col, cachedEntry))
 		}
 		current.subscribers++
-		s.mu.Unlock()
+		c.mu.Unlock()
 		select {
 		case <-ctx.Done():
-			s.release(c, current)
-			return Snapshot{}, ctx.Err()
+			c.release(tc, current)
+			return Result{}, ctx.Err()
 		case <-current.done:
-			s.release(c, current)
+			c.release(tc, current)
 			if ctx.Err() != nil {
-				return Snapshot{}, ctx.Err()
+				return Result{}, ctx.Err()
 			}
-			if errors.Is(current.err, context.Canceled) && s.ctx.Err() == nil {
-				// Another refresh or mutation superseded this work. Join its replacement
+			if errors.Is(current.err, context.Canceled) && c.ctx.Err() == nil {
+				// Another refresh or write superseded this work. Join its replacement
 				// instead of failing a still-interested view or reviving an old request.
 				policy = Browse
 				continue
@@ -176,155 +198,158 @@ type flight struct {
 	cancel      context.CancelFunc
 	done        chan struct{}
 	subscribers int
-	result      Snapshot
+	result      Result
 	err         error
 }
 
 // trackedCollection is everything the catalog tracks about one collection key.
 // Entries are never removed, so a pointer stays valid; fields are guarded by
-// s.mu.
+// c.mu.
 type trackedCollection struct {
 	key        string
-	collection Collection // as last requested, with the newest known version
-	requested  bool       // Load has asked for it in this session
-	flight     *flight    // the in-flight server fetch, if any
-	revision   uint64     // advanced by every fetch commit and write fence
-	state      State      // last published
+	collection Collection  // as last requested, with the newest known version
+	requested  bool        // Load has asked for it in this session
+	flight     *flight     // the in-flight server fetch, if any
+	revision   uint64      // advanced by every fetch commit and write fence
+	entry      cache.Entry // cached payload + fetch time + server version
+	state      State       // last published
 	published  bool
 }
 
-// track returns key's collection, creating it on first use. Callers hold s.mu.
-func (s *Catalog) track(key string) *trackedCollection {
-	c := s.collections[key]
-	if c == nil {
-		c = &trackedCollection{key: key}
-		s.collections[key] = c
+// track returns key's collection, creating it on first use. Callers hold c.mu.
+func (c *Catalog) track(key string) *trackedCollection {
+	tc := c.collections[key]
+	if tc == nil {
+		tc = &trackedCollection{key: key}
+		c.collections[key] = tc
 	}
-	return c
+	return tc
 }
 
 // cancelFlight stops the in-flight fetch, if any, and reports whether there
 // was one.
-func (c *trackedCollection) cancelFlight() bool {
-	if c.flight == nil {
+func (tc *trackedCollection) cancelFlight() bool {
+	if tc.flight == nil {
 		return false
 	}
-	c.flight.cancel()
-	c.flight = nil
+	tc.flight.cancel()
+	tc.flight = nil
 	return true
 }
 
 // fence cancels the in-flight fetch and advances the revision, so a response
 // fetched before a write cannot undo it. It returns the new revision.
-func (c *trackedCollection) fence() uint64 {
-	c.cancelFlight()
-	c.revision++
-	return c.revision
+func (tc *trackedCollection) fence() uint64 {
+	tc.cancelFlight()
+	tc.revision++
+	return tc.revision
 }
 
-func (s *Catalog) fresh(col Collection, entry cache.Entry) bool {
-	return s.younger(col, entry, maxAge)
+func (c *Catalog) fresh(col Collection, entry cache.Entry) bool {
+	return c.younger(col, entry, maxAge)
 }
 
 // countCheckable reports whether revalidation may confirm a library's cached
 // item list by its count instead of downloading it again.
-func (s *Catalog) countCheckable(col Collection, entry cache.Entry) bool {
+func (c *Catalog) countCheckable(col Collection, entry cache.Entry) bool {
 	switch col.Kind {
-	case Movies, Shows, Mixed:
-		return s.younger(col, entry, contentMaxAge)
+	case KindMovies, KindShows, KindMixed:
+		return c.younger(col, entry, contentMaxAge)
 	}
 	return false
 }
 
-func (s *Catalog) younger(col Collection, entry cache.Entry, limit time.Duration) bool {
-	age := s.now().Sub(entry.FetchedAt)
+func (c *Catalog) younger(col Collection, entry cache.Entry, limit time.Duration) bool {
+	age := c.now().Sub(entry.FetchedAt)
 	return !entry.FetchedAt.IsZero() && age >= 0 && age < limit && (col.Version == 0 || entry.Version == col.Version)
 }
 
 // stopped reports why work under ctx must end: the catalog closed or the
 // caller gave up. The catalog context is checked first because ctx learns of
 // Close asynchronously.
-func (s *Catalog) stopped(ctx context.Context) error {
-	if err := s.ctx.Err(); err != nil {
+func (c *Catalog) stopped(ctx context.Context) error {
+	if err := c.ctx.Err(); err != nil {
 		return err
 	}
 	return ctx.Err()
 }
 
 // release drops one subscriber. The last one leaving cancels the fetch.
-func (s *Catalog) release(c *trackedCollection, f *flight) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (c *Catalog) release(tc *trackedCollection, f *flight) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	f.subscribers--
-	if f.subscribers == 0 && c.flight == f {
-		c.cancelFlight()
-		s.refreshState(c, nil)
+	if f.subscribers == 0 && tc.flight == f {
+		tc.cancelFlight()
+		c.refreshState(tc, nil)
 	}
 }
 
-// run performs flight f for collection c and commits its result.
-func (s *Catalog) run(c *trackedCollection, col Collection, f *flight, cached Snapshot, canCheckCount bool) {
-	defer s.wg.Done()
+// run performs flight f for collection tc and commits its result.
+func (c *Catalog) run(tc *trackedCollection, col Collection, f *flight, cached cache.Entry, canCheckCount bool) {
+	defer c.wg.Done()
 	defer f.cancel()
 	progress := func(loaded, total int) {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if c.flight == f {
-			s.refreshState(c, func(st *State) { st.Progress = Progress{loaded, total} })
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if tc.flight == f {
+			c.refreshState(tc, func(st *State) { st.Progress = Progress{loaded, total} })
 		}
 	}
-	// Counts are only an optimization while a complete snapshot is young.
+	// Counts are only an optimization while a complete entry is young.
 	// A successful count check must not advance its fetched-at timestamp.
-	var result Snapshot
+	var entry cache.Entry
+	var result Result
 	var err error
-	entry := cached.Entry
 	countMatched := false
 	if canCheckCount {
 		var count int
-		count, err = s.backend.GetLibraryItemCount(f.ctx, col.LibraryID, libraryType(col.Kind))
-		if err == nil && count == len(entry.Items) {
-			result = Snapshot{Entry: entry}
+		count, err = c.backend.GetLibraryItemCount(f.ctx, col.LibraryID, libraryType(col.Kind))
+		if err == nil && count == len(cached.Items) {
+			entry = cached
+			result.Items = cached.Items
 			countMatched = true
 		}
 	}
 	if err == nil && !countMatched {
-		result.Items, err = s.fetch(f.ctx, col, progress)
-		result.FetchedAt = s.now()
-		result.Version = col.Version
+		entry.Items, err = c.fetch(f.ctx, col, progress)
+		entry.FetchedAt = c.now()
+		entry.Version = col.Version
+		result.Items = entry.Items
 	}
 	// Writes are ordered by the commit lock, so the disk write happens without
-	// holding s.mu and cache hits for other collections never wait on it.
-	s.commit.Lock()
-	defer s.commit.Unlock()
-	s.mu.Lock()
-	owned := c.flight == f && f.ctx.Err() == nil
-	s.mu.Unlock()
+	// holding c.mu and cache hits for other collections never wait on it.
+	c.commit.Lock()
+	defer c.commit.Unlock()
+	c.mu.Lock()
+	owned := tc.flight == f && f.ctx.Err() == nil
+	c.mu.Unlock()
 	var saveErr error
 	if owned && err == nil && !countMatched {
-		saveErr = s.cache.Put(col.Key(), result.Entry)
+		saveErr = c.cache.Put(col.Key(), entry)
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if c.flight != f {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if tc.flight != f {
 		err = context.Canceled
 	} else if f.ctx.Err() != nil {
 		err = f.ctx.Err()
 	} else if err == nil {
 		result.Validated = true
-		c.revision++
-		result.Revision = c.revision
+		tc.revision++
+		result.Revision = tc.revision
 		if saveErr != nil {
 			result.Warning = fmt.Errorf("cache write failed: %w", saveErr)
 		}
 	}
 	f.result, f.err = result, err
-	if c.flight == f {
-		c.flight = nil
+	if tc.flight == f {
+		tc.flight = nil
 		if err == nil {
-			s.accept(col, result)
+			c.accept(col, entry, result)
 		}
-		s.refreshState(c, func(st *State) {
+		c.refreshState(tc, func(st *State) {
 			if err != nil && !errors.Is(err, context.Canceled) {
 				st.Err = err
 			}
@@ -335,9 +360,9 @@ func (s *Catalog) run(c *trackedCollection, col Collection, f *flight, cached Sn
 
 func libraryType(kind Kind) string {
 	switch kind {
-	case Movies:
+	case KindMovies:
 		return "movie"
-	case Shows:
+	case KindShows:
 		return "show"
 	default:
 		return "mixed"
@@ -346,10 +371,10 @@ func libraryType(kind Kind) string {
 
 // operation makes every public operation part of the catalog lifetime, including
 // cache reconciliation after a canceled remote write. Close waits for all of it.
-func (s *Catalog) operation(parent context.Context, timeout time.Duration) (context.Context, func(), error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.ctx.Err(); err != nil {
+func (c *Catalog) operation(parent context.Context, timeout time.Duration) (context.Context, func(), error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.ctx.Err(); err != nil {
 		return nil, nil, err
 	}
 	if err := parent.Err(); err != nil {
@@ -362,7 +387,7 @@ func (s *Catalog) operation(parent context.Context, timeout time.Duration) (cont
 	} else {
 		ctx, cancel = context.WithCancel(parent)
 	}
-	stop := context.AfterFunc(s.ctx, cancel)
-	s.wg.Add(1)
-	return ctx, func() { stop(); cancel(); s.wg.Done() }, nil
+	stop := context.AfterFunc(c.ctx, cancel)
+	c.wg.Add(1)
+	return ctx, func() { stop(); cancel(); c.wg.Done() }, nil
 }

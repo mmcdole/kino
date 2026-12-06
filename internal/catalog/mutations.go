@@ -101,24 +101,24 @@ func (s *Catalog) Mutate(ctx context.Context, m Mutation) (Change, error) {
 	return s.reconcilePlaylists(m, change, err)
 }
 
-// expire republishes c as needing revalidation. Callers hold s.mu.
-func (s *Catalog) expire(c *trackedCollection) {
-	s.refreshState(c, func(st *State) { st.Snapshot.Stale = true })
+// expire republishes tc as needing revalidation. Callers hold c.mu.
+func (c *Catalog) expire(tc *trackedCollection) {
+	c.refreshState(tc, func(st *State) { st.Stale = true })
 }
 
 // watchScope returns the collections an item's watch state can appear in:
-// its library's collections and every playlist. Callers hold s.mu.
-func (s *Catalog) watchScope(m Mutation) []*trackedCollection {
+// its library's collections and every playlist. Callers hold c.mu.
+func (c *Catalog) watchScope(m Mutation) []*trackedCollection {
 	var scope []*trackedCollection
-	for _, c := range s.collections {
-		col := c.collection
-		if !c.requested || col.Kind == Libraries || col.Kind == Playlists {
+	for _, tc := range c.collections {
+		col := tc.collection
+		if !tc.requested || col.Kind == KindLibraries || col.Kind == KindPlaylists {
 			continue
 		}
-		if m.LibraryID != "" && col.Kind != PlaylistItems && col.LibraryID != m.LibraryID {
+		if m.LibraryID != "" && col.Kind != KindPlaylistItems && col.LibraryID != m.LibraryID {
 			continue
 		}
-		scope = append(scope, c)
+		scope = append(scope, tc)
 	}
 	return scope
 }
@@ -162,7 +162,7 @@ func (s *Catalog) reconcileWatch(m Mutation, change Change, err error) (Change, 
 	inMem := make(map[string]cache.Entry, len(scope))
 	for _, c := range scope {
 		if c.state.Known {
-			inMem[c.key] = c.state.Snapshot.Entry
+			inMem[c.key] = c.entry
 		}
 	}
 	patched := patchLists(inMem, watch.Apply)
@@ -172,7 +172,7 @@ func (s *Catalog) reconcileWatch(m Mutation, change Change, err error) (Change, 
 		c := s.collections[key]
 		revision := c.fence()
 		fenced[c] = true
-		s.accept(c.collection, Snapshot{Entry: entry, Revision: revision, Stale: !s.fresh(c.collection, entry)})
+		s.accept(c.collection, entry, Result{Items: entry.Items, Revision: revision, Stale: !s.fresh(c.collection, entry)})
 	}
 	// Fence any requested-but-not-yet-warmed collection whose disk snapshot was
 	// updated so an in-flight cold cache read retries against the patched file.
@@ -196,9 +196,9 @@ func (s *Catalog) reconcileWatch(m Mutation, change Change, err error) (Change, 
 // kept for offline browsing, but a known or uncertain remote change forces
 // revalidation. A local change never renews a snapshot's age.
 func (s *Catalog) reconcilePlaylists(m Mutation, change Change, err error) (Change, error) {
-	change.Collections = []Collection{{Kind: Playlists}}
+	change.Collections = []Collection{Playlists()}
 	if m.PlaylistID != "" {
-		change.Collections = append(change.Collections, Collection{Kind: PlaylistItems, ID: m.PlaylistID})
+		change.Collections = append(change.Collections, PlaylistItems(m.PlaylistID))
 	}
 	s.mu.Lock()
 	for _, col := range change.Collections {
