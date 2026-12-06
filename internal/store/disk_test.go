@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -132,18 +133,53 @@ func TestSnapshotRoundTripPreservesExpiryAndDetachedEntities(t *testing.T) {
 	}
 }
 
-func TestFailedWritesDoNotLeaveReadableMemoryCopy(t *testing.T) {
-	s := seedStore(t, openStore(t))
-	if err := s.Close(); err != nil {
+func TestFailedWritesDoNotCorruptExistingSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	s, err := OpenDisk(dir)
+	if err != nil {
 		t.Fatal(err)
 	}
+	seedStore(t, s)
+
+	// Make directory read-only so temp-file creation fails.
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
 	if err := s.Save("movies", media.CachedList{Items: []media.ListItem{&media.Item{ID: "new"}}}); err == nil {
-		t.Fatal("closed database write succeeded")
+		t.Fatal("write to read-only cache dir succeeded")
 	}
-	if _, err := s.Update([]string{"episode"}, func(l map[string]media.CachedList) map[string]media.CachedList { return l }); err == nil {
-		t.Fatal("closed database update succeeded")
+	got, ok := s.Load("movies")
+	if !ok || len(got.Items) != 1 || got.Items[0].GetID() != "movie" {
+		t.Fatalf("failed write corrupted existing snapshot: %+v", got)
 	}
-	if _, ok := s.Load("movies"); ok {
-		t.Fatal("failed database read served divergent memory data")
+}
+
+func TestDirNormalizesTrailingSlash(t *testing.T) {
+	if a, b := Dir("http://host:8096/", "user1"), Dir("http://host:8096", "user1"); a != b {
+		t.Fatalf("trailing slash changed cache dir: %q vs %q", a, b)
+	}
+	if a, b := Dir("http://host:32400/", ""), Dir("http://host:32400", ""); a != b {
+		t.Fatalf("trailing slash changed Plex cache dir: %q vs %q", a, b)
+	}
+}
+
+func TestMultipleInstancesShareDiskDir(t *testing.T) {
+	dir := t.TempDir()
+	a, err := OpenDisk(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := OpenDisk(dir)
+	if err != nil {
+		t.Fatalf("second OpenDisk failed: %v", err)
+	}
+	if err := a.Save("k", media.CachedList{Items: []media.ListItem{&media.Library{ID: "1", Name: "Movies"}}}); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := b.Load("k")
+	if !ok || len(got.Items) != 1 || got.Items[0].GetTitle() != "Movies" {
+		t.Fatalf("second instance could not read snapshot: %+v", got)
 	}
 }

@@ -26,7 +26,8 @@ func baseDir() string {
 // server never share a cache. (Plex configs have no user ID; those stay keyed
 // by URL alone.)
 func Dir(serverURL, userID string) string {
-	normalized := strings.TrimRight(strings.ToLower(serverURL+"|"+userID), "/")
+	url := strings.TrimRight(strings.ToLower(serverURL), "/")
+	normalized := url + "|" + strings.ToLower(userID)
 	hash := sha256.Sum256([]byte(normalized))
 	return filepath.Join(baseDir(), hex.EncodeToString(hash[:6]))
 }
