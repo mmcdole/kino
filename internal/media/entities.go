@@ -22,7 +22,6 @@ type Type int
 const (
 	TypeMovie Type = iota
 	TypeShow
-	TypeSeason
 	TypeEpisode
 )
 
@@ -63,10 +62,6 @@ type Item struct {
 	AudioCodec    string // Normalized: "AAC", "AC3", "DTS"
 	AudioChannels int    // Channel count: 2, 6, 8
 	Container     string // "mkv", "mp4"
-
-	// Image URLs
-	ThumbURL string // Poster/thumbnail image URL
-	ArtURL   string // Background art URL
 }
 
 // WatchStatus returns the watch status of the media item
@@ -109,10 +104,6 @@ type Show struct {
 
 	// Content rating (e.g., "TV-MA", "TV-PG")
 	ContentRating string
-
-	// Image URLs
-	ThumbURL string // Poster/thumbnail image URL
-	ArtURL   string // Background art URL
 }
 
 // WatchStatus returns the watch status of the show
@@ -140,9 +131,6 @@ type Season struct {
 	Title          string // "Season 1" or custom name
 	EpisodeCount   int    // Total number of episodes
 	UnwatchedCount int    // Number of unwatched episodes
-
-	// Image URLs
-	ThumbURL string // Poster/thumbnail image URL
 }
 
 // WatchStatus returns the watch status of the season

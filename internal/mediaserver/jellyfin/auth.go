@@ -1,17 +1,17 @@
 package jellyfin
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/mmcdole/kino/internal/media"
+	"github.com/mmcdole/kino/internal/mediaserver/httpx"
 )
 
 const (
@@ -24,46 +24,34 @@ func Authenticate(ctx context.Context, serverURL, deviceID, username, password s
 	if logger == nil {
 		logger = slog.Default()
 	}
-	url := strings.TrimRight(serverURL, "/") + "/Users/AuthenticateByName"
 
-	// Build request body
-	body := map[string]string{
+	bodyBytes, err := json.Marshal(map[string]string{
 		"Username": username,
 		"Pw":       password,
-	}
-	bodyBytes, err := json.Marshal(body)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal request: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(bodyBytes))
+	api := httpx.Client{
+		Name:    "jellyfin-auth",
+		BaseURL: strings.TrimRight(serverURL, "/"),
+		HTTP:    &http.Client{Timeout: authTimeout},
+		Header: func(h http.Header) {
+			h.Set("Authorization", buildAuthHeader("", deviceID))
+		},
+		Logger: logger,
+	}
+	respBody, err := api.Do(ctx, httpx.Request{
+		Method: http.MethodPost,
+		Path:   "/Users/AuthenticateByName",
+		Body:   bodyBytes,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
-	}
-
-	// Set required headers
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", buildAuthHeader("", deviceID)) // No token yet
-
-	resp, err := (&http.Client{Timeout: authTimeout}).Do(req)
-	if err != nil {
-		logger.Error("Jellyfin auth request failed", "error", err)
-		return nil, fmt.Errorf("%w: %v", media.ErrServerOffline, err)
-	}
-	defer resp.Body.Close()
-
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read response: %w", err)
-	}
-
-	if resp.StatusCode == http.StatusUnauthorized {
-		return nil, fmt.Errorf("%w: check username and password", media.ErrAuthFailed)
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		logger.Error("Jellyfin auth error", "status", resp.StatusCode, "body", string(respBody))
-		return nil, fmt.Errorf("authentication failed with status %d", resp.StatusCode)
+		if errors.Is(err, media.ErrAuthFailed) {
+			return nil, fmt.Errorf("%w: check username and password", media.ErrAuthFailed)
+		}
+		return nil, err
 	}
 
 	var authResp authResponse

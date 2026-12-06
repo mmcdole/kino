@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
 
 	"github.com/mmcdole/kino/internal/media"
+	"github.com/mmcdole/kino/internal/mediaserver/httpx"
 )
 
 // Plex-specific errors
@@ -27,9 +27,9 @@ const (
 
 // AuthClient handles Plex authentication
 type AuthClient struct {
-	clientID   string
-	httpClient *http.Client
-	logger     *slog.Logger
+	clientID string
+	api      httpx.Client
+	logger   *slog.Logger
 }
 
 // NewAuthClient creates a new authentication client
@@ -37,10 +37,20 @@ func NewAuthClient(clientID string, logger *slog.Logger) *AuthClient {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	id := normalizeClientID(clientID)
 	return &AuthClient{
-		clientID: normalizeClientID(clientID),
-		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
+		clientID: id,
+		api: httpx.Client{
+			Name:    "plex-auth",
+			BaseURL: plexTVBaseURL,
+			HTTP:    &http.Client{Timeout: 30 * time.Second},
+			Header: func(h http.Header) {
+				h.Set("X-Plex-Client-Identifier", id)
+				h.Set("X-Plex-Product", "Kino")
+				h.Set("X-Plex-Version", "1.0")
+				h.Set("User-Agent", userAgent)
+			},
+			Logger: logger,
 		},
 		logger: logger,
 	}
@@ -48,44 +58,14 @@ func NewAuthClient(clientID string, logger *slog.Logger) *AuthClient {
 
 // GetPIN generates a new authentication PIN
 func (a *AuthClient) GetPIN(ctx context.Context) (pin string, id int, err error) {
-	reqURL := fmt.Sprintf("%s%s", plexTVBaseURL, pinEndpoint)
+	query := url.Values{}
+	query.Set("strong", "false")
+	query.Set("X-Plex-Product", "Kino")
+	query.Set("X-Plex-Client-Identifier", a.clientID)
 
-	data := url.Values{}
-	data.Set("strong", "false")
-	data.Set("X-Plex-Product", "Kino")
-	data.Set("X-Plex-Client-Identifier", a.clientID)
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, nil)
+	body, err := a.api.Do(ctx, httpx.Request{Method: http.MethodPost, Path: pinEndpoint, Query: query})
 	if err != nil {
-		return "", 0, fmt.Errorf("failed to create request: %w", err)
-	}
-
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("X-Plex-Client-Identifier", a.clientID)
-	req.Header.Set("X-Plex-Product", "Kino")
-	req.Header.Set("X-Plex-Version", "1.0")
-	req.Header.Set("User-Agent", userAgent)
-
-	// Add data as query params for POST
-	req.URL.RawQuery = data.Encode()
-
-	a.logger.Debug("requesting PIN", "url", reqURL)
-
-	resp, err := a.httpClient.Do(req)
-	if err != nil {
-		a.logger.Error("PIN request failed", "error", err)
-		return "", 0, fmt.Errorf("%w: %v", media.ErrServerOffline, err)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", 0, fmt.Errorf("failed to read response: %w", err)
-	}
-
-	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
-		a.logger.Error("PIN request error", "status", resp.StatusCode, "body", string(body))
-		return "", 0, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
+		return "", 0, err
 	}
 
 	var pinResp pinResponse
@@ -99,41 +79,16 @@ func (a *AuthClient) GetPIN(ctx context.Context) (pin string, id int, err error)
 
 // CheckPIN polls for PIN claim status and returns the auth token
 func (a *AuthClient) CheckPIN(ctx context.Context, pinID int) (token string, claimed bool, err error) {
-	reqURL := fmt.Sprintf("%s%s/%d", plexTVBaseURL, pinEndpoint, pinID)
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+	path := fmt.Sprintf("%s/%d", pinEndpoint, pinID)
+	body, err := a.api.Do(ctx, httpx.Request{Method: http.MethodGet, Path: path})
 	if err != nil {
-		return "", false, fmt.Errorf("failed to create request: %w", err)
+		if errors.Is(err, media.ErrItemNotFound) {
+			return "", false, ErrPINExpired
+		}
+		return "", false, err
 	}
 
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("X-Plex-Client-Identifier", a.clientID)
-	req.Header.Set("X-Plex-Product", "Kino")
-	req.Header.Set("X-Plex-Version", "1.0")
-	req.Header.Set("User-Agent", userAgent)
-
-	resp, err := a.httpClient.Do(req)
-	if err != nil {
-		a.logger.Error("PIN check failed", "error", err)
-		return "", false, fmt.Errorf("%w: %v", media.ErrServerOffline, err)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", false, fmt.Errorf("failed to read response: %w", err)
-	}
-
-	if resp.StatusCode == http.StatusNotFound {
-		return "", false, ErrPINExpired
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		a.logger.Error("PIN check error", "status", resp.StatusCode, "body", string(body))
-		return "", false, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
-	}
-
-	var pinResp pinCheckResponse
+	var pinResp pinResponse
 	if err := json.Unmarshal(body, &pinResp); err != nil {
 		return "", false, fmt.Errorf("failed to parse PIN response: %w", err)
 	}
@@ -159,7 +114,7 @@ func (a *AuthClient) WaitForPIN(ctx context.Context, pinID int, timeout time.Dur
 		case <-time.After(interval):
 			token, claimed, err := a.CheckPIN(ctx, pinID)
 			if err != nil {
-				if err == ErrPINExpired {
+				if errors.Is(err, ErrPINExpired) || ctx.Err() != nil {
 					return "", err
 				}
 				a.logger.Warn("PIN check error, retrying", "error", err)

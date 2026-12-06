@@ -191,7 +191,7 @@ func (c *Client) GetMovies(ctx context.Context, libID string, offset, limit int)
 		totalSize = container.Size // Fallback if TotalSize not provided
 	}
 
-	return mapMovies(container.Metadata, c.baseURL), totalSize, nil
+	return mapMovies(container.Metadata), totalSize, nil
 }
 
 // GetShows returns TV shows from a show library with pagination support
@@ -222,7 +222,7 @@ func (c *Client) GetShows(ctx context.Context, libID string, offset, limit int) 
 		totalSize = container.Size // Fallback if TotalSize not provided
 	}
 
-	return mapShows(container.Metadata, c.baseURL), totalSize, nil
+	return mapShows(container.Metadata), totalSize, nil
 }
 
 // GetLibraryItemCount returns the total item count for a library section
@@ -247,36 +247,6 @@ func (c *Client) GetLibraryItemCount(ctx context.Context, libID, libType string)
 	return container.TotalSize, nil
 }
 
-// GetMixedContent returns paginated content (movies AND shows) from a library.
-// Note: Plex doesn't truly support "mixed" libraries at the API level like Jellyfin,
-// so this method fetches all items and returns both types. For pure movie or show
-// libraries, this still works but is less efficient than GetMovies/GetShows.
-func (c *Client) GetMixedContent(ctx context.Context, libID string, offset, limit int) ([]media.ListItem, int, error) {
-	query := url.Values{}
-	query.Set("X-Plex-Container-Start", strconv.Itoa(offset))
-	if limit > 0 {
-		query.Set("X-Plex-Container-Size", strconv.Itoa(limit))
-	}
-
-	path := fmt.Sprintf("/library/sections/%s/all", libID)
-	body, err := c.get(ctx, path, query)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	container, err := c.parseResponse(body)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	totalSize := container.TotalSize
-	if totalSize == 0 {
-		totalSize = container.Size
-	}
-
-	return mapLibraryContent(container.Metadata, c.baseURL), totalSize, nil
-}
-
 // GetSeasons returns all seasons for a TV show
 func (c *Client) GetSeasons(ctx context.Context, showID string) ([]*media.Season, error) {
 	path := fmt.Sprintf("/library/metadata/%s/children", showID)
@@ -290,7 +260,7 @@ func (c *Client) GetSeasons(ctx context.Context, showID string) ([]*media.Season
 		return nil, err
 	}
 
-	return mapSeasons(container.Metadata, c.baseURL), nil
+	return mapSeasons(container.Metadata), nil
 }
 
 // GetEpisodes returns all episodes for a season
@@ -306,7 +276,7 @@ func (c *Client) GetEpisodes(ctx context.Context, seasonID string) ([]*media.Ite
 		return nil, err
 	}
 
-	return mapEpisodes(container.Metadata, c.baseURL), nil
+	return mapEpisodes(container.Metadata), nil
 }
 
 // StartPlay returns an item's direct playback URL. The server keeps no play
@@ -383,7 +353,7 @@ func (c *Client) GetPlaylists(ctx context.Context) ([]*media.Playlist, error) {
 		return nil, err
 	}
 
-	return mapPlaylists(container.Metadata, c.baseURL), nil
+	return mapPlaylists(container.Metadata), nil
 }
 
 // GetPlaylistItems returns all items in a playlist
@@ -399,7 +369,7 @@ func (c *Client) GetPlaylistItems(ctx context.Context, playlistID string) ([]*me
 		return nil, err
 	}
 
-	return mapVideoItems(container.Metadata, c.baseURL), nil
+	return mapVideoItems(container.Metadata), nil
 }
 
 // CreatePlaylist creates a new playlist with the given title and initial items.
@@ -439,7 +409,7 @@ func (c *Client) CreatePlaylist(ctx context.Context, title string, itemIDs []str
 		return nil, fmt.Errorf("no playlist returned from server")
 	}
 
-	playlists := mapPlaylists(container.Metadata, c.baseURL)
+	playlists := mapPlaylists(container.Metadata)
 	if len(playlists) == 0 {
 		return nil, fmt.Errorf("failed to parse created playlist")
 	}

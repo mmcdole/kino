@@ -13,7 +13,6 @@ type Backend interface {
 	GetLibraries(ctx context.Context) ([]media.Library, error)
 	GetMovies(ctx context.Context, libID string, offset, limit int) ([]*media.Item, int, error)
 	GetShows(ctx context.Context, libID string, offset, limit int) ([]*media.Show, int, error)
-	GetMixedContent(ctx context.Context, libID string, offset, limit int) ([]media.ListItem, int, error)
 	GetSeasons(ctx context.Context, showID string) ([]*media.Season, error)
 	GetEpisodes(ctx context.Context, seasonID string) ([]*media.Item, error)
 
@@ -25,6 +24,11 @@ type Backend interface {
 
 	MarkPlayed(ctx context.Context, itemID string) error
 	MarkUnplayed(ctx context.Context, itemID string) error
+}
+
+// MixedBackend is a Backend whose server supports mixed movie/show libraries.
+type MixedBackend interface {
+	GetMixedContent(ctx context.Context, libID string, offset, limit int) ([]media.ListItem, int, error)
 }
 
 // PlaylistBackend is a Backend whose server has playlists.

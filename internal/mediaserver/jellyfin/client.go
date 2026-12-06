@@ -116,13 +116,7 @@ func (c *Client) GetMovies(ctx context.Context, libID string, offset, limit int)
 		return nil, 0, fmt.Errorf("failed to parse response: %w", err)
 	}
 
-	movies := mapMovies(resp.Items, c.baseURL)
-	// Set library ID for all movies
-	for _, m := range movies {
-		m.LibraryID = libID
-	}
-
-	return movies, resp.TotalRecordCount, nil
+	return mapMovies(resp.Items, libID), resp.TotalRecordCount, nil
 }
 
 // GetShows returns paginated TV shows from a show library
@@ -150,13 +144,7 @@ func (c *Client) GetShows(ctx context.Context, libID string, offset, limit int) 
 		return nil, 0, fmt.Errorf("failed to parse response: %w", err)
 	}
 
-	shows := mapShows(resp.Items, c.baseURL)
-	// Set library ID for all shows
-	for _, s := range shows {
-		s.LibraryID = libID
-	}
-
-	return shows, resp.TotalRecordCount, nil
+	return mapShows(resp.Items, libID), resp.TotalRecordCount, nil
 }
 
 // GetMixedContent returns paginated content (movies AND shows) from a mixed library.
@@ -185,18 +173,7 @@ func (c *Client) GetMixedContent(ctx context.Context, libID string, offset, limi
 		return nil, 0, fmt.Errorf("failed to parse response: %w", err)
 	}
 
-	items := mapLibraryContent(resp.Items, c.baseURL)
-	// Set library ID for all items
-	for _, item := range items {
-		switch v := item.(type) {
-		case *media.Item:
-			v.LibraryID = libID
-		case *media.Show:
-			v.LibraryID = libID
-		}
-	}
-
-	return items, resp.TotalRecordCount, nil
+	return mapLibraryContent(resp.Items, libID), resp.TotalRecordCount, nil
 }
 
 // GetLibraryItemCount returns the total item count for a library without
@@ -247,7 +224,7 @@ func (c *Client) GetSeasons(ctx context.Context, showID string) ([]*media.Season
 		return nil, fmt.Errorf("failed to parse response: %w", err)
 	}
 
-	return mapSeasons(resp.Items, c.baseURL), nil
+	return mapSeasons(resp.Items), nil
 }
 
 // GetEpisodes returns all episodes for a season.
@@ -271,7 +248,7 @@ func (c *Client) GetEpisodes(ctx context.Context, seasonID string) ([]*media.Ite
 		return nil, fmt.Errorf("failed to parse response: %w", err)
 	}
 
-	return mapEpisodes(resp.Items, c.baseURL), nil
+	return mapEpisodes(resp.Items), nil
 }
 
 // StartPlay returns an item's direct playback URL. The server keeps no play
@@ -353,7 +330,7 @@ func (c *Client) GetPlaylists(ctx context.Context) ([]*media.Playlist, error) {
 		return nil, fmt.Errorf("failed to parse response: %w", err)
 	}
 
-	return mapPlaylists(resp.Items, c.baseURL), nil
+	return mapPlaylists(resp.Items), nil
 }
 
 // GetPlaylistItems returns all items in a playlist
@@ -373,15 +350,14 @@ func (c *Client) GetPlaylistItems(ctx context.Context, playlistID string) ([]*me
 		return nil, fmt.Errorf("failed to parse response: %w", err)
 	}
 
-	// Map items (could be movies or episodes)
 	items := make([]*media.Item, 0, len(resp.Items))
 	for _, item := range resp.Items {
 		switch item.Type {
 		case "Movie":
-			movie := mapMovie(item, c.baseURL)
+			movie := mapItem(item, media.TypeMovie, "")
 			items = append(items, &movie)
 		case "Episode":
-			episode := mapEpisode(item, c.baseURL)
+			episode := mapItem(item, media.TypeEpisode, "")
 			items = append(items, &episode)
 		}
 	}
@@ -391,7 +367,7 @@ func (c *Client) GetPlaylistItems(ctx context.Context, playlistID string) ([]*me
 
 // CreatePlaylist creates a new playlist with the given title and optional initial items
 func (c *Client) CreatePlaylist(ctx context.Context, title string, itemIDs []string) (*media.Playlist, error) {
-	reqBody := map[string]interface{}{
+	reqBody := map[string]any{
 		"Name":   title,
 		"UserId": c.userID,
 	}

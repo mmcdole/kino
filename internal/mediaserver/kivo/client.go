@@ -27,7 +27,6 @@ const (
 // Client talks to one Kivo server as one user.
 type Client struct {
 	baseURL string
-	token   string
 	api     httpx.Client
 	logger  *slog.Logger
 
@@ -44,7 +43,6 @@ func NewClient(baseURL, token string, logger *slog.Logger) *Client {
 	}
 	c := &Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
-		token:   token,
 		logger:  logger,
 		totals:  make(map[string]int),
 	}
@@ -53,7 +51,7 @@ func NewClient(baseURL, token string, logger *slog.Logger) *Client {
 		BaseURL: c.baseURL + apiPrefix,
 		HTTP:    &http.Client{Timeout: defaultTimeout},
 		Header: func(h http.Header) {
-			h.Set("Authorization", "Bearer "+c.token)
+			h.Set("Authorization", "Bearer "+token)
 		},
 		Retries:    maxRetries,
 		RetryDelay: baseRetryDelay,
@@ -77,11 +75,15 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, out any
 // send performs a mutation with a JSON body, decoding the response into out
 // when it isn't nil. It is never retried.
 func (c *Client) send(ctx context.Context, method, path string, in, out any) error {
+	return c.doJSON(ctx, method, path, false, in, out)
+}
+
+func (c *Client) doJSON(ctx context.Context, method, path string, retry bool, in, out any) error {
 	data, err := json.Marshal(in)
 	if err != nil {
 		return fmt.Errorf("failed to marshal request: %w", err)
 	}
-	body, err := c.api.Do(ctx, httpx.Request{Method: method, Path: path, Body: data})
+	body, err := c.api.Do(ctx, httpx.Request{Method: method, Path: path, Body: data, Retry: retry})
 	if err != nil {
 		return problemError(err)
 	}
@@ -113,7 +115,7 @@ func (c *Client) GetLibraries(ctx context.Context) ([]media.Library, error) {
 func (c *Client) browse(ctx context.Context, libID string, kinds []string, offset, limit int) ([]work, int, error) {
 	req := workQueryRequest{Query: workQuery{Kinds: kinds}, Library: libID, Offset: offset, Limit: limit}
 	var resp workPage
-	if err := c.send(ctx, http.MethodPost, "/works/query", req, &resp); err != nil {
+	if err := c.doJSON(ctx, http.MethodPost, "/works/query", true, req, &resp); err != nil {
 		return nil, 0, err
 	}
 	c.mu.Lock()
@@ -170,25 +172,6 @@ func (c *Client) GetShows(ctx context.Context, libID string, offset, limit int) 
 		shows = append(shows, mapShow(w, libID))
 	}
 	return shows, total, nil
-}
-
-// GetMixedContent returns a page of movies and series. GetLibraries lists no
-// mixed libraries for Kivo; this maps whatever cards a library holds.
-func (c *Client) GetMixedContent(ctx context.Context, libID string, offset, limit int) ([]media.ListItem, int, error) {
-	works, total, err := c.browse(ctx, libID, []string{"movie", "series", "video"}, offset, limit)
-	if err != nil {
-		return nil, 0, err
-	}
-	items := make([]media.ListItem, 0, len(works))
-	for _, w := range works {
-		switch w.Kind {
-		case "movie", "video":
-			items = append(items, mapItem(w, libID))
-		case "series":
-			items = append(items, mapShow(w, libID))
-		}
-	}
-	return items, total, nil
 }
 
 // GetLibraryItemCount returns the number of top-level items in a library.

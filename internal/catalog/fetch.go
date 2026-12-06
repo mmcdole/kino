@@ -27,8 +27,12 @@ func (s *Service) fetch(ctx context.Context, r Resource, progress progressFunc) 
 		}, pageSize, progress)
 		return media.ListItems(items), err
 	case Mixed:
+		mb, ok := s.backend.(MixedBackend)
+		if !ok {
+			return nil, fmt.Errorf("this server does not support mixed libraries")
+		}
 		return fetchAll(ctx, func(ctx context.Context, offset, limit int) ([]media.ListItem, int, error) {
-			return s.backend.GetMixedContent(ctx, r.LibraryID, offset, limit)
+			return mb.GetMixedContent(ctx, r.LibraryID, offset, limit)
 		}, pageSize, progress)
 	case Seasons:
 		items, err := s.backend.GetSeasons(ctx, r.ShowID)
