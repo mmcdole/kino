@@ -40,6 +40,14 @@ func main() {
 		return
 	}
 
+	if name := flag.Arg(0); menuCommands[name] {
+		if err := runMenuCommand(name, flag.Args()[1:]); err != nil {
+			reportError(err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	if flag.Arg(0) == player.SessionCommand {
 		if err := runPlaySession(); err != nil {
 			slog.Error("play session failed", "error", err)
@@ -80,26 +88,14 @@ func run() error {
 		// no need to make the user run kino a second time
 	}
 
-	// Create media source client
-	client, err := mediaserver.New(cfg, logger)
+	a, err := newApp(cfg, logger)
 	if err != nil {
-		return fmt.Errorf("failed to create media client: %w", err)
+		return err
 	}
-
-	// The disk cache enables offline browsing; without it, cache in memory.
-	var snapCache catalog.Cache
-	if disk, err := cache.OpenDisk(cache.Dir(cfg.Server.URL, cfg.Server.UserID)); err == nil {
-		snapCache = disk
-	} else {
-		logger.Warn("cache unavailable, continuing memory-only", "error", err)
-		snapCache = cache.NewMemory()
-	}
-
+	defer a.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	cat := catalog.New(ctx, client, snapCache)
-	defer cat.Close()
-	playback := player.New(cfg.Player.Command, cfg.Player.Args, cfg.Player.StartFlag, client, logger)
+	cat, playback := a.catalog, a.playback
 	opts := tui.Options{
 		ShowWatchStatus:   cfg.UI.ShowWatchStatus,
 		ShowLibraryCounts: cfg.UI.ShowLibraryCounts,
@@ -123,7 +119,7 @@ func run() error {
 	}
 
 	cancel()
-	cat.Close()
+	a.Close()
 	if final, ok := result.(*tui.Model); ok && final.LoggedOut {
 		if err := cache.Clear(); err != nil {
 			return err
@@ -131,6 +127,65 @@ func run() error {
 	}
 	logger.Info("shutting down")
 	return nil
+}
+
+// app is a configured server client with its cache, catalog and player.
+type app struct {
+	cfg      *config.Config
+	client   mediaserver.Server
+	cache    catalog.Cache
+	catalog  *catalog.Catalog
+	playback *player.Player
+	cancel   context.CancelFunc
+}
+
+// newApp connects the configured server to the cache, catalog and player.
+func newApp(cfg *config.Config, logger *slog.Logger) (*app, error) {
+	client, err := mediaserver.New(cfg, logger)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create media client: %w", err)
+	}
+	// The disk cache enables offline browsing; without it, cache in memory.
+	var snapCache catalog.Cache
+	if disk, err := cache.OpenDisk(cache.Dir(cfg.Server.URL, cfg.Server.UserID)); err == nil {
+		snapCache = disk
+	} else {
+		logger.Warn("cache unavailable, continuing memory-only", "error", err)
+		snapCache = cache.NewMemory()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &app{
+		cfg:      cfg,
+		client:   client,
+		cache:    snapCache,
+		catalog:  catalog.New(ctx, client, snapCache),
+		playback: player.New(cfg.Player.Command, cfg.Player.Args, cfg.Player.StartFlag, client, logger),
+		cancel:   cancel,
+	}, nil
+}
+
+// openApp loads the config and opens the app for a command that can't run
+// kino's interactive sign-in.
+func openApp() (*app, error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return nil, fmt.Errorf("failed to load config: %w", err)
+	}
+	logger, err := openLogger(&cfg.Logging)
+	if err != nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	slog.SetDefault(logger)
+	if !cfg.IsConfigured() {
+		return nil, fmt.Errorf("not signed in: run kino once to set up a server")
+	}
+	return newApp(cfg, logger)
+}
+
+// Close stops the catalog's work. Closing twice is safe.
+func (a *app) Close() {
+	a.cancel()
+	a.catalog.Close()
 }
 
 // runPlaySession follows one play the TUI started, from the player's launch

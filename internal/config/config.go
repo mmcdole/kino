@@ -27,6 +27,7 @@ type Config struct {
 	Server  ServerConfig  `yaml:"server"`
 	Player  PlayerConfig  `yaml:"player"`
 	UI      UIConfig      `yaml:"ui"`
+	Menu    MenuConfig    `yaml:"menu,omitempty"`
 	Logging LoggingConfig `yaml:"logging"`
 
 	path string // the file Load read; Save writes back to it
@@ -47,6 +48,11 @@ type PlayerConfig struct {
 	Command   string   `yaml:"command,omitempty"`
 	Args      []string `yaml:"args,omitempty"`
 	StartFlag string   `yaml:"start_flag,omitempty"` // e.g., "--start=%d" or "--start-time=%d"
+}
+
+// MenuConfig holds launcher mode (kino pick) configuration
+type MenuConfig struct {
+	Command []string `yaml:"command,omitempty"` // dmenu-style launcher argv, e.g. ["fuzzel", "--dmenu"]; detected when empty
 }
 
 // UIConfig holds UI configuration
