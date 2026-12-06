@@ -17,23 +17,23 @@ func NewMemory() *Memory {
 	return &Memory{snapshots: make(map[string]Entry)}
 }
 
-func (m *Memory) Load(key string) (Entry, bool) {
+func (m *Memory) Get(key string) (Entry, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	e, ok := m.snapshots[key]
 	return e, ok
 }
 
-func (m *Memory) Save(key string, e Entry) error {
+func (m *Memory) Put(key string, e Entry) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.snapshots[key] = e
 	return nil
 }
 
-// Update hands every snapshot to fn and saves the ones it returns. The memory
-// cache is small enough that it does not filter by ids.
-func (m *Memory) Update(ids []string, fn func(map[string]Entry) map[string]Entry) ([]string, error) {
+// Update hands every entry to fn and writes the ones it returns. The memory
+// cache is small enough that it does not pre-filter by matchIDs.
+func (m *Memory) Update(matchIDs []string, fn func(map[string]Entry) map[string]Entry) ([]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	lists := maps.Clone(m.snapshots)

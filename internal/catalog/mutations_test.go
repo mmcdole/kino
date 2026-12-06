@@ -13,7 +13,7 @@ import (
 func TestPlaylistFreshnessExpiresWithoutDiscardingOfflineFallback(t *testing.T) {
 	svc, mem := testCatalog(t, playlistBackend{items: func(context.Context, string) ([]*media.Item, error) { return nil, media.ErrServerOffline }})
 	r := Collection{Kind: PlaylistItems, ID: "p"}
-	mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now().Add(-maxAge - time.Second)})
+	mem.Put(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now().Add(-maxAge - time.Second)})
 	result, err := svc.Load(context.Background(), r, Browse)
 	if !errors.Is(err, media.ErrServerOffline) || !result.Stale || len(result.Items) != 1 {
 		t.Fatalf("lost offline playlist: %+v %v", result, err)
@@ -60,7 +60,7 @@ func TestCloseWaitsForMutationReconciliation(t *testing.T) {
 func TestUncertainWatchWriteRequiresRevalidation(t *testing.T) {
 	svc, mem := testCatalog(t, watchBackend{watch: func(context.Context) error { return media.ErrServerOffline }})
 	r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
-	if err := mem.Save(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
+	if err := mem.Put(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Load(context.Background(), r, Browse); err != nil {
@@ -80,7 +80,7 @@ func TestWatchPatchUpdatesInMemorySnapshotWithoutResurrectingOldDisk(t *testing.
 		},
 	})
 	r := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
-	if err := mem.Save(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie", Title: "Outdated"}}}); err != nil {
+	if err := mem.Put(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie", Title: "Outdated"}}}); err != nil {
 		t.Fatal(err)
 	}
 	svc.cache = &failingCache{Cache: mem, fail: true}
@@ -103,7 +103,7 @@ func TestWatchPublishesOnlyCollectionsContainingTheItem(t *testing.T) {
 	holds := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
 	other := Collection{Kind: Episodes, ID: "season", LibraryID: "a", ShowID: "show"}
 	for r, id := range map[Collection]string{holds: "movie", other: "episode"} {
-		if err := mem.Save(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: id}}}); err != nil {
+		if err := mem.Put(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: id}}}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := svc.Load(context.Background(), r, Browse); err != nil {

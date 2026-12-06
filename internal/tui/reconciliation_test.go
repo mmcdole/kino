@@ -66,7 +66,7 @@ func TestWatchCompletionAfterBackUpdatesParent(t *testing.T) {
 		{seasons, &media.Season{ID: "season", ShowID: "show", EpisodeCount: 1, UnwatchedCount: 1}},
 		{episodes, &media.Item{ID: "episode", ShowID: "show", ParentID: "season"}},
 	} {
-		if err := mem.Save(entry.r.Key(), cache.Entry{Items: []media.ListItem{entry.item}, FetchedAt: time.Now()}); err != nil {
+		if err := mem.Put(entry.r.Key(), cache.Entry{Items: []media.ListItem{entry.item}, FetchedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 		m = await(t, m, svc, start(m.pushColumn(entry.r, "Content")))

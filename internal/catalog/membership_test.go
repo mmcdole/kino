@@ -43,7 +43,7 @@ func TestMembershipRevalidatesEvenFreshCachedItems(t *testing.T) {
 		calls.Add(1)
 		return []*media.Item{{ID: "movie"}}, nil
 	}})
-	mem.Save((Collection{Kind: PlaylistItems, ID: "p"}).Key(), cache.Entry{FetchedAt: time.Now()})
+	mem.Put((Collection{Kind: PlaylistItems, ID: "p"}).Key(), cache.Entry{FetchedAt: time.Now()})
 	result, err := svc.PlaylistMembership(context.Background(), "movie")
 	if err != nil || !result.Present["p"] || calls.Load() != 1 {
 		t.Fatalf("membership trusted stale cached absence: %+v %v", result, err)

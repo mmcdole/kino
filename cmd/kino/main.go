@@ -147,8 +147,8 @@ func newApp(cfg *config.Config, logger *slog.Logger) (*app, error) {
 	}
 	// The disk cache enables offline browsing; without it, cache in memory.
 	var snapCache catalog.Cache
-	if disk, err := cache.OpenDisk(cache.Dir(cfg.Server.URL, cfg.Server.UserID)); err == nil {
-		snapCache = disk
+	if store, err := cache.Open(cache.Dir(cfg.Server.URL, cfg.Server.UserID)); err == nil {
+		snapCache = store
 	} else {
 		logger.Warn("cache unavailable, continuing memory-only", "error", err)
 		snapCache = cache.NewMemory()

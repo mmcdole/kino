@@ -74,7 +74,7 @@ func TestSearchNavigationCompletesFromFreshCache(t *testing.T) {
 	defer svc.Close()
 	m.catalog = svc
 	r := catalog.LibraryCollection(m.libraries[0])
-	if err := mem.Save(r.Key(), cache.Entry{
+	if err := mem.Put(r.Key(), cache.Entry{
 		Items: []media.ListItem{
 			&media.Item{ID: "first", Title: "First"},
 			&media.Item{ID: "target", Title: "Prince of Darkness"},

@@ -99,17 +99,17 @@ func await(t *testing.T, m *Model, svc *catalog.Catalog, done <-chan tea.Msg) *M
 
 func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 	dir := t.TempDir()
-	disk, err := cache.OpenDisk(dir)
+	store, err := cache.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	backend := &browsingBackend{gate: make(chan struct{})}
-	svc := catalog.New(context.Background(), backend, disk)
+	svc := catalog.New(context.Background(), backend, store)
 	defer svc.Close()
 	m := testModel(t)
 	m.catalog = svc
 	r := catalog.LibraryCollection(m.libraries[0])
-	if err := disk.Save(r.Key(), cache.Entry{
+	if err := store.Put(r.Key(), cache.Entry{
 		Items:     []media.ListItem{&media.Item{ID: "movie", Title: "Cached title"}},
 		FetchedAt: time.Now().Add(-time.Hour),
 	}); err != nil {
@@ -135,7 +135,7 @@ func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 	mutation := catalog.Mutation{Kind: catalog.MutationWatch, ItemID: "movie", LibraryID: r.LibraryID, Played: true}
 	req := m.requests.beginAction("mutation:watch:movie")
 	m = await(t, m, svc, start(mutateCmd(svc, req, mutation)))
-	persisted, ok := disk.Load(r.Key())
+	persisted, ok := store.Get(r.Key())
 	if !ok || !persisted.Items[0].(*media.Item).IsPlayed || !col.SelectedMediaItem().IsPlayed {
 		t.Fatal("watch change did not reconcile persistence and view")
 	}
@@ -149,11 +149,11 @@ func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 	}
 	// Offline fallback must survive reopening the disk cache.
 	svc.Close()
-	reopened, err := cache.OpenDisk(dir)
+	reopened, err := cache.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved, ok := reopened.Load(r.Key())
+	saved, ok := reopened.Get(r.Key())
 	if !ok || !saved.Items[0].(*media.Item).IsPlayed {
 		t.Fatal("offline fallback did not survive reopening disk cache")
 	}

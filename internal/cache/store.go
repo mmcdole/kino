@@ -13,34 +13,34 @@ import (
 	"sync"
 )
 
-// Disk is the persistent snapshot cache, stored as one atomically-replaced
+// Store is the persistent snapshot cache, stored as one atomically-replaced
 // JSON file per collection key. Multiple kino instances can share the same
 // directory without exclusive file locks.
-type Disk struct {
+type Store struct {
 	dir string
 	mu  sync.RWMutex
 }
 
-// OpenDisk prepares the cache directory dir.
-func OpenDisk(dir string) (*Disk, error) {
+// Open prepares the cache directory dir.
+func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
 	// Remove leftover BoltDB file from older versions if present.
 	_ = os.Remove(filepath.Join(dir, "kino.db"))
-	return &Disk{dir: dir}, nil
+	return &Store{dir: dir}, nil
 }
 
-func (d *Disk) path(key string) string {
+func (s *Store) path(key string) string {
 	sum := sha256.Sum256([]byte(key))
-	return filepath.Join(d.dir, hex.EncodeToString(sum[:16])+".json")
+	return filepath.Join(s.dir, hex.EncodeToString(sum[:16])+".json")
 }
 
-// Load returns the snapshot stored under key.
-func (d *Disk) Load(key string) (Entry, bool) {
-	d.mu.RLock()
-	data, err := os.ReadFile(d.path(key))
-	d.mu.RUnlock()
+// Get returns the entry stored under key.
+func (s *Store) Get(key string) (Entry, bool) {
+	s.mu.RLock()
+	data, err := os.ReadFile(s.path(key))
+	s.mu.RUnlock()
 	if err != nil {
 		return Entry{}, false
 	}
@@ -48,29 +48,29 @@ func (d *Disk) Load(key string) (Entry, bool) {
 	return e, ok
 }
 
-// Save atomically replaces the snapshot stored under key.
-func (d *Disk) Save(key string, e Entry) error {
+// Put atomically replaces the entry stored under key.
+func (s *Store) Put(key string, e Entry) error {
 	data, err := encodeSnapshot(key, e)
 	if err != nil {
 		return err
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return writeFileAtomic(d.dir, d.path(key), data)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return writeFileAtomic(s.dir, s.path(key), data)
 }
 
-// Update hands every snapshot that mentions one of ids to fn and atomically
-// writes the snapshots fn returns. It returns the saved keys.
-func (d *Disk) Update(ids []string, fn func(map[string]Entry) map[string]Entry) ([]string, error) {
-	needles := make([][]byte, len(ids))
-	for i, id := range ids {
+// Update hands every entry that mentions one of matchIDs to fn and atomically
+// writes the entries fn returns. It returns the saved keys.
+func (s *Store) Update(matchIDs []string, fn func(map[string]Entry) map[string]Entry) ([]string, error) {
+	needles := make([][]byte, len(matchIDs))
+	for i, id := range matchIDs {
 		needles[i], _ = json.Marshal(id)
 	}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	entries, err := os.ReadDir(d.dir)
+	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +80,7 @@ func (d *Disk) Update(ids []string, fn func(map[string]Entry) map[string]Entry) 
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(d.dir, entry.Name()))
+		data, err := os.ReadFile(filepath.Join(s.dir, entry.Name()))
 		if err != nil {
 			continue
 		}
@@ -98,7 +98,7 @@ func (d *Disk) Update(ids []string, fn func(map[string]Entry) map[string]Entry) 
 		if err != nil {
 			return nil, err
 		}
-		if err := writeFileAtomic(d.dir, d.path(key), data); err != nil {
+		if err := writeFileAtomic(s.dir, s.path(key), data); err != nil {
 			return nil, err
 		}
 		saved = append(saved, key)

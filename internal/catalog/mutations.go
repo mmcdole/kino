@@ -209,9 +209,9 @@ func (s *Catalog) reconcilePlaylists(m Mutation, change Change, err error) (Chan
 	s.mu.Unlock()
 
 	for _, col := range change.Collections {
-		if entry, ok := s.cache.Load(col.Key()); ok {
+		if entry, ok := s.cache.Get(col.Key()); ok {
 			entry.FetchedAt = time.Time{}
-			if saveErr := s.cache.Save(col.Key(), entry); saveErr != nil {
+			if saveErr := s.cache.Put(col.Key(), entry); saveErr != nil {
 				change.Warning = errors.Join(change.Warning, saveErr)
 			}
 		}

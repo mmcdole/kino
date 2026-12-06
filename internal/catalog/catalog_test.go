@@ -90,7 +90,7 @@ func TestRefreshFencesOlderFetchAndSharesReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cached, _ := mem.Load(r.Key())
+	cached, _ := mem.Get(r.Key())
 	if fresh.Items[0].GetID() != "new" || cached.Items[0].GetID() != "new" || old.Items[0].GetID() != "new" {
 		t.Fatal("superseded work escaped its commit fence")
 	}
@@ -108,7 +108,7 @@ func TestConcurrentBrowseSharesFetch(t *testing.T) {
 		return []*media.Item{{ID: "new"}}, 1, nil
 	}})
 	r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
-	mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "cached"}}})
+	mem.Put(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "cached"}}})
 	result := make(chan Snapshot, 2)
 	for range 2 {
 		go func() {
@@ -155,7 +155,7 @@ func TestLibraryContentAndWatchStateAgeSeparately(t *testing.T) {
 			})
 			r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib", Version: test.version}
 			fetched := time.Now().Add(-test.age)
-			mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, Version: 100, FetchedAt: fetched})
+			mem.Put(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, Version: 100, FetchedAt: fetched})
 			result, err := svc.Load(context.Background(), r, test.policy)
 			if err != nil {
 				t.Fatal(err)
@@ -178,13 +178,13 @@ func TestFailedStartupAndRefreshPreserveCacheAndError(t *testing.T) {
 		t.Run(failure.Error(), func(t *testing.T) {
 			svc, mem := testCatalog(t, fakeBackend{libraries: func(context.Context) ([]media.Library, error) { return nil, failure }})
 			r := Collection{Kind: Libraries}
-			mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Library{ID: "lib"}}})
+			mem.Put(r.Key(), cache.Entry{Items: []media.ListItem{&media.Library{ID: "lib"}}})
 			result, err := svc.Load(context.Background(), r, Refresh)
 			st := svc.state(r)
 			if !errors.Is(err, failure) || !st.Known || !errors.Is(st.Err, failure) || !result.Stale || len(result.Items) != 1 {
 				t.Fatalf("fallback lost context: %+v, %v", result, err)
 			}
-			if data, ok := mem.Load(r.Key()); !ok || len(data.Items) != 1 {
+			if data, ok := mem.Get(r.Key()); !ok || len(data.Items) != 1 {
 				t.Fatal("failed refresh deleted cache")
 			}
 		})
@@ -202,7 +202,7 @@ func TestCountValidationDoesNotExtendFreshness(t *testing.T) {
 	})
 	r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
 	fetched := time.Now().Add(-time.Minute)
-	mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: fetched})
+	mem.Put(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: fetched})
 	result, err := svc.Load(context.Background(), r, Revalidate)
 	if err != nil {
 		t.Fatal(err)
@@ -240,11 +240,11 @@ type failingCache struct {
 	fail bool
 }
 
-func (c *failingCache) Save(key string, entry cache.Entry) error {
+func (c *failingCache) Put(key string, entry cache.Entry) error {
 	if c.fail {
 		return errors.New("disk full")
 	}
-	return c.Cache.Save(key, entry)
+	return c.Cache.Put(key, entry)
 }
 
 func TestFailedPersistenceKeepsInMemoryResultWithoutResurrectingOldDisk(t *testing.T) {
@@ -257,7 +257,7 @@ func TestFailedPersistenceKeepsInMemoryResultWithoutResurrectingOldDisk(t *testi
 		count: func(context.Context) (int, error) { return 2, nil },
 	})
 	r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
-	mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "old"}}, FetchedAt: time.Now()})
+	mem.Put(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "old"}}, FetchedAt: time.Now()})
 	svc.cache = &failingCache{Cache: mem, fail: true}
 	result, err := svc.Load(context.Background(), r, Revalidate)
 	if err != nil || result.Warning == nil || result.Items[0].GetID() != "new" {
@@ -274,15 +274,15 @@ type countingCache struct {
 	loads atomic.Int32
 }
 
-func (c *countingCache) Load(key string) (cache.Entry, bool) {
+func (c *countingCache) Get(key string) (cache.Entry, bool) {
 	c.loads.Add(1)
-	return c.Cache.Load(key)
+	return c.Cache.Get(key)
 }
 
 func TestHotBrowseServesFromMemoryWithoutDiskRead(t *testing.T) {
 	svc, mem := testCatalog(t, fakeBackend{})
 	r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
-	_ = mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now()})
+	_ = mem.Put(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now()})
 	counted := &countingCache{Cache: mem}
 	svc.cache = counted
 
@@ -309,7 +309,7 @@ func TestLoadReportsNetworkWorkSeparatelyFromPayloadSource(t *testing.T) {
 				},
 			})
 			r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
-			if err := mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now()}); err != nil {
+			if err := mem.Put(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now()}); err != nil {
 				t.Fatal(err)
 			}
 			result, err := svc.Load(context.Background(), r, policy)

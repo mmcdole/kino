@@ -14,18 +14,18 @@ import (
 func BenchmarkCachedLibraries(b *testing.B) {
 	for _, size := range []int{100, 10000} {
 		b.Run(fmt.Sprint(size), func(b *testing.B) {
-			disk, err := cache.OpenDisk(b.TempDir())
+			store, err := cache.Open(b.TempDir())
 			if err != nil {
 				b.Fatal(err)
 			}
-			svc := New(context.Background(), fakeBackend{}, disk)
+			svc := New(context.Background(), fakeBackend{}, store)
 			defer svc.Close()
 			items := make([]media.ListItem, size)
 			for i := range items {
 				items[i] = &media.Item{ID: fmt.Sprint(i), Title: "Movie title"}
 			}
 			r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
-			if err := disk.Save(r.Key(), cache.Entry{Items: items, FetchedAt: time.Now()}); err != nil {
+			if err := store.Put(r.Key(), cache.Entry{Items: items, FetchedAt: time.Now()}); err != nil {
 				b.Fatal(err)
 			}
 			b.ReportAllocs()

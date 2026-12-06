@@ -10,23 +10,23 @@ import (
 	"github.com/mmcdole/kino/internal/media"
 )
 
-// snapshotStore is what the catalog needs from both cache implementations.
-type snapshotStore interface {
-	Load(string) (Entry, bool)
-	Save(string, Entry) error
-	Update([]string, func(map[string]Entry) map[string]Entry) ([]string, error)
+// entryStore is what the catalog needs from both cache implementations.
+type entryStore interface {
+	Get(key string) (Entry, bool)
+	Put(key string, e Entry) error
+	Update(matchIDs []string, fn func(map[string]Entry) map[string]Entry) ([]string, error)
 }
 
-func openStore(t *testing.T) *Disk {
+func openStore(t *testing.T) *Store {
 	t.Helper()
-	s, err := OpenDisk(t.TempDir())
+	s, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s
 }
 
-func seedStore[S snapshotStore](t *testing.T, s S) S {
+func seedStore[S entryStore](t *testing.T, s S) S {
 	t.Helper()
 	entries := map[string][]media.ListItem{
 		"movies":   {&media.Item{ID: "movie", Title: "Movie"}},
@@ -36,7 +36,7 @@ func seedStore[S snapshotStore](t *testing.T, s S) S {
 		"playlist": {&media.Item{ID: "episode", Type: media.TypeEpisode, ShowID: "show", ParentID: "season"}},
 	}
 	for key, items := range entries {
-		if err := s.Save(key, Entry{Items: items, Version: 100, FetchedAt: time.Now().Add(-time.Minute)}); err != nil {
+		if err := s.Put(key, Entry{Items: items, Version: 100, FetchedAt: time.Now().Add(-time.Minute)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -44,7 +44,7 @@ func seedStore[S snapshotStore](t *testing.T, s S) S {
 }
 
 // watch applies a watch change the way the catalog does.
-func watch(s snapshotStore, played bool) ([]string, error) {
+func watch(s entryStore, played bool) ([]string, error) {
 	change := media.WatchChange{ItemID: "episode", ShowID: "show", SeasonID: "season", Played: played}
 	return s.Update(change.IDs(), func(lists map[string]Entry) map[string]Entry {
 		items := make(map[string][]media.ListItem)
@@ -64,12 +64,12 @@ func watch(s snapshotStore, played bool) ([]string, error) {
 func TestWatchStateSnapshotsAreAtomicAndIdempotent(t *testing.T) {
 	for _, persistent := range []bool{false, true} {
 		t.Run(fmt.Sprint(persistent), func(t *testing.T) {
-			var s snapshotStore = NewMemory()
+			var s entryStore = NewMemory()
 			if persistent {
 				s = openStore(t)
 			}
 			seedStore(t, s)
-			original, _ := s.Load("episodes")
+			original, _ := s.Get("episodes")
 			var wg sync.WaitGroup
 			for range 32 {
 				wg.Go(func() {
@@ -80,18 +80,18 @@ func TestWatchStateSnapshotsAreAtomicAndIdempotent(t *testing.T) {
 			}
 			wg.Wait()
 			for _, key := range []string{"episodes", "playlist"} {
-				entry, ok := s.Load(key)
+				entry, ok := s.Get(key)
 				item := entry.Items[0].(*media.Item)
 				if !ok || !item.IsPlayed || item.ViewOffset != 0 {
 					t.Fatalf("unpatched %s", key)
 				}
 			}
-			entry, _ := s.Load("episodes")
+			entry, _ := s.Get("episodes")
 			if !entry.FetchedAt.Equal(original.FetchedAt) || entry.Version != 100 {
 				t.Fatal("local patch changed server freshness")
 			}
-			shows, _ := s.Load("shows")
-			seasons, _ := s.Load("seasons")
+			shows, _ := s.Get("shows")
+			seasons, _ := s.Get("seasons")
 			if shows.Items[0].(*media.Show).UnwatchedCount != 4 || seasons.Items[0].(*media.Season).UnwatchedCount != 4 {
 				t.Fatal("duplicate projections or callers double-counted the mutation")
 			}
@@ -102,11 +102,8 @@ func TestWatchStateSnapshotsAreAtomicAndIdempotent(t *testing.T) {
 			if fmt.Sprint(saved) != "[episodes playlist seasons shows]" {
 				t.Fatalf("saved %v; unrelated snapshots were rewritten", saved)
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			shows, _ = s.Load("shows")
-			seasons, _ = s.Load("seasons")
+			shows, _ = s.Get("shows")
+			seasons, _ = s.Get("seasons")
 			if shows.Items[0].(*media.Show).UnwatchedCount != 5 || seasons.Items[0].(*media.Season).UnwatchedCount != 5 {
 				t.Fatal("unwatch did not restore parent counts")
 			}
@@ -117,15 +114,15 @@ func TestWatchStateSnapshotsAreAtomicAndIdempotent(t *testing.T) {
 func TestSnapshotRoundTripPreservesExpiryAndDetachedEntities(t *testing.T) {
 	s := seedStore(t, openStore(t))
 	stale := Entry{Items: []media.ListItem{&media.Playlist{ID: "p"}}, FetchedAt: time.Now().Add(-24 * time.Hour), Version: 12}
-	if err := s.Save("stale", stale); err != nil {
+	if err := s.Put("stale", stale); err != nil {
 		t.Fatal(err)
 	}
-	loaded, ok := s.Load("stale")
+	loaded, ok := s.Get("stale")
 	if !ok || !loaded.FetchedAt.Equal(stale.FetchedAt) {
 		t.Fatal("store discarded stale data needed for offline fallback")
 	}
 	loaded.Items[0].(*media.Playlist).Title = "consumer mutation"
-	again, _ := s.Load("stale")
+	again, _ := s.Get("stale")
 	if again.Items[0].GetTitle() != "" {
 		t.Fatal("read leaked mutable cache state")
 	}
@@ -133,7 +130,7 @@ func TestSnapshotRoundTripPreservesExpiryAndDetachedEntities(t *testing.T) {
 
 func TestFailedWritesDoNotCorruptExistingSnapshot(t *testing.T) {
 	dir := t.TempDir()
-	s, err := OpenDisk(dir)
+	s, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,10 +142,10 @@ func TestFailedWritesDoNotCorruptExistingSnapshot(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 
-	if err := s.Save("movies", Entry{Items: []media.ListItem{&media.Item{ID: "new"}}}); err == nil {
+	if err := s.Put("movies", Entry{Items: []media.ListItem{&media.Item{ID: "new"}}}); err == nil {
 		t.Fatal("write to read-only cache dir succeeded")
 	}
-	got, ok := s.Load("movies")
+	got, ok := s.Get("movies")
 	if !ok || len(got.Items) != 1 || got.Items[0].GetID() != "movie" {
 		t.Fatalf("failed write corrupted existing snapshot: %+v", got)
 	}
@@ -165,18 +162,18 @@ func TestDirNormalizesTrailingSlash(t *testing.T) {
 
 func TestMultipleInstancesShareDiskDir(t *testing.T) {
 	dir := t.TempDir()
-	a, err := OpenDisk(dir)
+	a, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := OpenDisk(dir)
+	b, err := Open(dir)
 	if err != nil {
-		t.Fatalf("second OpenDisk failed: %v", err)
+		t.Fatalf("second Open failed: %v", err)
 	}
-	if err := a.Save("k", Entry{Items: []media.ListItem{&media.Library{ID: "1", Name: "Movies"}}}); err != nil {
+	if err := a.Put("k", Entry{Items: []media.ListItem{&media.Library{ID: "1", Name: "Movies"}}}); err != nil {
 		t.Fatal(err)
 	}
-	got, ok := b.Load("k")
+	got, ok := b.Get("k")
 	if !ok || len(got.Items) != 1 || got.Items[0].GetTitle() != "Movies" {
 		t.Fatalf("second instance could not read snapshot: %+v", got)
 	}

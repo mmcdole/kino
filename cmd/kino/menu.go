@@ -158,7 +158,7 @@ func listEntries(ctx context.Context, a *app, refresh bool) ([]menu.Entry, error
 // load returns r's cached items when there are any, else asks the server.
 func (a *app) load(ctx context.Context, r catalog.Collection, refresh bool) ([]media.ListItem, error) {
 	if !refresh {
-		if entry, ok := a.cache.Load(r.Key()); ok {
+		if entry, ok := a.cache.Get(r.Key()); ok {
 			return entry.Items, nil
 		}
 	}

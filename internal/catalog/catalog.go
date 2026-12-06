@@ -107,7 +107,7 @@ func (s *Catalog) Load(ctx context.Context, col Collection, policy Policy) (Snap
 			// Cold read from disk outside s.mu; fence against concurrent writes.
 			revision := c.revision
 			s.mu.Unlock()
-			entry, ok := s.cache.Load(key)
+			entry, ok := s.cache.Get(key)
 			s.mu.Lock()
 			if revision != c.revision {
 				s.mu.Unlock()
@@ -301,7 +301,7 @@ func (s *Catalog) run(c *trackedCollection, col Collection, f *flight, cached Sn
 	s.mu.Unlock()
 	var saveErr error
 	if owned && err == nil && !countMatched {
-		saveErr = s.cache.Save(col.Key(), result.Entry)
+		saveErr = s.cache.Put(col.Key(), result.Entry)
 	}
 
 	s.mu.Lock()

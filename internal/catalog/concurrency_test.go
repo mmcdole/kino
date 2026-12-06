@@ -17,8 +17,8 @@ type gatedCache struct {
 	blocked          atomic.Bool
 }
 
-func (c *gatedCache) Load(key string) (cache.Entry, bool) {
-	entry, ok := c.Cache.Load(key)
+func (c *gatedCache) Get(key string) (cache.Entry, bool) {
+	entry, ok := c.Cache.Get(key)
 	if key == c.key && c.blocked.CompareAndSwap(false, true) {
 		close(c.started)
 		<-c.release
@@ -31,7 +31,7 @@ func TestCacheDecodeDoesNotBlockUnrelatedLoads(t *testing.T) {
 	a := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
 	b := Collection{Kind: Movies, ID: "b", LibraryID: "b"}
 	for _, r := range []Collection{a, b} {
-		if err := mem.Save(r.Key(), cache.Entry{FetchedAt: time.Now()}); err != nil {
+		if err := mem.Put(r.Key(), cache.Entry{FetchedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -56,7 +56,7 @@ func TestCacheDecodeDoesNotBlockUnrelatedLoads(t *testing.T) {
 func TestMutationDuringCacheDecodeRejectsOldPayload(t *testing.T) {
 	mem := cache.NewMemory()
 	r := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
-	if err := mem.Save(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
+	if err := mem.Put(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
 		t.Fatal(err)
 	}
 	gate := &gatedCache{Cache: mem, key: r.Key(), started: make(chan struct{}), release: make(chan struct{})}
@@ -81,17 +81,17 @@ type slowSaveCache struct {
 	started, release chan struct{}
 }
 
-func (c *slowSaveCache) Save(key string, l cache.Entry) error {
+func (c *slowSaveCache) Put(key string, l cache.Entry) error {
 	close(c.started)
 	<-c.release
-	return c.Cache.Save(key, l)
+	return c.Cache.Put(key, l)
 }
 
 func TestSlowCacheWriteDoesNotBlockCacheHits(t *testing.T) {
 	mem := cache.NewMemory()
 	a := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
 	b := Collection{Kind: Movies, ID: "b", LibraryID: "b"}
-	if err := mem.Save(b.Key(), cache.Entry{FetchedAt: time.Now()}); err != nil {
+	if err := mem.Put(b.Key(), cache.Entry{FetchedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	slow := &slowSaveCache{Cache: mem, started: make(chan struct{}), release: make(chan struct{})}

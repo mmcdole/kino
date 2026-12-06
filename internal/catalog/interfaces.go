@@ -45,10 +45,10 @@ type PlaylistBackend interface {
 // ErrNoPlaylists is a playlist load or write on a server without playlists.
 var ErrNoPlaylists = errors.New("this server has no playlists")
 
-// Cache supports concurrent reads and stores immutable snapshots. Update
-// changes every snapshot mentioning one of the IDs.
+// Cache supports concurrent reads and stores immutable entries. Update
+// passes every entry mentioning one of matchIDs to fn and saves the results.
 type Cache interface {
-	Load(string) (cache.Entry, bool)
-	Save(string, cache.Entry) error
-	Update(ids []string, fn func(map[string]cache.Entry) map[string]cache.Entry) ([]string, error)
+	Get(key string) (cache.Entry, bool)
+	Put(key string, entry cache.Entry) error
+	Update(matchIDs []string, fn func(map[string]cache.Entry) map[string]cache.Entry) ([]string, error)
 }

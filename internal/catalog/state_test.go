@@ -60,7 +60,7 @@ func TestCacheHitDoesNotClearErrorButValidatedResultDoes(t *testing.T) {
 		return []*media.Item{{ID: "m"}}, 1, nil
 	}}
 	svc, mem := testCatalog(t, backend)
-	if err := mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "old"}}}); err != nil {
+	if err := mem.Put(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "old"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Load(context.Background(), r, Refresh); !errors.Is(err, media.ErrServerOffline) {
@@ -84,7 +84,7 @@ func TestCacheHitDoesNotClearErrorButValidatedResultDoes(t *testing.T) {
 func TestWatchPublishesPatchedSnapshot(t *testing.T) {
 	svc, mem := testCatalog(t, watchBackend{watch: func(context.Context) error { return nil }})
 	r := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
-	if err := mem.Save(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
+	if err := mem.Put(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Load(context.Background(), r, Browse); err != nil {
