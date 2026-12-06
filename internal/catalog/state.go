@@ -27,23 +27,34 @@ type State struct {
 type Progress struct{ Loaded, Total int }
 
 // Updates blocks until at least one collection has changed since the previous
-// call, then returns the latest state of each changed collection. States are
-// complete, so a consumer that only keeps the latest never needs the ones in
-// between.
+// call (or ctx is canceled / Close is called), then returns the latest state of
+// each changed collection. States are complete, so a consumer that only keeps
+// the latest never needs the ones in between.
 func (c *Catalog) Updates(ctx context.Context) ([]State, error) {
-	select {
-	case <-c.signal:
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	for {
+		c.mu.Lock()
+		if err := c.stopped(ctx); err != nil {
+			c.mu.Unlock()
+			return nil, err
+		}
+		if len(c.changed) > 0 {
+			out := make([]State, 0, len(c.changed))
+			for key := range c.changed {
+				out = append(out, c.collections[key].state)
+			}
+			clear(c.changed)
+			c.mu.Unlock()
+			return out, nil
+		}
+		c.mu.Unlock()
+		select {
+		case <-c.signal:
+		case <-c.ctx.Done():
+			return nil, c.ctx.Err()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	out := make([]State, 0, len(c.changed))
-	for key := range c.changed {
-		out = append(out, c.collections[key].state)
-	}
-	clear(c.changed)
-	return out, nil
 }
 
 // publish records st as tc's state, marks it changed and wakes Updates. It

@@ -141,7 +141,26 @@ func (c *Catalog) reconcileWatch(item media.Item, libraryID string, played bool,
 	c.mu.Lock()
 	scope := c.watchScope(libraryID)
 	if err != nil {
-		for _, tc := range scope {
+		keys := make([]string, len(scope))
+		for i, tc := range scope {
+			tc.cancelFlight()
+			keys[i] = tc.key
+		}
+		c.mu.Unlock()
+
+		if c.disk != nil {
+			for _, key := range keys {
+				if entry, ok := c.disk.get(key); ok && !entry.FetchedAt.IsZero() {
+					entry.FetchedAt = time.Time{}
+					if saveErr := c.disk.put(key, entry); saveErr != nil {
+						res.Warning = errors.Join(res.Warning, saveErr)
+					}
+				}
+			}
+		}
+
+		c.mu.Lock()
+		for _, tc := range c.watchScope(libraryID) {
 			tc.fence()
 			c.expire(tc)
 			res.Revalidate = append(res.Revalidate, tc.collection)
@@ -158,51 +177,60 @@ func (c *Catalog) reconcileWatch(item media.Item, libraryID string, played bool,
 	c.mu.Unlock()
 
 	watch := media.WatchChange{ItemID: item.ID, ShowID: item.ShowID, SeasonID: item.ParentID, Played: played}
-	var saved []string
-	if c.disk != nil {
-		saved, res.Warning = c.disk.patchWatch(watch)
-	}
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	// Recompute scope so any collection warmed concurrently during disk I/O is
-	// also patched in memory.
-	scope = c.watchScope(libraryID)
-	inMem := make(map[string]cachedEntry, len(scope))
-	for _, tc := range scope {
-		if tc.state.Known {
-			inMem[tc.key] = tc.entry
+	reconcileMem := func(saved []string, warn error) {
+		res.Warning = warn
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		// Recompute scope while the disk lock is held (when persistent) so no
+		// concurrent Load can observe post-patch disk files before memory updates.
+		scope = c.watchScope(libraryID)
+		inMem := make(map[string]cachedEntry, len(scope))
+		for _, tc := range scope {
+			if tc.state.Known {
+				inMem[tc.key] = tc.entry
+			}
 		}
-	}
-	patched := patchEntries(inMem, watch.Apply)
+		patched := patchEntries(inMem, watch.Apply)
 
-	fenced := make(map[*trackedCollection]bool)
-	for key, entry := range patched {
-		tc := c.collections[key]
-		revision := tc.fence()
-		fenced[tc] = true
-		c.accept(tc.collection, entry, State{
-			Collection: tc.collection,
-			Items:      entry.Items,
-			Revision:   revision,
-			Known:      true,
-			Stale:      tc.state.Stale || !c.fresh(tc.collection, entry),
-		})
-	}
-	// Fence any requested-but-not-yet-warmed collection whose disk entry was
-	// updated so an in-flight cold cache read retries against the patched file.
-	for _, key := range saved {
-		if tc := c.collections[key]; tc != nil && tc.requested && !fenced[tc] {
-			tc.fence()
+		fenced := make(map[*trackedCollection]bool)
+		for key, entry := range patched {
+			tc := c.collections[key]
+			revision := tc.fence()
 			fenced[tc] = true
+			c.accept(tc.collection, entry, State{
+				Collection: tc.collection,
+				Items:      entry.Items,
+				Revision:   revision,
+				Known:      true,
+				Stale:      tc.state.Stale || !c.fresh(tc.collection, entry),
+			})
+		}
+		// Any tracked collection modified on disk but not patched in memory
+		// either has a cold read in flight (fence it to re-read) or is a parent
+		// collection whose child existed only on disk (expire and revalidate it
+		// without resurrecting potentially older disk items).
+		for _, key := range saved {
+			if tc := c.collections[key]; tc != nil && tc.requested && !fenced[tc] {
+				tc.fence()
+				fenced[tc] = true
+				if tc.state.Known {
+					c.expire(tc)
+					res.Revalidate = append(res.Revalidate, tc.collection)
+				}
+			}
+		}
+		for _, tc := range interrupted {
+			if !fenced[tc] {
+				tc.fence()
+				c.expire(tc)
+				res.Revalidate = append(res.Revalidate, tc.collection)
+			}
 		}
 	}
-	for _, tc := range interrupted {
-		if !fenced[tc] {
-			tc.fence()
-			c.expire(tc)
-			res.Revalidate = append(res.Revalidate, tc.collection)
-		}
+	if c.disk != nil {
+		c.disk.patchWatch(watch, reconcileMem)
+	} else {
+		reconcileMem(nil, nil)
 	}
 	return res, nil
 }

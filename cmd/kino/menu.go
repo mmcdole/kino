@@ -210,7 +210,7 @@ func chooseFrom(ctx context.Context, a *app, entries []menu.Entry, line string, 
 func playable(ctx context.Context, a *app, entry menu.Entry, launcher []string) (*media.Item, error) {
 	switch v := entry.Item.(type) {
 	case *media.Item:
-		// The menu came from the cache; the resume point must not. Browse
+		// The menu came from the cache; the resume point must not. UseCache
 		// trusts a library fetched in the last few minutes and otherwise
 		// fetches it again.
 		res, err := a.catalog.Load(ctx, catalog.Library(entry.Library), catalog.UseCache)

@@ -130,6 +130,8 @@ func (c *Catalog) Load(ctx context.Context, col Collection, policy Policy) (Stat
 	defer finish()
 
 	key := col.Key()
+	var startValidatedRev uint64
+	var started, superseded bool
 	for {
 		c.mu.Lock()
 		if err := c.stopped(ctx); err != nil {
@@ -137,6 +139,10 @@ func (c *Catalog) Load(ctx context.Context, col Collection, policy Policy) (Stat
 			return State{}, err
 		}
 		tc := c.track(key)
+		if !started {
+			startValidatedRev = tc.validatedRev
+			started = true
+		}
 		if tc.requested && tc.collection.Version > col.Version {
 			col.Version = tc.collection.Version
 		}
@@ -159,12 +165,15 @@ func (c *Catalog) Load(ctx context.Context, col Collection, policy Policy) (Stat
 				col.Version = tc.collection.Version
 			}
 			if ok && !tc.state.Known {
+				if tc.state.Stale {
+					entry.FetchedAt = time.Time{}
+				}
 				c.accept(col, entry, State{
 					Collection: col,
 					Items:      entry.Items,
 					Revision:   tc.revision,
 					Known:      true,
-					Stale:      !c.fresh(col, entry),
+					Stale:      tc.state.Stale || !c.fresh(col, entry),
 				})
 			}
 		}
@@ -176,21 +185,23 @@ func (c *Catalog) Load(ctx context.Context, col Collection, policy Policy) (Stat
 			cached = tc.state
 			cached.Stale = cached.Stale || !c.fresh(col, cachedEntry)
 		}
-		if old := tc.flight; old != nil && (policy == Refresh || old.collection.Version != col.Version) {
+		wantFull := policy == Refresh || (policy == UseCache && (!ok || cached.Stale))
+		if old := tc.flight; old != nil && ((!superseded && policy == Refresh) || old.collection.Version != col.Version || (old.countCheck && wantFull)) {
 			tc.cancelFlight()
 		}
 		current := tc.flight
-		if current == nil && policy == UseCache && ok && !cached.Stale {
+		if current == nil && (policy == UseCache || tc.validatedRev > startValidatedRev) && ok && !cached.Stale {
 			c.mu.Unlock()
 			return cached, nil
 		}
 		if current == nil {
 			workCtx, cancel := context.WithTimeout(c.ctx, col.timeout())
-			current = &flight{collection: col, ctx: workCtx, cancel: cancel, done: make(chan struct{})}
+			countCheck := policy == Revalidate && ok && c.countCheckable(col, cachedEntry)
+			current = &flight{collection: col, countCheck: countCheck, ctx: workCtx, cancel: cancel, done: make(chan struct{})}
 			tc.flight = current
 			c.startAttempt(tc)
 			c.wg.Add(1)
-			go c.run(tc, col, current, cachedEntry, policy == Revalidate && ok && c.countCheckable(col, cachedEntry))
+			go c.run(tc, col, current, cachedEntry, countCheck)
 		}
 		current.subscribers++
 		c.mu.Unlock()
@@ -205,13 +216,9 @@ func (c *Catalog) Load(ctx context.Context, col Collection, policy Policy) (Stat
 			}
 			if errors.Is(current.err, context.Canceled) && c.ctx.Err() == nil {
 				// Another refresh or write superseded this work. Join its replacement
-				// instead of failing a still-interested view or reviving an old request.
-				policy = UseCache
+				// without ping-ponging, or start a fresh fetch if validation is still needed.
+				superseded = true
 				continue
-			}
-			if current.err != nil && ok && !errors.Is(current.err, context.Canceled) && !errors.Is(current.err, media.ErrItemNotFound) {
-				cached.Stale = true
-				return cached, current.err
 			}
 			return current.result, current.err
 		}
@@ -221,6 +228,7 @@ func (c *Catalog) Load(ctx context.Context, col Collection, policy Policy) (Stat
 // flight is one server fetch, shared by every Load waiting on it.
 type flight struct {
 	collection  Collection
+	countCheck  bool
 	ctx         context.Context
 	cancel      context.CancelFunc
 	done        chan struct{}
@@ -233,14 +241,15 @@ type flight struct {
 // Entries are never removed, so a pointer stays valid; fields are guarded by
 // c.mu.
 type trackedCollection struct {
-	key        string
-	collection Collection  // as last requested, with the newest known version
-	requested  bool        // Load has asked for it in this session
-	flight     *flight     // the in-flight server fetch, if any
-	revision   uint64      // advanced by every fetch commit and write fence
-	entry      cachedEntry // cached payload + fetch time + server version
-	state      State       // last published
-	published  bool
+	key          string
+	collection   Collection  // as last requested, with the newest known version
+	requested    bool        // Load has asked for it in this session
+	flight       *flight     // the in-flight server fetch, if any
+	revision     uint64      // advanced by every fetch commit and write fence
+	validatedRev uint64      // revision of the most recent validated server fetch
+	entry        cachedEntry // cached payload + fetch time + server version
+	state        State       // last published
+	published    bool
 }
 
 // track returns key's collection, creating it on first use. Callers hold c.mu.
@@ -366,23 +375,35 @@ func (c *Catalog) run(tc *trackedCollection, col Collection, f *flight, cached c
 		result.Known = true
 		result.Validated = true
 		tc.revision++
+		tc.validatedRev = tc.revision
 		result.Revision = tc.revision
 		if saveErr != nil {
 			result.Warning = fmt.Errorf("cache write failed: %w", saveErr)
 		}
 	}
-	f.result, f.err = result, err
 	if tc.flight == f {
 		tc.flight = nil
 		if err == nil {
 			c.accept(col, entry, result)
-		}
-		c.refreshState(tc, func(st *State) {
-			if err != nil && !errors.Is(err, context.Canceled) {
-				st.Err = err
+			f.result = tc.state
+			f.result.Warning = result.Warning
+		} else {
+			c.refreshState(tc, func(st *State) {
+				if !errors.Is(err, context.Canceled) {
+					st.Err = err
+					if st.Known {
+						st.Stale = true
+					}
+				}
+			})
+			if !errors.Is(err, context.Canceled) && !errors.Is(err, media.ErrItemNotFound) {
+				f.result = tc.state
+			} else {
+				f.result = State{Collection: col, Attempt: tc.state.Attempt, Err: tc.state.Err}
 			}
-		})
+		}
 	}
+	f.err = err
 	close(f.done)
 }
 

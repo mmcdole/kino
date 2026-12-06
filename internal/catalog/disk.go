@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -30,7 +31,10 @@ type cachedEntry struct {
 type diskStore interface {
 	get(key string) (cachedEntry, bool)
 	put(key string, entry cachedEntry) error
-	patchWatch(change media.WatchChange) ([]string, error)
+	// patchWatch applies change on disk and invokes after (if non-nil) while
+	// still holding the disk lock so no concurrent get observes post-patch
+	// files before in-memory state is reconciled.
+	patchWatch(change media.WatchChange, after func(saved []string, err error))
 }
 
 // diskCache stores one atomically-replaced JSON file per collection key so
@@ -75,10 +79,11 @@ func (d *diskCache) put(key string, e cachedEntry) error {
 	return writeFileAtomic(d.dir, d.path(key), data)
 }
 
-// patchWatch applies change to every persisted file mentioning one of its IDs
-// and atomically rewrites the files that changed. On partial failure, it still
-// returns the keys already written so in-flight cold reads can be fenced.
-func (d *diskCache) patchWatch(change media.WatchChange) ([]string, error) {
+// patchWatch applies change to every persisted file mentioning one of its IDs,
+// atomically rewrites the files that changed, and invokes after while still
+// holding d.mu so concurrent disk reads cannot observe post-patch files before
+// in-memory state is reconciled.
+func (d *diskCache) patchWatch(change media.WatchChange, after func(saved []string, err error)) {
 	ids := change.IDs()
 	needles := make([][]byte, len(ids))
 	for i, id := range ids {
@@ -90,7 +95,10 @@ func (d *diskCache) patchWatch(change media.WatchChange) ([]string, error) {
 
 	dirEntries, err := os.ReadDir(d.dir)
 	if err != nil {
-		return nil, err
+		if after != nil {
+			after(nil, err)
+		}
+		return
 	}
 
 	lists := make(map[string]cachedEntry)
@@ -111,20 +119,23 @@ func (d *diskCache) patchWatch(change media.WatchChange) ([]string, error) {
 	}
 
 	var saved []string
+	var errs error
 	for key, e := range patchEntries(lists, change.Apply) {
 		data, err := encodeEntry(key, e)
 		if err != nil {
-			slices.Sort(saved)
-			return saved, err
+			errs = errors.Join(errs, err)
+			continue
 		}
 		if err := writeFileAtomic(d.dir, d.path(key), data); err != nil {
-			slices.Sort(saved)
-			return saved, err
+			errs = errors.Join(errs, err)
+			continue
 		}
 		saved = append(saved, key)
 	}
 	slices.Sort(saved)
-	return saved, nil
+	if after != nil {
+		after(saved, errs)
+	}
 }
 
 func writeFileAtomic(dir, target string, data []byte) error {
