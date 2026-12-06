@@ -1,4 +1,4 @@
-package cache
+package catalog
 
 import (
 	"encoding/json"
@@ -7,7 +7,6 @@ import (
 	"github.com/mmcdole/kino/internal/media"
 )
 
-// listItemWrapper wraps ListItem for JSON serialization.
 type listItemWrapper struct {
 	Type     string          `json:"type"`
 	Item     *media.Item     `json:"item,omitempty"`
@@ -17,27 +16,27 @@ type listItemWrapper struct {
 	Playlist *media.Playlist `json:"playlist,omitempty"`
 }
 
-type storedSnapshot struct {
+type storedEntry struct {
 	Key       string            `json:"key"`
 	Items     []listItemWrapper `json:"items"`
 	FetchedAt time.Time         `json:"fetched_at"`
 	Version   int64             `json:"version"`
 }
 
-func decodeSnapshot(data []byte) (string, Entry, bool) {
-	var snapshot storedSnapshot
-	if data == nil || json.Unmarshal(data, &snapshot) != nil {
-		return "", Entry{}, false
+func decodeEntry(data []byte) (string, cachedEntry, bool) {
+	var raw storedEntry
+	if data == nil || json.Unmarshal(data, &raw) != nil {
+		return "", cachedEntry{}, false
 	}
-	return snapshot.Key, Entry{
-		Items:     unwrapListItems(snapshot.Items),
-		FetchedAt: snapshot.FetchedAt,
-		Version:   snapshot.Version,
+	return raw.Key, cachedEntry{
+		Items:     unwrapListItems(raw.Items),
+		FetchedAt: raw.FetchedAt,
+		Version:   raw.Version,
 	}, true
 }
 
-func encodeSnapshot(key string, e Entry) ([]byte, error) {
-	return json.Marshal(storedSnapshot{
+func encodeEntry(key string, e cachedEntry) ([]byte, error) {
+	return json.Marshal(storedEntry{
 		Key:       key,
 		Items:     wrapListItems(e.Items),
 		FetchedAt: e.FetchedAt,
@@ -45,7 +44,6 @@ func encodeSnapshot(key string, e Entry) ([]byte, error) {
 	})
 }
 
-// wrapListItems converts media.ListItem slice to serializable wrappers.
 func wrapListItems(items []media.ListItem) []listItemWrapper {
 	wrappers := make([]listItemWrapper, len(items))
 	for i, item := range items {
@@ -65,7 +63,6 @@ func wrapListItems(items []media.ListItem) []listItemWrapper {
 	return wrappers
 }
 
-// unwrapListItems converts wrappers back to media.ListItem slice.
 func unwrapListItems(wrappers []listItemWrapper) []media.ListItem {
 	items := make([]media.ListItem, 0, len(wrappers))
 	for _, w := range wrappers {

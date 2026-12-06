@@ -12,7 +12,7 @@ import (
 // Catalog is the collection data the TUI browses and changes. The TUI has no
 // cache or backend access: all data reaches the model through a scoped result.
 type Catalog interface {
-	Load(context.Context, catalog.Collection, catalog.Policy) (catalog.Result, error)
+	Load(context.Context, catalog.Collection, catalog.Policy) (catalog.State, error)
 	Updates(context.Context) ([]catalog.State, error)
 	SetWatched(context.Context, media.Item, string, bool) (catalog.WriteResult, error)
 	CreatePlaylist(context.Context, string, string) (catalog.WriteResult, error)

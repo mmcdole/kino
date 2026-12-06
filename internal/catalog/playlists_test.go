@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/media"
 )
 
@@ -43,7 +42,7 @@ func TestCheckPlaylistsRevalidatesEvenFreshCachedItems(t *testing.T) {
 		calls.Add(1)
 		return []*media.Item{{ID: "movie"}}, nil
 	}})
-	mem.Put(PlaylistItems("p").Key(), cache.Entry{FetchedAt: time.Now()})
+	mem.put(PlaylistItems("p").Key(), cachedEntry{FetchedAt: time.Now()})
 	_, contains, err := svc.CheckPlaylists(context.Background(), "movie")
 	if err != nil || !contains["p"] || calls.Load() != 1 {
 		t.Fatalf("CheckPlaylists trusted stale cached absence: %+v %v", contains, err)

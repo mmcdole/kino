@@ -5,20 +5,15 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
 )
 
 func TestMutationAdvancesPendingNavigation(t *testing.T) {
 	m := testModel(t)
-	mem := cache.NewMemory()
-	backend := &browsingBackend{gate: make(chan struct{})}
-	close(backend.gate)
-	svc := catalog.New(context.Background(), backend, mem)
+	svc := catalog.New(context.Background(), &browsingBackend{}, "")
 	defer svc.Close()
 	m.catalog = svc
 	r := catalog.Library(m.libraries[0])
@@ -37,7 +32,7 @@ func TestUncertainMutationDoesNotRestoreRemovedLibrary(t *testing.T) {
 	m := testModel(t)
 	r := catalog.Library(m.libraries[0])
 	m.pushColumn(r, "A")
-	write := m.requests.beginAction("mutation:watch:movie")
+	write := m.requests.beginAction("write:watch:movie")
 	root := catalog.Libraries()
 	m = publish(m, state(root, 1))
 	m = updateModel(m, actionMsg{Request: write, Write: catalog.WriteResult{Revalidate: []catalog.Collection{r}}, Err: media.ErrServerOffline})
@@ -51,25 +46,19 @@ func TestUncertainMutationDoesNotRestoreRemovedLibrary(t *testing.T) {
 
 func TestWatchCompletionAfterBackUpdatesParent(t *testing.T) {
 	m := testModel(t)
-	mem := cache.NewMemory()
-	svc := catalog.New(context.Background(), &browsingBackend{}, mem)
+	backend := &browsingBackend{
+		shows:    []*media.Show{{ID: "show", Title: "Show", EpisodeCount: 1, UnwatchedCount: 1}},
+		seasons:  []*media.Season{{ID: "season", ShowID: "show", EpisodeCount: 1, UnwatchedCount: 1}},
+		episodes: []*media.Item{{ID: "episode", ShowID: "show", ParentID: "season"}},
+	}
+	svc := catalog.New(context.Background(), backend, "")
 	defer svc.Close()
 	m.catalog = svc
 	shows := catalog.Library(media.Library{ID: "a", Type: "show"})
 	seasons := catalog.Seasons("a", "show")
 	episodes := catalog.Episodes("a", "show", "season")
-	for _, entry := range []struct {
-		r    catalog.Collection
-		item media.ListItem
-	}{
-		{shows, &media.Show{ID: "show", Title: "Show", EpisodeCount: 1, UnwatchedCount: 1}},
-		{seasons, &media.Season{ID: "season", ShowID: "show", EpisodeCount: 1, UnwatchedCount: 1}},
-		{episodes, &media.Item{ID: "episode", ShowID: "show", ParentID: "season"}},
-	} {
-		if err := mem.Put(entry.r.Key(), cache.Entry{Items: []media.ListItem{entry.item}, FetchedAt: time.Now()}); err != nil {
-			t.Fatal(err)
-		}
-		m = await(t, m, svc, start(m.pushColumn(entry.r, "Content")))
+	for _, r := range []catalog.Collection{shows, seasons, episodes} {
+		m = await(t, m, svc, start(m.pushColumn(r, "Content")))
 	}
 	cmd := m.beginSetWatched(media.Item{ID: "episode", ShowID: "show", ParentID: "season"}, "a", true)
 	m.handleBack()
@@ -118,7 +107,7 @@ func TestSameRevisionDoesNotRebuildColumn(t *testing.T) {
 
 func TestFailedMutationWithCacheWarningReportsFailure(t *testing.T) {
 	m := testModel(t)
-	req := m.requests.beginAction("mutation:playlist:p1")
+	req := m.requests.beginAction("write:playlist:p1")
 	m.handleAction(actionMsg{
 		Request:         req,
 		Write:           catalog.WriteResult{Warning: errors.New("disk full")},

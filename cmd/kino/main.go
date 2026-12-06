@@ -11,7 +11,6 @@ import (
 	"syscall"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/config"
 	"github.com/mmcdole/kino/internal/mediaserver"
@@ -121,7 +120,7 @@ func run() error {
 	cancel()
 	a.Close()
 	if final, ok := result.(*tui.Model); ok && final.LoggedOut {
-		if err := cache.Clear(); err != nil {
+		if err := catalog.ClearCache(); err != nil {
 			return err
 		}
 	}
@@ -138,25 +137,17 @@ type app struct {
 	cancel   context.CancelFunc
 }
 
-// newApp connects the configured server to the cache, catalog and player.
+// newApp connects the configured server to the catalog and player.
 func newApp(cfg *config.Config, logger *slog.Logger) (*app, error) {
 	client, err := mediaserver.New(cfg, logger)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create media client: %w", err)
 	}
-	// The disk cache enables offline browsing; without it, cache in memory.
-	var snapCache catalog.Cache
-	if store, err := cache.Open(cache.Dir(cfg.Server.URL, cfg.Server.UserID)); err == nil {
-		snapCache = store
-	} else {
-		logger.Warn("cache unavailable, continuing memory-only", "error", err)
-		snapCache = cache.NewMemory()
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &app{
 		cfg:      cfg,
 		client:   client,
-		catalog:  catalog.New(ctx, client, snapCache),
+		catalog:  catalog.New(ctx, client, catalog.CacheDir(cfg.Server.URL, cfg.Server.UserID)),
 		playback: player.New(cfg.Player.Command, cfg.Player.Args, cfg.Player.StartFlag, client, logger),
 		cancel:   cancel,
 	}, nil

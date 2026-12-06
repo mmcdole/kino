@@ -1,31 +1,31 @@
-// Package catalog owns collection state, freshness, shared server fetches,
-// pagination, and remote writes reconciled with the local cache.
+// Package catalog owns collection state, disk caching, freshness, shared
+// server fetches, pagination, and remote writes reconciled with the cache.
 package catalog
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
-	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/media"
 )
 
 // Catalog owns every collection's cached entry, server fetch, and published
-// state, and applies writes to the server and the cache.
+// state, and applies writes to the server and the local cache.
 type Catalog struct {
 	backend        Backend
 	playlists      PlaylistBackend // nil when the server has none
 	summaryBackend SummaryBackend  // nil when listings carry summaries
-	cache          Cache
+	disk           diskStore       // nil in memory-only mode
 	ctx            context.Context
 	cancel         context.CancelFunc
 	wg             sync.WaitGroup
 	mu             sync.Mutex // request ownership and revisions; never held across I/O
-	commit         sync.Mutex // orders cache writes: fetch commits and write reconciliation
-	writes      chan struct{}
+	commit         sync.Mutex // orders disk writes: fetch commits and write reconciliation
+	writes         chan struct{}
 	collections    map[string]*trackedCollection
 	changed        map[string]struct{} // keys published since the last Updates
 	signal         chan struct{}
@@ -33,17 +33,36 @@ type Catalog struct {
 }
 
 // New starts a catalog whose work ends when ctx is done or Close is called.
-func New(ctx context.Context, backend Backend, cache Cache) *Catalog {
+// Pass cacheDir == "" for memory-only mode; if cacheDir cannot be opened, New
+// logs a warning and falls back to memory-only automatically.
+func New(ctx context.Context, backend Backend, cacheDir string) *Catalog {
+	var disk diskStore
+	if cacheDir != "" {
+		if d, err := openDiskCache(cacheDir); err == nil {
+			disk = d
+		} else {
+			slog.Warn("cache unavailable, continuing memory-only", "error", err)
+		}
+	}
+	return newCatalog(ctx, backend, disk)
+}
+
+func newCatalog(ctx context.Context, backend Backend, disk diskStore) *Catalog {
 	ctx, cancel := context.WithCancel(ctx)
 	playlists, _ := backend.(PlaylistBackend)
 	summaryBackend, _ := backend.(SummaryBackend)
 	return &Catalog{
-		backend: backend, playlists: playlists, summaryBackend: summaryBackend, cache: cache, ctx: ctx, cancel: cancel,
-		writes:      make(chan struct{}, 1),
-		collections: make(map[string]*trackedCollection),
-		changed:     make(map[string]struct{}),
-		signal:      make(chan struct{}, 1),
-		now:         time.Now,
+		backend:        backend,
+		playlists:      playlists,
+		summaryBackend: summaryBackend,
+		disk:           disk,
+		ctx:            ctx,
+		cancel:         cancel,
+		writes:         make(chan struct{}, 1),
+		collections:    make(map[string]*trackedCollection),
+		changed:        make(map[string]struct{}),
+		signal:         make(chan struct{}, 1),
+		now:            time.Now,
 	}
 }
 
@@ -51,9 +70,9 @@ func New(ctx context.Context, backend Backend, cache Cache) *Catalog {
 type Policy uint8
 
 const (
-	// Browse serves a fresh entry; otherwise it revalidates after publishing
+	// UseCache serves a fresh entry; otherwise it revalidates after publishing
 	// any stale entry. It joins an existing fetch for the same collection.
-	Browse Policy = iota
+	UseCache Policy = iota
 	// Revalidate checks the server even when the entry has not expired.
 	Revalidate
 	// Refresh supersedes in-flight work and fetches a complete replacement.
@@ -92,7 +111,10 @@ func (c *Catalog) Cached(col Collection) ([]media.ListItem, bool) {
 		return items, true
 	}
 	c.mu.Unlock()
-	entry, ok := c.cache.Get(key)
+	if c.disk == nil {
+		return nil, false
+	}
+	entry, ok := c.disk.get(key)
 	return entry.Items, ok
 }
 
@@ -100,10 +122,10 @@ func (c *Catalog) Cached(col Collection) ([]media.ListItem, bool) {
 // sync, and explicit refresh use the same ownership and persistence rules.
 // It returns when the collection settles; every intermediate state, including
 // cached data shown while the server is asked, is published through Updates.
-func (c *Catalog) Load(ctx context.Context, col Collection, policy Policy) (Result, error) {
+func (c *Catalog) Load(ctx context.Context, col Collection, policy Policy) (State, error) {
 	ctx, finish, err := c.operation(ctx, 0)
 	if err != nil {
-		return Result{}, err
+		return State{}, err
 	}
 	defer finish()
 
@@ -112,18 +134,18 @@ func (c *Catalog) Load(ctx context.Context, col Collection, policy Policy) (Resu
 		c.mu.Lock()
 		if err := c.stopped(ctx); err != nil {
 			c.mu.Unlock()
-			return Result{}, err
+			return State{}, err
 		}
 		tc := c.track(key)
 		if tc.requested && tc.collection.Version > col.Version {
 			col.Version = tc.collection.Version
 		}
 		tc.collection, tc.requested = col, true
-		if !tc.state.Known {
+		if !tc.state.Known && c.disk != nil {
 			// Cold read from disk outside c.mu; fence against concurrent writes.
 			revision := tc.revision
 			c.mu.Unlock()
-			entry, ok := c.cache.Get(key)
+			entry, ok := c.disk.get(key)
 			c.mu.Lock()
 			if revision != tc.revision {
 				c.mu.Unlock()
@@ -131,29 +153,34 @@ func (c *Catalog) Load(ctx context.Context, col Collection, policy Policy) (Resu
 			}
 			if err := c.stopped(ctx); err != nil {
 				c.mu.Unlock()
-				return Result{}, err
+				return State{}, err
 			}
-			if ok {
-				c.accept(col, entry, Result{Items: entry.Items, Revision: tc.revision, Stale: !c.fresh(col, entry)})
+			if tc.collection.Version > col.Version {
+				col.Version = tc.collection.Version
+			}
+			if ok && !tc.state.Known {
+				c.accept(col, entry, State{
+					Collection: col,
+					Items:      entry.Items,
+					Revision:   tc.revision,
+					Known:      true,
+					Stale:      !c.fresh(col, entry),
+				})
 			}
 		}
 		ok := tc.state.Known
-		var cached Result
-		var cachedEntry cache.Entry
+		var cached State
+		var cachedEntry cachedEntry
 		if ok {
 			cachedEntry = tc.entry
-			cached = Result{
-				Items:     tc.state.Items,
-				Revision:  tc.state.Revision,
-				Validated: tc.state.Validated,
-				Stale:     tc.state.Stale || !c.fresh(col, cachedEntry),
-			}
+			cached = tc.state
+			cached.Stale = cached.Stale || !c.fresh(col, cachedEntry)
 		}
 		if old := tc.flight; old != nil && (policy == Refresh || old.collection.Version != col.Version) {
 			tc.cancelFlight()
 		}
 		current := tc.flight
-		if current == nil && policy == Browse && ok && !cached.Stale {
+		if current == nil && policy == UseCache && ok && !cached.Stale {
 			c.mu.Unlock()
 			return cached, nil
 		}
@@ -170,16 +197,16 @@ func (c *Catalog) Load(ctx context.Context, col Collection, policy Policy) (Resu
 		select {
 		case <-ctx.Done():
 			c.release(tc, current)
-			return Result{}, ctx.Err()
+			return State{}, ctx.Err()
 		case <-current.done:
 			c.release(tc, current)
 			if ctx.Err() != nil {
-				return Result{}, ctx.Err()
+				return State{}, ctx.Err()
 			}
 			if errors.Is(current.err, context.Canceled) && c.ctx.Err() == nil {
 				// Another refresh or write superseded this work. Join its replacement
 				// instead of failing a still-interested view or reviving an old request.
-				policy = Browse
+				policy = UseCache
 				continue
 			}
 			if current.err != nil && ok && !errors.Is(current.err, context.Canceled) && !errors.Is(current.err, media.ErrItemNotFound) {
@@ -198,7 +225,7 @@ type flight struct {
 	cancel      context.CancelFunc
 	done        chan struct{}
 	subscribers int
-	result      Result
+	result      State
 	err         error
 }
 
@@ -211,7 +238,7 @@ type trackedCollection struct {
 	requested  bool        // Load has asked for it in this session
 	flight     *flight     // the in-flight server fetch, if any
 	revision   uint64      // advanced by every fetch commit and write fence
-	entry      cache.Entry // cached payload + fetch time + server version
+	entry      cachedEntry // cached payload + fetch time + server version
 	state      State       // last published
 	published  bool
 }
@@ -245,13 +272,13 @@ func (tc *trackedCollection) fence() uint64 {
 	return tc.revision
 }
 
-func (c *Catalog) fresh(col Collection, entry cache.Entry) bool {
+func (c *Catalog) fresh(col Collection, entry cachedEntry) bool {
 	return c.younger(col, entry, maxAge)
 }
 
 // countCheckable reports whether revalidation may confirm a library's cached
 // item list by its count instead of downloading it again.
-func (c *Catalog) countCheckable(col Collection, entry cache.Entry) bool {
+func (c *Catalog) countCheckable(col Collection, entry cachedEntry) bool {
 	switch col.Kind {
 	case KindMovies, KindShows, KindMixed:
 		return c.younger(col, entry, contentMaxAge)
@@ -259,7 +286,7 @@ func (c *Catalog) countCheckable(col Collection, entry cache.Entry) bool {
 	return false
 }
 
-func (c *Catalog) younger(col Collection, entry cache.Entry, limit time.Duration) bool {
+func (c *Catalog) younger(col Collection, entry cachedEntry, limit time.Duration) bool {
 	age := c.now().Sub(entry.FetchedAt)
 	return !entry.FetchedAt.IsZero() && age >= 0 && age < limit && (col.Version == 0 || entry.Version == col.Version)
 }
@@ -286,7 +313,7 @@ func (c *Catalog) release(tc *trackedCollection, f *flight) {
 }
 
 // run performs flight f for collection tc and commits its result.
-func (c *Catalog) run(tc *trackedCollection, col Collection, f *flight, cached cache.Entry, canCheckCount bool) {
+func (c *Catalog) run(tc *trackedCollection, col Collection, f *flight, cached cachedEntry, canCheckCount bool) {
 	defer c.wg.Done()
 	defer f.cancel()
 	progress := func(loaded, total int) {
@@ -298,8 +325,8 @@ func (c *Catalog) run(tc *trackedCollection, col Collection, f *flight, cached c
 	}
 	// Counts are only an optimization while a complete entry is young.
 	// A successful count check must not advance its fetched-at timestamp.
-	var entry cache.Entry
-	var result Result
+	var entry cachedEntry
+	result := State{Collection: col}
 	var err error
 	countMatched := false
 	if canCheckCount {
@@ -325,8 +352,8 @@ func (c *Catalog) run(tc *trackedCollection, col Collection, f *flight, cached c
 	owned := tc.flight == f && f.ctx.Err() == nil
 	c.mu.Unlock()
 	var saveErr error
-	if owned && err == nil && !countMatched {
-		saveErr = c.cache.Put(col.Key(), entry)
+	if owned && err == nil && !countMatched && c.disk != nil {
+		saveErr = c.disk.put(col.Key(), entry)
 	}
 
 	c.mu.Lock()
@@ -336,6 +363,7 @@ func (c *Catalog) run(tc *trackedCollection, col Collection, f *flight, cached c
 	} else if f.ctx.Err() != nil {
 		err = f.ctx.Err()
 	} else if err == nil {
+		result.Known = true
 		result.Validated = true
 		tc.revision++
 		result.Revision = tc.revision

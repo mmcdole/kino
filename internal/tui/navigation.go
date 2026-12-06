@@ -48,7 +48,7 @@ func (m *Model) pushColumn(r catalog.Collection, title string) tea.Cmd {
 		col.ReplaceItems(st.Items)
 	}
 	m.updateLayout()
-	return m.loadCollection(r, catalog.Browse, false)
+	return m.loadCollection(r, catalog.UseCache, false)
 }
 
 func (m *Model) drillSelected() tea.Cmd {

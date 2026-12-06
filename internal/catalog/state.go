@@ -3,12 +3,12 @@ package catalog
 import (
 	"context"
 
-	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/media"
 )
 
-// State is the catalog's current view of one collection. Published item slices
-// are never modified afterwards, so consumers may keep them without copying.
+// State is a collection's items, freshness, and fetch status. It is both what
+// Load returns and what Updates pushes. Published item slices are never
+// modified afterwards, so consumers may keep them without copying.
 type State struct {
 	Collection Collection
 	Items      []media.ListItem
@@ -20,16 +20,7 @@ type State struct {
 	Attempt    uint64
 	Progress   Progress
 	Err        error // the last attempt's failure; only a validated result clears it
-}
-
-// Result is one complete item list returned by Load, with freshness metadata.
-type Result struct {
-	Items     []media.ListItem
-	Revision  uint64
-	Validated bool
-	Stale     bool
-	// Warning means usable data was fetched but could not be persisted.
-	Warning error
+	Warning    error // non-nil on Load when fetched data couldn't be written to disk
 }
 
 // Progress reports pagination of a large collection.
@@ -67,23 +58,23 @@ func (c *Catalog) publish(tc *trackedCollection, st State) {
 	}
 }
 
-// accept records entry and res if newer than the published state. A validated
-// result clears the collection's error. Callers hold c.mu.
-func (c *Catalog) accept(col Collection, entry cache.Entry, res Result) {
+// accept records entry and incoming state if newer than the published state.
+// A validated state clears the collection's error. Callers hold c.mu.
+func (c *Catalog) accept(col Collection, entry cachedEntry, next State) {
 	tc := c.track(col.Key())
 	st := tc.state
-	if st.Known && (res.Revision < st.Revision ||
-		res.Revision == st.Revision && res.Stale == st.Stale && !res.Validated) {
+	if st.Known && (next.Revision < st.Revision ||
+		next.Revision == st.Revision && next.Stale == st.Stale && !next.Validated) {
 		return
 	}
 	tc.entry = entry
 	st.Collection = col
-	st.Items = res.Items
-	st.Revision = res.Revision
+	st.Items = next.Items
+	st.Revision = next.Revision
 	st.Known = true
-	st.Validated = res.Validated
-	st.Stale = res.Stale
-	if res.Validated {
+	st.Validated = next.Validated
+	st.Stale = next.Stale
+	if next.Validated {
 		st.Err = nil
 	}
 	c.publish(tc, st)

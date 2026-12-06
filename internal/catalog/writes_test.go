@@ -6,15 +6,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/media"
 )
 
 func TestPlaylistFreshnessExpiresWithoutDiscardingOfflineFallback(t *testing.T) {
 	svc, mem := testCatalog(t, playlistBackend{items: func(context.Context, string) ([]*media.Item, error) { return nil, media.ErrServerOffline }})
 	r := PlaylistItems("p")
-	mem.Put(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now().Add(-maxAge - time.Second)})
-	result, err := svc.Load(context.Background(), r, Browse)
+	mem.put(r.Key(), cachedEntry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now().Add(-maxAge - time.Second)})
+	result, err := svc.Load(context.Background(), r, UseCache)
 	if !errors.Is(err, media.ErrServerOffline) || !result.Stale || len(result.Items) != 1 {
 		t.Fatalf("lost offline playlist: %+v %v", result, err)
 	}
@@ -60,10 +59,10 @@ func TestCloseWaitsForWriteReconciliation(t *testing.T) {
 func TestUncertainWatchWriteRequiresRevalidation(t *testing.T) {
 	svc, mem := testCatalog(t, watchBackend{watch: func(context.Context) error { return media.ErrServerOffline }})
 	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
-	if err := mem.Put(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
+	if err := mem.put(r.Key(), cachedEntry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Load(context.Background(), r, Browse); err != nil {
+	if _, err := svc.Load(context.Background(), r, UseCache); err != nil {
 		t.Fatal(err)
 	}
 	res, err := svc.SetWatched(context.Background(), media.Item{ID: "movie"}, "lib", true)
@@ -80,10 +79,10 @@ func TestWatchPatchUpdatesInMemoryStateWithoutResurrectingOldDisk(t *testing.T) 
 		},
 	})
 	r := Collection{Kind: KindMovies, ID: "a", LibraryID: "a"}
-	if err := mem.Put(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie", Title: "Outdated"}}}); err != nil {
+	if err := mem.put(r.Key(), cachedEntry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie", Title: "Outdated"}}}); err != nil {
 		t.Fatal(err)
 	}
-	svc.cache = &failingCache{Cache: mem, fail: true}
+	svc.disk = &failingCache{diskStore: mem, fail: true}
 	res, err := svc.Load(context.Background(), r, Refresh)
 	if err != nil || res.Warning == nil {
 		t.Fatal("expected usable content with a persistence warning")
@@ -103,10 +102,10 @@ func TestWatchPublishesOnlyCollectionsContainingTheItem(t *testing.T) {
 	holds := Collection{Kind: KindMovies, ID: "a", LibraryID: "a"}
 	other := Episodes("a", "show", "season")
 	for r, id := range map[Collection]string{holds: "movie", other: "episode"} {
-		if err := mem.Put(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: id}}}); err != nil {
+		if err := mem.put(r.Key(), cachedEntry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: id}}}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := svc.Load(context.Background(), r, Browse); err != nil {
+		if _, err := svc.Load(context.Background(), r, UseCache); err != nil {
 			t.Fatal(err)
 		}
 	}

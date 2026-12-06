@@ -4,11 +4,10 @@ import (
 	"context"
 	"errors"
 
-	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/media"
 )
 
-// Backend and Cache describe the operations consumed by Catalog.
+// Backend describes the server operations consumed by Catalog.
 // Concrete adapters remain independently testable.
 type Backend interface {
 	GetLibraries(ctx context.Context) ([]media.Library, error)
@@ -54,11 +53,3 @@ var (
 	// ErrNoSummaries is a summary request on a server whose listings already carry them.
 	ErrNoSummaries = errors.New("this server lists summaries with items")
 )
-
-// Cache supports concurrent reads and stores immutable entries. Update
-// passes every entry mentioning one of matchIDs to fn and saves the results.
-type Cache interface {
-	Get(key string) (cache.Entry, bool)
-	Put(key string, entry cache.Entry) error
-	Update(matchIDs []string, fn func(map[string]cache.Entry) map[string]cache.Entry) ([]string, error)
-}

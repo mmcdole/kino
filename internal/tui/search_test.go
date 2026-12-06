@@ -5,11 +5,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
 	"github.com/mmcdole/kino/internal/search"
@@ -68,26 +66,24 @@ func TestGlobalSearchTypingUpdatesImmediatelyAndStaysAnchored(t *testing.T) {
 // be selected: the catalog answers from cache without publishing a new state.
 func TestSearchNavigationCompletesFromFreshCache(t *testing.T) {
 	m := testModel(t)
-	mem := cache.NewMemory()
-	backend := &browsingBackend{gate: make(chan struct{})} // any fetch would block
-	svc := catalog.New(context.Background(), backend, mem)
+	backend := &browsingBackend{
+		movies: []*media.Item{
+			{ID: "first", Title: "First"},
+			{ID: "target", Title: "Prince of Darkness"},
+		},
+	}
+	svc := catalog.New(context.Background(), backend, "")
 	defer svc.Close()
 	m.catalog = svc
 	r := catalog.Library(m.libraries[0])
-	if err := mem.Put(r.Key(), cache.Entry{
-		Items: []media.ListItem{
-			&media.Item{ID: "first", Title: "First"},
-			&media.Item{ID: "target", Title: "Prince of Darkness"},
-		},
-		FetchedAt: time.Now(),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	// Background sync has already published the library's snapshot.
-	m = await(t, m, svc, start(m.loadCollection(r, catalog.Browse, true)))
+	// Background sync has already published the library's fresh state.
+	m = await(t, m, svc, start(m.loadCollection(r, catalog.UseCache, true)))
 
 	entry := search.Entry{Item: &media.Item{ID: "target", Title: "Prince of Darkness"}, LibraryID: r.LibraryID, Type: media.TypeMovie}
 	m = await(t, m, svc, start(m.navigateToSearchResult(entry)))
+	if backend.movieCalls.Load() != 1 {
+		t.Fatalf("expected fresh cache hit without a second fetch, got %d calls", backend.movieCalls.Load())
+	}
 	if m.pendingSelect != nil {
 		t.Fatal("navigation still waiting for a state the catalog never publishes")
 	}

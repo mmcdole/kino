@@ -213,7 +213,7 @@ func playable(ctx context.Context, a *app, entry menu.Entry, launcher []string) 
 		// The menu came from the cache; the resume point must not. Browse
 		// trusts a library fetched in the last few minutes and otherwise
 		// fetches it again.
-		res, err := a.catalog.Load(ctx, catalog.Library(entry.Library), catalog.Browse)
+		res, err := a.catalog.Load(ctx, catalog.Library(entry.Library), catalog.UseCache)
 		if err == nil {
 			for _, item := range res.Items {
 				if fresh, ok := item.(*media.Item); ok && fresh.ID == v.ID {

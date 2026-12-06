@@ -16,6 +16,9 @@ const playlistCheckConcurrency = 4
 // CheckPlaylists returns every playlist and whether each one contains itemID.
 // Every playlist is verified against the server; unknown never means absent.
 func (c *Catalog) CheckPlaylists(ctx context.Context, itemID string) (playlists []*media.Playlist, contains map[string]bool, err error) {
+	if c.playlists == nil {
+		return nil, nil, ErrNoPlaylists
+	}
 	ctx, finish, startErr := c.operation(ctx, requestTimeout)
 	if startErr != nil {
 		return nil, nil, startErr

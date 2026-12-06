@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/media"
 )
 
@@ -105,8 +104,11 @@ func (c *Catalog) runPlaylistWrite(ctx context.Context, playlistID string, fn fu
 	})
 }
 
-// expire republishes tc as needing revalidation. Callers hold c.mu.
+// expire zeroes tc's fetch timestamp and republishes it as stale so neither
+// UseCache nor a 24h count-check can trust it without fetching fresh data.
+// Callers hold c.mu.
 func (c *Catalog) expire(tc *trackedCollection) {
+	tc.entry.FetchedAt = time.Time{}
 	c.refreshState(tc, func(st *State) { st.Stale = true })
 }
 
@@ -132,10 +134,21 @@ func (c *Catalog) watchScope(libraryID string) []*trackedCollection {
 // state. If the remote write failed, everything in scope revalidates; if only
 // the write-through disk update failed, in-memory state is still patched and
 // the cache error is returned as Warning. Callers hold c.commit; c.mu is only
-// taken for bookkeeping around the cache I/O.
+// taken for bookkeeping around disk I/O.
 func (c *Catalog) reconcileWatch(item media.Item, libraryID string, played bool, err error) (WriteResult, error) {
+	var res WriteResult
+
 	c.mu.Lock()
 	scope := c.watchScope(libraryID)
+	if err != nil {
+		for _, tc := range scope {
+			tc.fence()
+			c.expire(tc)
+			res.Revalidate = append(res.Revalidate, tc.collection)
+		}
+		c.mu.Unlock()
+		return res, err
+	}
 	var interrupted []*trackedCollection
 	for _, tc := range scope {
 		if tc.cancelFlight() {
@@ -144,40 +157,37 @@ func (c *Catalog) reconcileWatch(item media.Item, libraryID string, played bool,
 	}
 	c.mu.Unlock()
 
-	var res WriteResult
-	if err != nil {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		for _, tc := range scope {
-			tc.fence()
-			c.expire(tc)
-			res.Revalidate = append(res.Revalidate, tc.collection)
-		}
-		return res, err
-	}
-
 	watch := media.WatchChange{ItemID: item.ID, ShowID: item.ShowID, SeasonID: item.ParentID, Played: played}
-	saved, warn := c.cache.Update(watch.IDs(), func(lists map[string]cache.Entry) map[string]cache.Entry {
-		return patchLists(lists, watch.Apply)
-	})
-	res.Warning = warn
+	var saved []string
+	if c.disk != nil {
+		saved, res.Warning = c.disk.patchWatch(watch)
+	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	inMem := make(map[string]cache.Entry, len(scope))
+	// Recompute scope so any collection warmed concurrently during disk I/O is
+	// also patched in memory.
+	scope = c.watchScope(libraryID)
+	inMem := make(map[string]cachedEntry, len(scope))
 	for _, tc := range scope {
 		if tc.state.Known {
 			inMem[tc.key] = tc.entry
 		}
 	}
-	patched := patchLists(inMem, watch.Apply)
+	patched := patchEntries(inMem, watch.Apply)
 
 	fenced := make(map[*trackedCollection]bool)
 	for key, entry := range patched {
 		tc := c.collections[key]
 		revision := tc.fence()
 		fenced[tc] = true
-		c.accept(tc.collection, entry, Result{Items: entry.Items, Revision: revision, Stale: !c.fresh(tc.collection, entry)})
+		c.accept(tc.collection, entry, State{
+			Collection: tc.collection,
+			Items:      entry.Items,
+			Revision:   revision,
+			Known:      true,
+			Stale:      tc.state.Stale || !c.fresh(tc.collection, entry),
+		})
 	}
 	// Fence any requested-but-not-yet-warmed collection whose disk entry was
 	// updated so an in-flight cold cache read retries against the patched file.
@@ -205,6 +215,26 @@ func (c *Catalog) reconcilePlaylists(playlistID string, err error) (WriteResult,
 	if playlistID != "" {
 		res.Revalidate = append(res.Revalidate, PlaylistItems(playlistID))
 	}
+
+	// Cancel in-flight fetches before expiring disk, then fence after disk is
+	// updated so a concurrent cold Load cannot accept the pre-expiration file.
+	c.mu.Lock()
+	for _, col := range res.Revalidate {
+		c.track(col.Key()).cancelFlight()
+	}
+	c.mu.Unlock()
+
+	if c.disk != nil {
+		for _, col := range res.Revalidate {
+			if entry, ok := c.disk.get(col.Key()); ok {
+				entry.FetchedAt = time.Time{}
+				if saveErr := c.disk.put(col.Key(), entry); saveErr != nil {
+					res.Warning = errors.Join(res.Warning, saveErr)
+				}
+			}
+		}
+	}
+
 	c.mu.Lock()
 	for _, col := range res.Revalidate {
 		tc := c.track(col.Key())
@@ -212,26 +242,17 @@ func (c *Catalog) reconcilePlaylists(playlistID string, err error) (WriteResult,
 		c.expire(tc)
 	}
 	c.mu.Unlock()
-
-	for _, col := range res.Revalidate {
-		if entry, ok := c.cache.Get(col.Key()); ok {
-			entry.FetchedAt = time.Time{}
-			if saveErr := c.cache.Put(col.Key(), entry); saveErr != nil {
-				res.Warning = errors.Join(res.Warning, saveErr)
-			}
-		}
-	}
 	return res, err
 }
 
-// patchLists adapts a media rule over item lists to cached entries, keeping
+// patchEntries adapts a media rule over item lists to cached entries, keeping
 // each entry's fetch time and server version.
-func patchLists(lists map[string]cache.Entry, apply func(map[string][]media.ListItem) map[string][]media.ListItem) map[string]cache.Entry {
+func patchEntries(lists map[string]cachedEntry, apply func(map[string][]media.ListItem) map[string][]media.ListItem) map[string]cachedEntry {
 	items := make(map[string][]media.ListItem, len(lists))
 	for key, l := range lists {
 		items[key] = l.Items
 	}
-	changed := make(map[string]cache.Entry)
+	changed := make(map[string]cachedEntry)
 	for key, patched := range apply(items) {
 		l := lists[key]
 		l.Items = patched
