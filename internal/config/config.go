@@ -3,13 +3,14 @@ package config
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
+	"strconv"
 
-	"github.com/spf13/viper"
+	"go.yaml.in/yaml/v3"
 )
 
 // ServerType identifies which kind of media server is configured.
@@ -23,47 +24,46 @@ const (
 
 // Config holds all application configuration
 type Config struct {
-	Server  ServerConfig  `mapstructure:"server"`
-	Player  PlayerConfig  `mapstructure:"player"`
-	UI      UIConfig      `mapstructure:"ui"`
-	Logging LoggingConfig `mapstructure:"logging"`
+	Server  ServerConfig  `yaml:"server"`
+	Player  PlayerConfig  `yaml:"player"`
+	UI      UIConfig      `yaml:"ui"`
+	Logging LoggingConfig `yaml:"logging"`
 
-	v *viper.Viper // the instance Load read; Save writes through it
+	path string // the file Load read; Save writes back to it
 }
 
 // ServerConfig holds media server configuration
 type ServerConfig struct {
-	Type     ServerType `mapstructure:"type"`      // "plex", "jellyfin" or "kivo"
-	URL      string     `mapstructure:"url"`       // Server URL
-	Token    string     `mapstructure:"token"`     // Plex token, Jellyfin API key or Kivo session token
-	UserID   string     `mapstructure:"user_id"`   // Jellyfin and Kivo
-	Username string     `mapstructure:"username"`  // Jellyfin and Kivo (display)
-	DeviceID string     `mapstructure:"device_id"` // Unique per-install device identifier
+	Type     ServerType `yaml:"type"`                // "plex", "jellyfin" or "kivo"
+	URL      string     `yaml:"url"`                 // Server URL
+	Token    string     `yaml:"token"`               // Plex token, Jellyfin API key or Kivo session token
+	UserID   string     `yaml:"user_id,omitempty"`   // Jellyfin and Kivo
+	Username string     `yaml:"username,omitempty"`  // Jellyfin and Kivo (display)
+	DeviceID string     `yaml:"device_id,omitempty"` // Unique per-install device identifier
 }
 
 // PlayerConfig holds media player configuration
 type PlayerConfig struct {
-	Command   string   `mapstructure:"command"`
-	Args      []string `mapstructure:"args"`
-	StartFlag string   `mapstructure:"start_flag"` // e.g., "--start=%d" or "--start-time=%d"
+	Command   string   `yaml:"command,omitempty"`
+	Args      []string `yaml:"args,omitempty"`
+	StartFlag string   `yaml:"start_flag,omitempty"` // e.g., "--start=%d" or "--start-time=%d"
 }
 
 // UIConfig holds UI configuration
 type UIConfig struct {
-	ShowWatchStatus   bool `mapstructure:"show_watch_status"`   // Show watched/unwatched/in-progress indicators
-	ShowLibraryCounts bool `mapstructure:"show_library_counts"` // Show known library item counts, independently of loading activity
+	ShowWatchStatus   bool `yaml:"show_watch_status"`   // Show watched/unwatched/in-progress indicators
+	ShowLibraryCounts bool `yaml:"show_library_counts"` // Show known library item counts, independently of loading activity
 }
 
 // LoggingConfig holds logging configuration
 type LoggingConfig struct {
-	File  string `mapstructure:"file"`
-	Level string `mapstructure:"level"`
+	File  string `yaml:"file"`
+	Level string `yaml:"level"`
 }
 
 // DefaultConfig returns the default configuration
 func DefaultConfig() *Config {
 	return &Config{
-		v: viper.New(),
 		UI: UIConfig{
 			ShowWatchStatus:   true,
 			ShowLibraryCounts: false,
@@ -97,52 +97,40 @@ func defaultConfigPath() string {
 	}
 }
 
+// findConfigFile locates an existing config file in the default directory or
+// the working directory.
+func findConfigFile() string {
+	for _, dir := range []string{defaultConfigPath(), "."} {
+		for _, name := range []string{"config.yaml", "config.yml"} {
+			p := filepath.Join(dir, name)
+			if info, err := os.Stat(p); err == nil && !info.IsDir() {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
 // Load reads the config file from the default directory or the working
 // directory, applies KINO_* environment overrides, and remembers the file so
 // Save writes back to the same place.
 func Load() (*Config, error) {
 	cfg := DefaultConfig()
-	v := viper.New()
-	cfg.v = v
 
-	v.SetConfigName("config")
-	v.SetConfigType("yaml")
-	v.AddConfigPath(defaultConfigPath())
-	v.AddConfigPath(".")
-	// The config file contains the server token: never world-readable
-	v.SetConfigPermissions(0o600)
-
-	// Environment variable overrides. Both pieces are required for nested
-	// keys to actually work: the replacer maps server.token →
-	// KINO_SERVER_TOKEN, and explicit BindEnv registers each key so
-	// Unmarshal sees env-only values (AutomaticEnv alone is invisible to
-	// Unmarshal for keys absent from defaults/config).
-	v.SetEnvPrefix("KINO")
-	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
-	v.AutomaticEnv()
-	for _, key := range []string{
-		"server.type", "server.url", "server.token", "server.user_id",
-		"server.username", "server.device_id",
-		"player.command", "player.start_flag",
-		"ui.show_watch_status", "ui.show_library_counts",
-		"logging.file", "logging.level",
-	} {
-		_ = v.BindEnv(key)
-	}
-
-	if err := v.ReadInConfig(); err != nil {
-		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
+	if file := findConfigFile(); file != "" {
+		cfg.path = file
+		data, err := os.ReadFile(file)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("error reading config file: %w", err)
 		}
-		// Config file not found is OK, use defaults
+		// Credentials require private permissions even when the file exists.
+		_ = os.Chmod(file, 0o600)
+		if err := yaml.Unmarshal(data, cfg); err != nil {
+			return nil, fmt.Errorf("error parsing config: %w", err)
+		}
 	}
 
-	// Credentials require private permissions even when the file exists.
-	if configFile := v.ConfigFileUsed(); configFile != "" {
-		_ = os.Chmod(configFile, 0o600)
-	}
-
-	if err := v.Unmarshal(cfg); err != nil {
+	if err := applyEnv(cfg); err != nil {
 		return nil, fmt.Errorf("error parsing config: %w", err)
 	}
 
@@ -153,7 +141,7 @@ func Load() (*Config, error) {
 		cfg.Server.DeviceID = generateDeviceID()
 		// Persist immediately for already-configured installs so the ID
 		// stays stable across runs. Fresh installs save during setup.
-		if v.ConfigFileUsed() != "" {
+		if cfg.path != "" {
 			if err := cfg.Save(); err != nil {
 				return nil, fmt.Errorf("failed to save device ID: %w", err)
 			}
@@ -161,6 +149,46 @@ func Load() (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+func applyEnv(cfg *Config) error {
+	setString := func(env string, dst *string) {
+		if v, ok := os.LookupEnv(env); ok && v != "" {
+			*dst = v
+		}
+	}
+	setBool := func(env string, dst *bool) error {
+		v, ok := os.LookupEnv(env)
+		if !ok || v == "" {
+			return nil
+		}
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("invalid %s=%q: %w", env, v, err)
+		}
+		*dst = b
+		return nil
+	}
+
+	if v, ok := os.LookupEnv("KINO_SERVER_TYPE"); ok && v != "" {
+		cfg.Server.Type = ServerType(v)
+	}
+	setString("KINO_SERVER_URL", &cfg.Server.URL)
+	setString("KINO_SERVER_TOKEN", &cfg.Server.Token)
+	setString("KINO_SERVER_USER_ID", &cfg.Server.UserID)
+	setString("KINO_SERVER_USERNAME", &cfg.Server.Username)
+	setString("KINO_SERVER_DEVICE_ID", &cfg.Server.DeviceID)
+	setString("KINO_PLAYER_COMMAND", &cfg.Player.Command)
+	setString("KINO_PLAYER_START_FLAG", &cfg.Player.StartFlag)
+	setString("KINO_LOGGING_FILE", &cfg.Logging.File)
+	setString("KINO_LOGGING_LEVEL", &cfg.Logging.Level)
+	if err := setBool("KINO_UI_SHOW_WATCH_STATUS", &cfg.UI.ShowWatchStatus); err != nil {
+		return err
+	}
+	if err := setBool("KINO_UI_SHOW_LIBRARY_COUNTS", &cfg.UI.ShowLibraryCounts); err != nil {
+		return err
+	}
+	return nil
 }
 
 // generateDeviceID returns a random unique identifier for this install
@@ -177,35 +205,25 @@ func generateDeviceID() string {
 // ./config.yaml stays in place instead of forking a stale copy into the
 // default path), or to the default path for fresh installs.
 func (c *Config) Save() error {
-	file := c.v.ConfigFileUsed()
+	file := c.path
 	if file == "" {
 		dir := defaultConfigPath()
-		if err := os.MkdirAll(dir, 0755); err != nil {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return fmt.Errorf("failed to create config directory: %w", err)
 		}
 		file = filepath.Join(dir, "config.yaml")
+		c.path = file
 	}
 
-	for key, value := range map[string]any{
-		"server.type":            c.Server.Type,
-		"server.url":             c.Server.URL,
-		"server.token":           c.Server.Token,
-		"server.user_id":         c.Server.UserID,
-		"server.username":        c.Server.Username,
-		"server.device_id":       c.Server.DeviceID,
-		"player.command":         c.Player.Command,
-		"player.args":            c.Player.Args,
-		"player.start_flag":      c.Player.StartFlag,
-		"ui.show_watch_status":   c.UI.ShowWatchStatus,
-		"ui.show_library_counts": c.UI.ShowLibraryCounts,
-		"logging.file":           c.Logging.File,
-		"logging.level":          c.Logging.Level,
-	} {
-		c.v.Set(key, value)
+	data, err := yaml.Marshal(c)
+	if err != nil {
+		return fmt.Errorf("failed to encode config: %w", err)
 	}
-	if err := c.v.WriteConfigAs(file); err != nil {
+	// The config file contains the server token: never world-readable.
+	if err := os.WriteFile(file, data, 0o600); err != nil {
 		return fmt.Errorf("failed to write config file: %w", err)
 	}
+	_ = os.Chmod(file, 0o600)
 	return nil
 }
 

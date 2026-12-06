@@ -125,3 +125,47 @@ func TestClearServerKeepsOtherSettings(t *testing.T) {
 		t.Fatalf("sign-out lost settings: %+v", cfg)
 	}
 }
+
+func TestEnvVarBoolOverridesAndCWDConfigSaveBack(t *testing.T) {
+	home := t.TempDir()
+	work := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("APPDATA", home)
+	t.Setenv("KINO_UI_SHOW_WATCH_STATUS", "false")
+	t.Setenv("KINO_UI_SHOW_LIBRARY_COUNTS", "true")
+	t.Chdir(work)
+
+	cwdFile := filepath.Join(work, "config.yaml")
+	initial := "server:\n  type: kivo\n  url: http://kivo.local\n  token: secret-tok-123\n  device_id: dev-1\nplayer:\n  command: mpv\n  args:\n    - --no-terminal\n"
+	if err := os.WriteFile(cwdFile, []byte(initial), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.UI.ShowWatchStatus {
+		t.Fatal("KINO_UI_SHOW_WATCH_STATUS=false ignored")
+	}
+	if !cfg.UI.ShowLibraryCounts {
+		t.Fatal("KINO_UI_SHOW_LIBRARY_COUNTS=true ignored")
+	}
+	if len(cfg.Player.Args) != 1 || cfg.Player.Args[0] != "--no-terminal" {
+		t.Fatalf("player args = %v", cfg.Player.Args)
+	}
+
+	if err := cfg.ClearServer(); err != nil {
+		t.Fatalf("ClearServer: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".config", "kino", "config.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("expected ClearServer to write back to ./config.yaml, not default dir")
+	}
+	data, err := os.ReadFile(cwdFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "secret-tok-123") {
+		t.Fatalf("token still present in ./config.yaml:\n%s", data)
+	}
+}
