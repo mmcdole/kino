@@ -1,6 +1,9 @@
 package search
 
 import (
+	"cmp"
+	"slices"
+
 	"github.com/mmcdole/kino/internal/media"
 )
 
@@ -16,7 +19,6 @@ type Entry struct {
 type Result struct {
 	Entry
 	MatchedIndexes []int
-	Score          int
 }
 
 type indexedLibrary struct {
@@ -63,31 +65,47 @@ func (ix *Index) ReplaceLibrary(id string, revision uint64, items []media.ListIt
 
 // Search matches query against the given libraries, best match first.
 func (ix *Index) Search(query string, libraries []media.Library) []Result {
-	if query == "" {
+	q := prepareQuery(query)
+	if len(q.tokens) == 0 {
 		return nil
 	}
-	total := 0
-	for _, lib := range libraries {
-		total += len(ix.libraries[lib.ID].items)
+	type hit struct {
+		entry   Entry
+		indexes []int
+		score   int
+		runeLen int
+		scanIdx int
 	}
-	if total == 0 {
-		return nil
-	}
-	items := make([]Entry, 0, total)
-	titles := make([]preparedTitle, 0, total)
+	var hits []hit
+	scanIdx := 0
 	for _, lib := range libraries {
 		entry := ix.libraries[lib.ID]
-		items = append(items, entry.items...)
-		titles = append(titles, entry.titles...)
+		for i := range entry.titles {
+			if m, ok := matchPrepared(entry.titles[i], q, scanIdx); ok {
+				hits = append(hits, hit{
+					entry:   entry.items[i],
+					indexes: m.MatchedIndexes,
+					score:   m.score,
+					runeLen: len(entry.titles[i].runes),
+					scanIdx: scanIdx,
+				})
+			}
+			scanIdx++
+		}
 	}
-	matches := matchPreparedTitles(query, titles)
-	results := make([]Result, 0, len(matches))
-	for _, match := range matches {
-		results = append(results, Result{
-			Entry:          items[match.Index],
-			MatchedIndexes: match.MatchedIndexes,
-			Score:          match.Score,
-		})
+	slices.SortFunc(hits, func(a, b hit) int {
+		return cmp.Or(
+			cmp.Compare(a.score, b.score),
+			cmp.Compare(a.runeLen, b.runeLen),
+			cmp.Compare(a.scanIdx, b.scanIdx),
+		)
+	})
+	results := make([]Result, len(hits))
+	for i, h := range hits {
+		results[i] = Result{
+			Entry:          h.entry,
+			MatchedIndexes: h.indexes,
+		}
 	}
 	return results
 }

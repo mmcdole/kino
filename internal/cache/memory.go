@@ -43,5 +43,3 @@ func (m *Memory) Update(ids []string, fn func(map[string]Entry) map[string]Entry
 	}
 	return slices.Sorted(maps.Keys(changed)), nil
 }
-
-func (m *Memory) Close() error { return nil }

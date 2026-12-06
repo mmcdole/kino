@@ -28,7 +28,6 @@ func (c *gatedCache) Load(key string) (cache.Entry, bool) {
 
 func TestCacheDecodeDoesNotBlockUnrelatedLoads(t *testing.T) {
 	mem := cache.NewMemory()
-	defer mem.Close()
 	a := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
 	b := Collection{Kind: Movies, ID: "b", LibraryID: "b"}
 	for _, r := range []Collection{a, b} {
@@ -56,7 +55,6 @@ func TestCacheDecodeDoesNotBlockUnrelatedLoads(t *testing.T) {
 
 func TestMutationDuringCacheDecodeRejectsOldPayload(t *testing.T) {
 	mem := cache.NewMemory()
-	defer mem.Close()
 	r := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
 	if err := mem.Save(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
 		t.Fatal(err)

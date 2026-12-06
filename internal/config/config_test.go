@@ -169,3 +169,46 @@ func TestEnvVarBoolOverridesAndCWDConfigSaveBack(t *testing.T) {
 		t.Fatalf("token still present in ./config.yaml:\n%s", data)
 	}
 }
+
+// Persisting a missing device_id on Load must not write ephemeral KINO_*
+// environment overrides into config.yaml.
+func TestDeviceIDPersistenceDoesNotWriteEnvOverrides(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("APPDATA", home)
+	t.Setenv("KINO_SERVER_TOKEN", "ephemeral-env-token")
+	t.Setenv("KINO_LOGGING_LEVEL", "DEBUG")
+
+	dir := filepath.Join(home, ".config", "kino")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "config.yaml")
+	existing := "server:\n  type: jellyfin\n  url: http://localhost:8096\n  token: disk-token\nlogging:\n  level: INFO\n"
+	if err := os.WriteFile(file, []byte(existing), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Server.Token != "ephemeral-env-token" || cfg.Logging.Level != "DEBUG" {
+		t.Fatalf("env overrides not applied in memory: %+v", cfg)
+	}
+	if cfg.Server.DeviceID == "" {
+		t.Fatal("device ID not generated")
+	}
+
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(data)
+	if strings.Contains(content, "ephemeral-env-token") || strings.Contains(content, "DEBUG") {
+		t.Fatalf("transient env overrides leaked into config.yaml:\n%s", content)
+	}
+	if !strings.Contains(content, "disk-token") || !strings.Contains(content, cfg.Server.DeviceID) {
+		t.Fatalf("disk token or generated device ID missing:\n%s", content)
+	}
+}

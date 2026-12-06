@@ -36,13 +36,20 @@ type Client struct {
 	Logger     *slog.Logger
 }
 
+func (c *Client) log() *slog.Logger {
+	if c.Logger != nil {
+		return c.Logger
+	}
+	return slog.Default()
+}
+
 // Do sends r and returns the response body of a 2xx response. A 401 maps to
 // media.ErrAuthFailed, 404 to media.ErrItemNotFound, and a transport failure
 // to media.ErrServerOffline wrapping its cause. Retried requests repeat on
 // transport failures and 5xx responses. Cancellation is returned as-is.
 func (c *Client) Do(ctx context.Context, r Request) ([]byte, error) {
 	target := c.BaseURL + r.Path
-	if r.Query != nil {
+	if len(r.Query) > 0 {
 		target += "?" + r.Query.Encode()
 	}
 	attempts := 1
@@ -54,7 +61,7 @@ func (c *Client) Do(ctx context.Context, r Request) ([]byte, error) {
 	for attempt := range attempts {
 		if attempt > 0 {
 			delay := c.RetryDelay << (attempt - 1)
-			c.Logger.Debug("retrying request", "backend", c.Name, "attempt", attempt, "delay", delay, "path", r.Path)
+			c.log().Debug("retrying request", "backend", c.Name, "attempt", attempt, "delay", delay, "path", r.Path)
 			select {
 			case <-time.After(delay):
 			case <-ctx.Done():
@@ -71,22 +78,22 @@ func (c *Client) Do(ctx context.Context, r Request) ([]byte, error) {
 			return nil, ctx.Err()
 		case err != nil:
 			lastErr = fmt.Errorf("%w: %w", media.ErrServerOffline, err)
-			c.Logger.Warn("request failed", "backend", c.Name, "error", err, "method", r.Method, "path", r.Path, "attempt", attempt)
+			c.log().Warn("request failed", "backend", c.Name, "error", err, "method", r.Method, "path", r.Path, "attempt", attempt)
 		case status == http.StatusUnauthorized:
 			return nil, media.ErrAuthFailed
 		case status == http.StatusNotFound:
 			return nil, media.ErrItemNotFound
 		case status >= 500:
 			lastErr = &StatusError{Status: status, Body: body}
-			c.Logger.Warn("server error", "backend", c.Name, "status", status, "method", r.Method, "path", r.Path, "attempt", attempt)
+			c.log().Warn("server error", "backend", c.Name, "status", status, "method", r.Method, "path", r.Path, "attempt", attempt)
 		case status >= 200 && status < 300:
 			return body, nil
 		default:
-			c.Logger.Error("request error", "backend", c.Name, "status", status, "path", r.Path, "body", truncate(body))
+			c.log().Error("request error", "backend", c.Name, "status", status, "path", r.Path, "body", truncate(body))
 			return nil, &StatusError{Status: status, Body: body}
 		}
 	}
-	c.Logger.Error("request failed", "backend", c.Name, "error", lastErr, "method", r.Method, "path", r.Path)
+	c.log().Error("request failed", "backend", c.Name, "error", lastErr, "method", r.Method, "path", r.Path)
 	return nil, lastErr
 }
 
@@ -120,7 +127,7 @@ func (c *Client) send(ctx context.Context, target string, r Request) ([]byte, in
 	if c.Header != nil {
 		c.Header(req.Header)
 	}
-	c.Logger.Debug("request", "backend", c.Name, "method", r.Method, "path", r.Path)
+	c.log().Debug("request", "backend", c.Name, "method", r.Method, "path", r.Path)
 
 	resp, err := c.HTTP.Do(req)
 	if err != nil {

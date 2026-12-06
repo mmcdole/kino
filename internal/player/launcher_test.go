@@ -246,8 +246,7 @@ func TestFormatSeekArgs(t *testing.T) {
 }
 
 func TestLookupSeekFlagForAbsoluteWindowsPath(t *testing.T) {
-	l := newLauncher("", nil, "", nil)
-	player, _ := l.lookupPlayerDef(`/mnt/c/Program Files/VideoLAN/VLC/vlc.exe`)
+	player, _ := lookupPlayerDef(`/mnt/c/Program Files/VideoLAN/VLC/vlc.exe`)
 	if got := player.SeekFlag; got != "--start-time=%d" {
 		t.Fatalf("seek flag = %q, want --start-time=%%d", got)
 	}
@@ -426,7 +425,7 @@ func TestCanceledLaunchDoesNotStartPlayer(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	l := newLauncher("nonexistent-player", nil, "", nil)
-	if err := l.Launch(ctx, "http://media", 0); err != context.Canceled {
+	if err := l.launch(ctx, "http://media", 0); err != context.Canceled {
 		t.Fatalf("canceled launch attempted to start a player: %v", err)
 	}
 }

@@ -36,9 +36,9 @@ func runSetupFlow(cfg *config.Config, logger *slog.Logger) error {
 	var serverURL string
 	var serverType config.ServerType
 
+	reader := bufio.NewReader(os.Stdin)
 	for {
 		// Prompt for server URL
-		reader := bufio.NewReader(os.Stdin)
 		fmt.Print("Enter your server URL (e.g., http://192.168.1.100:32400): ")
 		input, err := reader.ReadString('\n')
 		if err != nil {

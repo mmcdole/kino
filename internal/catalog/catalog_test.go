@@ -139,8 +139,8 @@ func TestLibraryContentAndWatchStateAgeSeparately(t *testing.T) {
 		wantFetch bool
 	}{
 		{"background check trusts a day-old list with matching count", Revalidate, time.Hour, 100, false},
-		{"opening a library refreshes watch state after five minutes", Browse, MaxAge + time.Second, 100, true},
-		{"lists older than a day are downloaded again", Revalidate, ContentMaxAge + time.Second, 100, true},
+		{"opening a library refreshes watch state after five minutes", Browse, maxAge + time.Second, 100, true},
+		{"lists older than a day are downloaded again", Revalidate, contentMaxAge + time.Second, 100, true},
 		{"a new server version forces a download", Revalidate, time.Hour, 101, true},
 	}
 	for _, test := range tests {

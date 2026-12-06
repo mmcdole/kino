@@ -2,6 +2,7 @@ package player
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -81,7 +82,7 @@ func (s *Player) playItem(ctx context.Context, item media.Item, offset time.Dura
 	s.logger.Info("launching playback", "title", item.Title, "itemID", item.ID, "offset", stream.Start, "tracked", stream.PlayID != "")
 
 	if stream.PlayID == "" {
-		return s.launcher.Launch(ctx, stream.Parts[0].URL, stream.Start)
+		return s.launcher.launch(ctx, stream.Parts[0].URL, stream.Start)
 	}
 	started, err := spawnSession(ctx, stream)
 	if err != nil {
@@ -113,7 +114,7 @@ func spawnSession(ctx context.Context, stream media.Stream) (started bool, err e
 		return false, err
 	}
 	cmd := exec.Command(exe, SessionCommand)
-	cmd.Stdin = strings.NewReader(string(data))
+	cmd.Stdin = bytes.NewReader(data)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return false, err

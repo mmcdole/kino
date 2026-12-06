@@ -4,10 +4,10 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -22,12 +22,6 @@ import (
 
 // Version is set at build time via -ldflags
 var Version = "dev"
-
-// snapshotCache is the catalog's cache plus the shutdown hook main needs.
-type snapshotCache interface {
-	catalog.Cache
-	io.Closer
-}
 
 // session signs out by clearing the credentials in the loaded config file.
 type session struct{ cfg *config.Config }
@@ -93,14 +87,13 @@ func run() error {
 	}
 
 	// The disk cache enables offline browsing; without it, cache in memory.
-	var snapCache snapshotCache
+	var snapCache catalog.Cache
 	if disk, err := cache.OpenDisk(cache.Dir(cfg.Server.URL, cfg.Server.UserID)); err == nil {
 		snapCache = disk
 	} else {
 		logger.Warn("cache unavailable, continuing memory-only", "error", err)
 		snapCache = cache.NewMemory()
 	}
-	defer snapCache.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -132,9 +125,6 @@ func run() error {
 	cancel()
 	cat.Close()
 	if final, ok := result.(*tui.Model); ok && final.LoggedOut {
-		if err := snapCache.Close(); err != nil {
-			return err
-		}
 		if err := cache.Clear(); err != nil {
 			return err
 		}
@@ -149,6 +139,7 @@ func run() error {
 func runPlaySession() error {
 	cfg, err := config.Load()
 	if err != nil {
+		fmt.Println("error " + strings.ReplaceAll(err.Error(), "\n", " "))
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 	logger, err := openLogger(&cfg.Logging)
@@ -160,7 +151,7 @@ func runPlaySession() error {
 
 	client, err := mediaserver.New(cfg, logger)
 	if err != nil {
-		fmt.Println("error " + err.Error())
+		fmt.Println("error " + strings.ReplaceAll(err.Error(), "\n", " "))
 		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)

@@ -58,6 +58,22 @@ func mapEpisodes(items []baseItem) []*media.Item {
 	return episodes
 }
 
+// mapVideoItems converts Jellyfin items to playable media items (movies and episodes).
+func mapVideoItems(items []baseItem) []*media.Item {
+	result := make([]*media.Item, 0, len(items))
+	for _, item := range items {
+		switch item.Type {
+		case "Movie":
+			movie := mapItem(item, media.TypeMovie, "")
+			result = append(result, &movie)
+		case "Episode":
+			episode := mapItem(item, media.TypeEpisode, "")
+			result = append(result, &episode)
+		}
+	}
+	return result
+}
+
 func mapItem(item baseItem, kind media.Type, libID string) media.Item {
 	created := parseUnixTime(item.DateCreated)
 	if libID == "" && kind == media.TypeMovie {
@@ -208,13 +224,11 @@ func mapPlaylists(items []baseItem) []*media.Playlist {
 			continue
 		}
 		p := media.Playlist{
-			ID:           item.ID,
-			Title:        item.Name,
-			PlaylistType: "video",
-			Smart:        false,
-			ItemCount:    item.ChildCount,
-			Duration:     ticksToDuration(item.RunTimeTicks),
-			UpdatedAt:    parseUnixTime(item.DateCreated),
+			ID:        item.ID,
+			Title:     item.Name,
+			ItemCount: item.ChildCount,
+			Duration:  ticksToDuration(item.RunTimeTicks),
+			UpdatedAt: parseUnixTime(item.DateCreated),
 		}
 		playlists = append(playlists, &p)
 	}

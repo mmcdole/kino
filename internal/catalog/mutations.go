@@ -125,9 +125,10 @@ func (s *Catalog) watchScope(m Mutation) []*trackedCollection {
 
 // reconcileWatch patches the cached projections that contain the item and
 // publishes only those. In-flight fetches in scope restart, since they may
-// carry the old state. If the write failed or the cache could not be
-// patched, everything in scope revalidates. Callers hold s.commit; s.mu is
-// only taken for bookkeeping around the cache I/O.
+// carry the old state. If the remote write failed, everything in scope
+// revalidates; if only the write-through disk update failed, in-memory
+// snapshots are still patched and the cache error is returned as Warning.
+// Callers hold s.commit; s.mu is only taken for bookkeeping around the cache I/O.
 func (s *Catalog) reconcileWatch(m Mutation, change Change, err error) (Change, error) {
 	s.mu.Lock()
 	scope := s.watchScope(m)

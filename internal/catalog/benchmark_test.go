@@ -18,7 +18,6 @@ func BenchmarkCachedLibraries(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			defer disk.Close()
 			svc := New(context.Background(), fakeBackend{}, disk)
 			defer svc.Close()
 			items := make([]media.ListItem, size)

@@ -5,7 +5,6 @@ import "time"
 // serverInfo is GET /api/v1/server, which answers signed out.
 type serverInfo struct {
 	ID      string `json:"id"`
-	Name    string `json:"name"`
 	Version string `json:"version"`
 }
 
@@ -46,7 +45,6 @@ type workQuery struct {
 // work is a WorkSummary card; kind-specific data is under the kind's name.
 type work struct {
 	ID              string     `json:"id"`
-	Kind            string     `json:"kind"`
 	Title           string     `json:"title"`
 	Year            int        `json:"year"`
 	DurationMs      int64      `json:"durationMs"`
@@ -182,7 +180,6 @@ type session struct {
 
 // problem is an RFC 9457 problem document; Code is what clients translate.
 type problem struct {
-	Status int    `json:"status"`
 	Code   string `json:"code"`
 	Reason string `json:"reason"`
 	Plays  []struct {

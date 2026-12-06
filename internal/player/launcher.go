@@ -62,9 +62,9 @@ func newLauncher(command string, args []string, seekFlag string, logger *slog.Lo
 	}
 }
 
-// Launch opens a media URL in the configured player or auto-detected player.
+// launch opens a media URL in the configured player or auto-detected player.
 // The player outlives the call; nothing waits on it.
-func (l *launcher) Launch(ctx context.Context, url string, startOffset time.Duration) error {
+func (l *launcher) launch(ctx context.Context, url string, startOffset time.Duration) error {
 	p, err := l.start(ctx, launchSpec{urls: []string{url}, offset: startOffset})
 	if err != nil {
 		return err
@@ -107,7 +107,7 @@ func (r running) release() {
 // unknown player and the system handler are assumed to.
 func (l *launcher) playsHLS(ctx context.Context) bool {
 	if l.command != "" {
-		definition, _ := l.lookupPlayerDef(l.command)
+		definition, _ := lookupPlayerDef(l.command)
 		return !definition.NoHLS
 	}
 	player, found := l.detectPlayer(ctx)
@@ -236,7 +236,7 @@ func formatSeekArgs(flag string, offsetSecs int) []string {
 
 // launchConfigured launches the media using the user-configured player
 func (l *launcher) launchConfigured(spec launchSpec, offsetSecs int) (running, error) {
-	definition, knownPlayer := l.lookupPlayerDef(l.command)
+	definition, knownPlayer := lookupPlayerDef(l.command)
 	// On macOS, fall back to 'open -a' when command is an app bundle name not
 	// on PATH. open exits immediately and does not expose a child process or
 	// reliable IPC lifetime, so leave IPC off for that path.
@@ -284,7 +284,7 @@ func (l *launcher) launchConfigured(spec launchSpec, offsetSecs int) (running, e
 	return running{cmd: cmd, ipc: ipc}, nil
 }
 
-func (l *launcher) lookupPlayerDef(binary string) (playerDef, bool) {
+func lookupPlayerDef(binary string) (playerDef, bool) {
 	return lookupPlayerDefForOS(binary, runtime.GOOS)
 }
 
@@ -343,12 +343,7 @@ func (l *launcher) launchDefault(url string) error {
 	case "darwin":
 		cmd = exec.Command("open", url)
 	case "windows":
-		switch {
-		case lookPathOK("rundll32.exe"):
-			cmd = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", url)
-		case lookPathOK("explorer.exe"):
-			cmd = exec.Command("explorer.exe", url)
-		}
+		cmd = windowsDefaultCmd(url)
 	default:
 		// Linux and other Unix-like systems
 		if isWSL() {
@@ -357,13 +352,10 @@ func (l *launcher) launchDefault(url string) error {
 			// FileProtocolHandler is the reliable built-in: explorer.exe
 			// chokes on URLs with query strings (?a=1&b=2) and silently
 			// opens the Documents folder instead.
-			switch {
-			case lookPathOK("wslview"):
+			if lookPathOK("wslview") {
 				cmd = exec.Command("wslview", url)
-			case lookPathOK("rundll32.exe"):
-				cmd = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", url)
-			case lookPathOK("explorer.exe"):
-				cmd = exec.Command("explorer.exe", url)
+			} else {
+				cmd = windowsDefaultCmd(url)
 			}
 		}
 		if cmd == nil {
@@ -383,4 +375,15 @@ func (l *launcher) launchDefault(url string) error {
 	}
 	running{cmd: cmd}.release()
 	return nil
+}
+
+func windowsDefaultCmd(url string) *exec.Cmd {
+	switch {
+	case lookPathOK("rundll32.exe"):
+		return exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", url)
+	case lookPathOK("explorer.exe"):
+		return exec.Command("explorer.exe", url)
+	default:
+		return nil
+	}
 }

@@ -8,10 +8,10 @@ import (
 	"unicode/utf8"
 )
 
-// Match is one title matched by MatchTitles, ordered best-first (lower Score is better).
+// Match is one title matched by MatchTitles, ordered best-first.
 type Match struct {
 	Index          int
-	Score          int
+	score          int
 	MatchedIndexes []int // rune positions in the title for highlighting
 }
 
@@ -46,28 +46,21 @@ func MatchTitles(query string, titles []string) []Match {
 		return nil
 	}
 	var matches []Match
+	runeLens := make([]int, len(titles))
 	for i, title := range titles {
-		if m, ok := matchPrepared(prepareTitle(title), q, i); ok {
+		pt := prepareTitle(title)
+		runeLens[i] = len(pt.runes)
+		if m, ok := matchPrepared(pt, q, i); ok {
 			matches = append(matches, m)
 		}
 	}
-	sortMatches(matches, func(i int) int { return len(titles[i]) })
-	return matches
-}
-
-// matchPreparedTitles matches query against pre-tokenized titles (used by Index).
-func matchPreparedTitles(query string, titles []preparedTitle) []Match {
-	q := prepareQuery(query)
-	if len(q.tokens) == 0 {
-		return nil
-	}
-	var matches []Match
-	for i := range titles {
-		if m, ok := matchPrepared(titles[i], q, i); ok {
-			matches = append(matches, m)
-		}
-	}
-	sortMatches(matches, func(i int) int { return len(titles[i].runes) })
+	slices.SortFunc(matches, func(a, b Match) int {
+		return cmp.Or(
+			cmp.Compare(a.score, b.score),
+			cmp.Compare(runeLens[a.Index], runeLens[b.Index]),
+			cmp.Compare(a.Index, b.Index),
+		)
+	})
 	return matches
 }
 
@@ -122,7 +115,7 @@ func matchPrepared(pt preparedTitle, q preparedQuery, index int) (Match, bool) {
 		return m, true
 	}
 	if idxs, score, ok := matchSubsequence(q.subseq, pt.runes); ok {
-		return Match{Index: index, Score: score, MatchedIndexes: idxs}, true
+		return Match{Index: index, score: score, MatchedIndexes: idxs}, true
 	}
 	return Match{}, false
 }
@@ -175,7 +168,7 @@ func matchByTokens(pt preparedTitle, queryTokens []token, index int) (Match, boo
 	}
 	slices.Sort(matched)
 	matched = slices.Compact(matched)
-	return Match{Index: index, Score: totalScore, MatchedIndexes: matched}, true
+	return Match{Index: index, score: totalScore, MatchedIndexes: matched}, true
 }
 
 func matchToken(qt, tt token) (int, []int) {
@@ -333,14 +326,4 @@ func appendRange(dst []int, start, end int) []int {
 		dst = append(dst, i)
 	}
 	return dst
-}
-
-func sortMatches(matches []Match, titleLen func(int) int) {
-	slices.SortFunc(matches, func(a, b Match) int {
-		return cmp.Or(
-			cmp.Compare(a.Score, b.Score),
-			cmp.Compare(titleLen(a.Index), titleLen(b.Index)),
-			cmp.Compare(a.Index, b.Index),
-		)
-	})
 }

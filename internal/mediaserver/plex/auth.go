@@ -14,11 +14,8 @@ import (
 	"github.com/mmcdole/kino/internal/mediaserver/httpx"
 )
 
-// Plex-specific errors
-var (
-	// ErrPINExpired indicates the authentication PIN has expired
-	ErrPINExpired = errors.New("authentication PIN has expired")
-)
+// errPINExpired indicates the authentication PIN has expired.
+var errPINExpired = errors.New("authentication PIN has expired")
 
 const (
 	plexTVBaseURL = "https://plex.tv"
@@ -44,13 +41,8 @@ func NewAuthClient(clientID string, logger *slog.Logger) *AuthClient {
 			Name:    "plex-auth",
 			BaseURL: plexTVBaseURL,
 			HTTP:    &http.Client{Timeout: 30 * time.Second},
-			Header: func(h http.Header) {
-				h.Set("X-Plex-Client-Identifier", id)
-				h.Set("X-Plex-Product", "Kino")
-				h.Set("X-Plex-Version", "1.0")
-				h.Set("User-Agent", userAgent)
-			},
-			Logger: logger,
+			Header:  plexHeaders(id, ""),
+			Logger:  logger,
 		},
 		logger: logger,
 	}
@@ -77,13 +69,13 @@ func (a *AuthClient) GetPIN(ctx context.Context) (pin string, id int, err error)
 	return pinResp.Code, pinResp.ID, nil
 }
 
-// CheckPIN polls for PIN claim status and returns the auth token
-func (a *AuthClient) CheckPIN(ctx context.Context, pinID int) (token string, claimed bool, err error) {
+// checkPIN polls for PIN claim status and returns the auth token.
+func (a *AuthClient) checkPIN(ctx context.Context, pinID int) (token string, claimed bool, err error) {
 	path := fmt.Sprintf("%s/%d", pinEndpoint, pinID)
 	body, err := a.api.Do(ctx, httpx.Request{Method: http.MethodGet, Path: path})
 	if err != nil {
 		if errors.Is(err, media.ErrItemNotFound) {
-			return "", false, ErrPINExpired
+			return "", false, errPINExpired
 		}
 		return "", false, err
 	}
@@ -112,9 +104,9 @@ func (a *AuthClient) WaitForPIN(ctx context.Context, pinID int, timeout time.Dur
 		case <-ctx.Done():
 			return "", ctx.Err()
 		case <-time.After(interval):
-			token, claimed, err := a.CheckPIN(ctx, pinID)
+			token, claimed, err := a.checkPIN(ctx, pinID)
 			if err != nil {
-				if errors.Is(err, ErrPINExpired) || ctx.Err() != nil {
+				if errors.Is(err, errPINExpired) || ctx.Err() != nil {
 					return "", err
 				}
 				a.logger.Warn("PIN check error, retrying", "error", err)
@@ -130,5 +122,5 @@ func (a *AuthClient) WaitForPIN(ctx context.Context, pinID int, timeout time.Dur
 		}
 	}
 
-	return "", ErrPINExpired
+	return "", errPINExpired
 }

@@ -33,12 +33,12 @@ type Catalog struct {
 }
 
 // New starts a catalog whose work ends when ctx is done or Close is called.
-func New(ctx context.Context, backend Backend, store Cache) *Catalog {
+func New(ctx context.Context, backend Backend, cache Cache) *Catalog {
 	ctx, cancel := context.WithCancel(ctx)
 	playlists, _ := backend.(PlaylistBackend)
 	summaryBackend, _ := backend.(SummaryBackend)
 	return &Catalog{
-		backend: backend, playlists: playlists, summaryBackend: summaryBackend, cache: store, ctx: ctx, cancel: cancel,
+		backend: backend, playlists: playlists, summaryBackend: summaryBackend, cache: cache, ctx: ctx, cancel: cancel,
 		mutations:   make(chan struct{}, 1),
 		collections: make(map[string]*trackedCollection),
 		changed:     make(map[string]struct{}),
@@ -60,19 +60,19 @@ const (
 	Refresh
 )
 
-// MaxAge bounds stale watch state and metadata even on servers with no useful
+// maxAge bounds stale watch state and metadata even on servers with no useful
 // revision. Reads, count checks, and local patches never extend this age.
-const MaxAge = 5 * time.Minute
+const maxAge = 5 * time.Minute
 
-// ContentMaxAge bounds how long a library's item list is trusted on a count
+// contentMaxAge bounds how long a library's item list is trusted on a count
 // and server version check alone. Opening the library still refreshes it once
-// MaxAge has passed, so watch state stays current where it is shown.
-const ContentMaxAge = 24 * time.Hour
+// maxAge has passed, so watch state stays current where it is shown.
+const contentMaxAge = 24 * time.Hour
 
 // HasPlaylists reports whether the server has playlists.
 func (s *Catalog) HasPlaylists() bool { return s.playlists != nil }
 
-// Close cancels outstanding I/O before the caller closes the cache.
+// Close cancels outstanding I/O and waits for in-flight catalog work to finish.
 func (s *Catalog) Close() {
 	s.mu.Lock()
 	s.cancel()
@@ -136,7 +136,7 @@ func (s *Catalog) Load(ctx context.Context, col Collection, policy Policy) (Snap
 			return cached, nil
 		}
 		if current == nil {
-			workCtx, cancel := context.WithTimeout(s.ctx, col.Timeout())
+			workCtx, cancel := context.WithTimeout(s.ctx, col.timeout())
 			current = &flight{collection: col, ctx: workCtx, cancel: cancel, done: make(chan struct{})}
 			c.flight = current
 			s.startAttempt(c)
@@ -223,7 +223,7 @@ func (c *trackedCollection) fence() uint64 {
 }
 
 func (s *Catalog) fresh(col Collection, entry cache.Entry) bool {
-	return s.younger(col, entry, MaxAge)
+	return s.younger(col, entry, maxAge)
 }
 
 // countCheckable reports whether revalidation may confirm a library's cached
@@ -231,7 +231,7 @@ func (s *Catalog) fresh(col Collection, entry cache.Entry) bool {
 func (s *Catalog) countCheckable(col Collection, entry cache.Entry) bool {
 	switch col.Kind {
 	case Movies, Shows, Mixed:
-		return s.younger(col, entry, ContentMaxAge)
+		return s.younger(col, entry, contentMaxAge)
 	}
 	return false
 }

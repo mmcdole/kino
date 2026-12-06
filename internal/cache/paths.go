@@ -34,7 +34,7 @@ func Dir(serverURL, userID string) string {
 
 // Clear removes all cached data for every server.
 func Clear() error {
-	if err := os.RemoveAll(baseDir()); err != nil && !os.IsNotExist(err) {
+	if err := os.RemoveAll(baseDir()); err != nil {
 		return fmt.Errorf("failed to clear cache: %w", err)
 	}
 	return nil

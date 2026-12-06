@@ -15,7 +15,6 @@ type snapshotStore interface {
 	Load(string) (Entry, bool)
 	Save(string, Entry) error
 	Update([]string, func(map[string]Entry) map[string]Entry) ([]string, error)
-	Close() error
 }
 
 func openStore(t *testing.T) *Disk {
@@ -24,7 +23,6 @@ func openStore(t *testing.T) *Disk {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { s.Close() })
 	return s
 }
 

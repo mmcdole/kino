@@ -40,11 +40,11 @@ type DeviceCode struct {
 	expires  time.Time
 }
 
-// ErrDeviceCodeDenied is a device code the user turned down.
-var ErrDeviceCodeDenied = errors.New("sign-in was denied")
+// errDeviceCodeDenied is a device code the user turned down.
+var errDeviceCodeDenied = errors.New("sign-in was denied")
 
-// ErrDeviceCodeExpired is a device code nobody approved in time.
-var ErrDeviceCodeExpired = errors.New("the sign-in code expired before it was approved")
+// errDeviceCodeExpired is a device code nobody approved in time.
+var errDeviceCodeExpired = errors.New("the sign-in code expired before it was approved")
 
 // AuthClient signs a device in by code.
 type AuthClient struct {
@@ -103,7 +103,7 @@ func (a *AuthClient) WaitForDeviceCode(ctx context.Context, dc DeviceCode) (*med
 		case <-time.After(dc.interval):
 		}
 		if !dc.expires.IsZero() && time.Now().After(dc.expires) {
-			return nil, ErrDeviceCodeExpired
+			return nil, errDeviceCodeExpired
 		}
 		token, err := a.poll(ctx, data)
 		if err != nil {
@@ -123,9 +123,9 @@ func (a *AuthClient) poll(ctx context.Context, data []byte) (string, error) {
 	var se *httpx.StatusError
 	switch {
 	case errors.As(err, &se) && se.Status == http.StatusForbidden:
-		return "", ErrDeviceCodeDenied
+		return "", errDeviceCodeDenied
 	case errors.As(err, &se) && se.Status == http.StatusGone:
-		return "", ErrDeviceCodeExpired
+		return "", errDeviceCodeExpired
 	case err != nil:
 		return "", err
 	case len(body) == 0:

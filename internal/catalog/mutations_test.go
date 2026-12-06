@@ -13,7 +13,7 @@ import (
 func TestPlaylistFreshnessExpiresWithoutDiscardingOfflineFallback(t *testing.T) {
 	svc, mem := testCatalog(t, playlistBackend{items: func(context.Context, string) ([]*media.Item, error) { return nil, media.ErrServerOffline }})
 	r := Collection{Kind: PlaylistItems, ID: "p"}
-	mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now().Add(-MaxAge - time.Second)})
+	mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now().Add(-maxAge - time.Second)})
 	result, err := svc.Load(context.Background(), r, Browse)
 	if !errors.Is(err, media.ErrServerOffline) || !result.Stale || len(result.Items) != 1 {
 		t.Fatalf("lost offline playlist: %+v %v", result, err)

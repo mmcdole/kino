@@ -39,7 +39,6 @@ func normalizeClientID(clientID string) string {
 type Client struct {
 	baseURL           string
 	token             string
-	clientID          string // unique per-install X-Plex-Client-Identifier
 	identityMu        sync.Mutex
 	machineIdentifier string // resolved lazily by playlist writes
 	api               httpx.Client
@@ -52,16 +51,15 @@ func NewClient(baseURL, token, clientID string, logger *slog.Logger) *Client {
 		logger = slog.Default()
 	}
 	c := &Client{
-		baseURL:  strings.TrimRight(baseURL, "/"),
-		token:    token,
-		clientID: normalizeClientID(clientID),
-		logger:   logger,
+		baseURL: strings.TrimRight(baseURL, "/"),
+		token:   token,
+		logger:  logger,
 	}
 	c.api = httpx.Client{
 		Name:       "plex",
 		BaseURL:    c.baseURL,
 		HTTP:       &http.Client{Timeout: defaultTimeout},
-		Header:     c.setHeaders,
+		Header:     plexHeaders(normalizeClientID(clientID), token),
 		Retries:    maxRetries,
 		RetryDelay: baseRetryDelay,
 		Logger:     logger,
@@ -119,13 +117,17 @@ func parseIdentity(body []byte) (string, error) {
 	return identity.MachineIdentifier, nil
 }
 
-// setHeaders applies the standard Plex request headers
-func (c *Client) setHeaders(h http.Header) {
-	h.Set("X-Plex-Token", c.token)
-	h.Set("X-Plex-Client-Identifier", c.clientID)
-	h.Set("X-Plex-Product", "Kino")
-	h.Set("X-Plex-Version", "1.0")
-	h.Set("User-Agent", userAgent)
+// plexHeaders returns the header hook shared by API and plex.tv auth clients.
+func plexHeaders(clientID, token string) func(http.Header) {
+	return func(h http.Header) {
+		if token != "" {
+			h.Set("X-Plex-Token", token)
+		}
+		h.Set("X-Plex-Client-Identifier", clientID)
+		h.Set("X-Plex-Product", "Kino")
+		h.Set("X-Plex-Version", "1.0")
+		h.Set("User-Agent", userAgent)
+	}
 }
 
 // get performs an idempotent request, retried on transient failures.
@@ -138,7 +140,7 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 	return c.api.Do(ctx, httpx.Request{Method: method, Path: path, Query: query})
 }
 
-// parseResponse parses a JSON response into APIResponse
+// parseResponse parses a JSON response into mediaContainer.
 func (c *Client) parseResponse(body []byte) (*mediaContainer, error) {
 	var resp apiResponse
 	if err := json.Unmarshal(body, &resp); err != nil {
@@ -148,81 +150,59 @@ func (c *Client) parseResponse(body []byte) (*mediaContainer, error) {
 	return &resp.MediaContainer, nil
 }
 
-// GetLibraries returns all available libraries
+// getContainer fetches a Plex JSON endpoint and returns its MediaContainer.
+func (c *Client) getContainer(ctx context.Context, path string, query url.Values) (*mediaContainer, error) {
+	body, err := c.get(ctx, path, query)
+	if err != nil {
+		return nil, err
+	}
+	return c.parseResponse(body)
+}
+
+func (c *Client) getLibraryPage(ctx context.Context, libID string, offset, limit int) ([]metadataItem, int, error) {
+	query := url.Values{}
+	query.Set("X-Plex-Container-Start", strconv.Itoa(offset))
+	if limit > 0 {
+		query.Set("X-Plex-Container-Size", strconv.Itoa(limit))
+	}
+	container, err := c.getContainer(ctx, fmt.Sprintf("/library/sections/%s/all", libID), query)
+	if err != nil {
+		return nil, 0, err
+	}
+	totalSize := container.TotalSize
+	if totalSize == 0 {
+		totalSize = container.Size // Fallback if TotalSize not provided
+	}
+	return container.Metadata, totalSize, nil
+}
+
+// GetLibraries returns all available libraries.
 func (c *Client) GetLibraries(ctx context.Context) ([]media.Library, error) {
-	body, err := c.get(ctx, "/library/sections", nil)
+	container, err := c.getContainer(ctx, "/library/sections", nil)
 	if err != nil {
 		return nil, err
 	}
-
-	container, err := c.parseResponse(body)
-	if err != nil {
-		return nil, err
-	}
-
 	return mapLibraries(container.Directory), nil
 }
 
-// GetMovies returns movies from a movie library with pagination support
-// Returns (items, totalSize, error)
-// Note: If limit=0, Plex uses its default page size (typically 50-100).
-// The SERVICE layer is responsible for pagination loops if "all" items are needed.
+// GetMovies returns one page of movies from a movie library.
+// If limit == 0, Plex uses its default page size; catalog drives pagination.
 func (c *Client) GetMovies(ctx context.Context, libID string, offset, limit int) ([]*media.Item, int, error) {
-	query := url.Values{}
-	query.Set("X-Plex-Container-Start", strconv.Itoa(offset))
-	if limit > 0 {
-		query.Set("X-Plex-Container-Size", strconv.Itoa(limit))
-	}
-	// NO hardcoded fallback - let Plex use its natural default if limit=0
-
-	path := fmt.Sprintf("/library/sections/%s/all", libID)
-	body, err := c.get(ctx, path, query)
+	meta, total, err := c.getLibraryPage(ctx, libID, offset, limit)
 	if err != nil {
 		return nil, 0, err
 	}
-
-	container, err := c.parseResponse(body)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	totalSize := container.TotalSize
-	if totalSize == 0 {
-		totalSize = container.Size // Fallback if TotalSize not provided
-	}
-
-	return mapMovies(container.Metadata), totalSize, nil
+	return mapMovies(meta), total, nil
 }
 
-// GetShows returns TV shows from a show library with pagination support
-// Returns (items, totalSize, error)
-// Note: If limit=0, Plex uses its default page size (typically 50-100).
-// The SERVICE layer is responsible for pagination loops if "all" items are needed.
+// GetShows returns one page of TV shows from a show library.
+// If limit == 0, Plex uses its default page size; catalog drives pagination.
 func (c *Client) GetShows(ctx context.Context, libID string, offset, limit int) ([]*media.Show, int, error) {
-	query := url.Values{}
-	query.Set("X-Plex-Container-Start", strconv.Itoa(offset))
-	if limit > 0 {
-		query.Set("X-Plex-Container-Size", strconv.Itoa(limit))
-	}
-	// NO hardcoded fallback - let Plex use its natural default if limit=0
-
-	path := fmt.Sprintf("/library/sections/%s/all", libID)
-	body, err := c.get(ctx, path, query)
+	meta, total, err := c.getLibraryPage(ctx, libID, offset, limit)
 	if err != nil {
 		return nil, 0, err
 	}
-
-	container, err := c.parseResponse(body)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	totalSize := container.TotalSize
-	if totalSize == 0 {
-		totalSize = container.Size // Fallback if TotalSize not provided
-	}
-
-	return mapShows(container.Metadata), totalSize, nil
+	return mapShows(meta), total, nil
 }
 
 // GetLibraryItemCount returns the total item count for a library section
@@ -233,49 +213,28 @@ func (c *Client) GetLibraryItemCount(ctx context.Context, libID, libType string)
 	query.Set("X-Plex-Container-Start", "0")
 	query.Set("X-Plex-Container-Size", "0")
 
-	path := fmt.Sprintf("/library/sections/%s/all", libID)
-	body, err := c.get(ctx, path, query)
+	container, err := c.getContainer(ctx, fmt.Sprintf("/library/sections/%s/all", libID), query)
 	if err != nil {
 		return 0, err
 	}
-
-	container, err := c.parseResponse(body)
-	if err != nil {
-		return 0, err
-	}
-
 	return container.TotalSize, nil
 }
 
-// GetSeasons returns all seasons for a TV show
+// GetSeasons returns all seasons for a TV show.
 func (c *Client) GetSeasons(ctx context.Context, showID string) ([]*media.Season, error) {
-	path := fmt.Sprintf("/library/metadata/%s/children", showID)
-	body, err := c.get(ctx, path, nil)
+	container, err := c.getContainer(ctx, fmt.Sprintf("/library/metadata/%s/children", showID), nil)
 	if err != nil {
 		return nil, err
 	}
-
-	container, err := c.parseResponse(body)
-	if err != nil {
-		return nil, err
-	}
-
 	return mapSeasons(container.Metadata), nil
 }
 
-// GetEpisodes returns all episodes for a season
+// GetEpisodes returns all episodes for a season.
 func (c *Client) GetEpisodes(ctx context.Context, seasonID string) ([]*media.Item, error) {
-	path := fmt.Sprintf("/library/metadata/%s/children", seasonID)
-	body, err := c.get(ctx, path, nil)
+	container, err := c.getContainer(ctx, fmt.Sprintf("/library/metadata/%s/children", seasonID), nil)
 	if err != nil {
 		return nil, err
 	}
-
-	container, err := c.parseResponse(body)
-	if err != nil {
-		return nil, err
-	}
-
 	return mapEpisodes(container.Metadata), nil
 }
 
@@ -289,15 +248,9 @@ func (c *Client) StartPlay(ctx context.Context, itemID string, at time.Duration,
 	return media.Stream{Parts: []media.StreamPart{{URL: u}}, Start: at}, nil
 }
 
-// playableURL returns a direct playback URL for an item
+// playableURL returns a direct playback URL for an item.
 func (c *Client) playableURL(ctx context.Context, itemID string) (string, error) {
-	path := fmt.Sprintf("/library/metadata/%s", itemID)
-	body, err := c.get(ctx, path, nil)
-	if err != nil {
-		return "", err
-	}
-
-	container, err := c.parseResponse(body)
+	container, err := c.getContainer(ctx, fmt.Sprintf("/library/metadata/%s", itemID), nil)
 	if err != nil {
 		return "", err
 	}
@@ -321,55 +274,44 @@ func (c *Client) playableURL(ctx context.Context, itemID string) (string, error)
 	return fmt.Sprintf("%s%s?X-Plex-Token=%s", c.baseURL, mediaPath, c.token), nil
 }
 
-// MarkPlayed marks an item as fully watched
+func (c *Client) scrobble(ctx context.Context, path, itemID string) error {
+	query := url.Values{}
+	query.Set("key", itemID)
+	query.Set("identifier", "com.plexapp.plugins.library") // required by some PMS versions
+	_, err := c.get(ctx, path, query)
+	return err
+}
+
+// MarkPlayed marks an item as fully watched.
 func (c *Client) MarkPlayed(ctx context.Context, itemID string) error {
-	query := url.Values{}
-	query.Set("key", itemID)
-	query.Set("identifier", "com.plexapp.plugins.library") // required by some PMS versions
-
-	_, err := c.get(ctx, "/:/scrobble", query)
-	return err
+	return c.scrobble(ctx, "/:/scrobble", itemID)
 }
 
-// MarkUnplayed marks an item as unwatched
+// MarkUnplayed marks an item as unwatched.
 func (c *Client) MarkUnplayed(ctx context.Context, itemID string) error {
-	query := url.Values{}
-	query.Set("key", itemID)
-	query.Set("identifier", "com.plexapp.plugins.library") // required by some PMS versions
-
-	_, err := c.get(ctx, "/:/unscrobble", query)
-	return err
+	return c.scrobble(ctx, "/:/unscrobble", itemID)
 }
 
-// GetPlaylists returns all user playlists
+// GetPlaylists returns all user playlists.
 func (c *Client) GetPlaylists(ctx context.Context) ([]*media.Playlist, error) {
-	body, err := c.get(ctx, "/playlists", nil)
+	container, err := c.getContainer(ctx, "/playlists", nil)
 	if err != nil {
 		return nil, err
 	}
-
-	container, err := c.parseResponse(body)
-	if err != nil {
-		return nil, err
-	}
-
 	return mapPlaylists(container.Metadata), nil
 }
 
-// GetPlaylistItems returns all items in a playlist
+// GetPlaylistItems returns all items in a playlist.
 func (c *Client) GetPlaylistItems(ctx context.Context, playlistID string) ([]*media.Item, error) {
-	path := fmt.Sprintf("/playlists/%s/items", playlistID)
-	body, err := c.get(ctx, path, nil)
+	container, err := c.getContainer(ctx, fmt.Sprintf("/playlists/%s/items", playlistID), nil)
 	if err != nil {
 		return nil, err
 	}
-
-	container, err := c.parseResponse(body)
-	if err != nil {
-		return nil, err
-	}
-
 	return mapVideoItems(container.Metadata), nil
+}
+
+func metadataURI(identity, ids string) string {
+	return fmt.Sprintf("server://%s/com.plexapp.plugins.library/library/metadata/%s", identity, ids)
 }
 
 // CreatePlaylist creates a new playlist with the given title and initial items.
@@ -384,16 +326,11 @@ func (c *Client) CreatePlaylist(ctx context.Context, title string, itemIDs []str
 		return nil, err
 	}
 
-	// Build canonical URI with machineIdentifier
-	ids := strings.Join(itemIDs, ",")
-	uri := fmt.Sprintf("server://%s/com.plexapp.plugins.library/library/metadata/%s",
-		identity, ids)
-
 	query := url.Values{}
 	query.Set("type", "video")
 	query.Set("title", title)
 	query.Set("smart", "0")
-	query.Set("uri", uri)
+	query.Set("uri", metadataURI(identity, strings.Join(itemIDs, ",")))
 
 	respBody, err := c.send(ctx, http.MethodPost, "/playlists", query)
 	if err != nil {
@@ -417,7 +354,7 @@ func (c *Client) CreatePlaylist(ctx context.Context, title string, itemIDs []str
 	return playlists[0], nil
 }
 
-// AddToPlaylist adds items to an existing playlist
+// AddToPlaylist adds items to an existing playlist.
 func (c *Client) AddToPlaylist(ctx context.Context, playlistID string, itemIDs []string) error {
 	if len(itemIDs) == 0 {
 		return nil
@@ -431,12 +368,8 @@ func (c *Client) AddToPlaylist(ctx context.Context, playlistID string, itemIDs [
 
 	// Add items one at a time for reliability
 	for _, itemID := range itemIDs {
-		// Use canonical Plex URI format with machineIdentifier
-		uri := fmt.Sprintf("server://%s/com.plexapp.plugins.library/library/metadata/%s",
-			identity, itemID)
-
 		query := url.Values{}
-		query.Set("uri", uri)
+		query.Set("uri", metadataURI(identity, itemID))
 
 		if _, err := c.send(ctx, http.MethodPut, path, query); err != nil {
 			return fmt.Errorf("failed to add item to playlist: %w", err)
@@ -450,14 +383,7 @@ func (c *Client) AddToPlaylist(ctx context.Context, playlistID string, itemIDs [
 // Plex requires the playlist-specific entry ID (playlistItemID), not the media's ratingKey.
 // This method fetches playlist items to resolve the correct entry ID internally.
 func (c *Client) RemoveFromPlaylist(ctx context.Context, playlistID string, itemID string) error {
-	// Fetch playlist items to find the playlistItemID for this ratingKey
-	path := fmt.Sprintf("/playlists/%s/items", playlistID)
-	body, err := c.get(ctx, path, nil)
-	if err != nil {
-		return err
-	}
-
-	container, err := c.parseResponse(body)
+	container, err := c.getContainer(ctx, fmt.Sprintf("/playlists/%s/items", playlistID), nil)
 	if err != nil {
 		return err
 	}

@@ -8,8 +8,8 @@ import (
 	"github.com/mmcdole/kino/internal/media"
 )
 
-// Backend and Cache describe the operations consumed by this application
-// service. Concrete adapters remain independently testable.
+// Backend and Cache describe the operations consumed by Catalog.
+// Concrete adapters remain independently testable.
 type Backend interface {
 	GetLibraries(ctx context.Context) ([]media.Library, error)
 	GetMovies(ctx context.Context, libID string, offset, limit int) ([]*media.Item, int, error)

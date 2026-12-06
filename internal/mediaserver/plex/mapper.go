@@ -177,13 +177,11 @@ func mapPlaylists(metadata []metadataItem) []*media.Playlist {
 			continue
 		}
 		playlist := media.Playlist{
-			ID:           m.RatingKey,
-			Title:        m.Title,
-			PlaylistType: "video",
-			Smart:        false,
-			ItemCount:    m.LeafCount,
-			Duration:     time.Duration(m.Duration) * time.Millisecond,
-			UpdatedAt:    m.UpdatedAt,
+			ID:        m.RatingKey,
+			Title:     m.Title,
+			ItemCount: m.LeafCount,
+			Duration:  time.Duration(m.Duration) * time.Millisecond,
+			UpdatedAt: m.UpdatedAt,
 		}
 		playlists = append(playlists, &playlist)
 	}

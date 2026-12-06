@@ -61,8 +61,8 @@ type LoggingConfig struct {
 	Level string `yaml:"level"`
 }
 
-// DefaultConfig returns the default configuration
-func DefaultConfig() *Config {
+// defaultConfig returns the default configuration.
+func defaultConfig() *Config {
 	return &Config{
 		UI: UIConfig{
 			ShowWatchStatus:   true,
@@ -115,7 +115,7 @@ func findConfigFile() string {
 // directory, applies KINO_* environment overrides, and remembers the file so
 // Save writes back to the same place.
 func Load() (*Config, error) {
-	cfg := DefaultConfig()
+	cfg := defaultConfig()
 
 	if file := findConfigFile(); file != "" {
 		cfg.path = file
@@ -128,24 +128,26 @@ func Load() (*Config, error) {
 		if err := yaml.Unmarshal(data, cfg); err != nil {
 			return nil, fmt.Errorf("error parsing config: %w", err)
 		}
+		// Persist a generated device ID for already-configured installs before
+		// applying transient KINO_* env overrides, so env values are never
+		// written back to config.yaml.
+		if cfg.Server.DeviceID == "" && os.Getenv("KINO_SERVER_DEVICE_ID") == "" {
+			cfg.Server.DeviceID = generateDeviceID()
+			if err := cfg.Save(); err != nil {
+				return nil, fmt.Errorf("failed to save device ID: %w", err)
+			}
+		}
 	}
 
 	if err := applyEnv(cfg); err != nil {
 		return nil, fmt.Errorf("error parsing config: %w", err)
 	}
 
-	// Ensure this install has a stable, unique device ID. Media servers
-	// (Jellyfin in particular) revoke tokens when another login reuses the
-	// same device ID, so a shared/static ID causes intermittent auth failures.
+	// Ensure fresh installs (no config file yet) also have a unique device ID
+	// ready for setup. Media servers (Jellyfin in particular) revoke tokens
+	// when another login reuses the same device ID.
 	if cfg.Server.DeviceID == "" {
 		cfg.Server.DeviceID = generateDeviceID()
-		// Persist immediately for already-configured installs so the ID
-		// stays stable across runs. Fresh installs save during setup.
-		if cfg.path != "" {
-			if err := cfg.Save(); err != nil {
-				return nil, fmt.Errorf("failed to save device ID: %w", err)
-			}
-		}
 	}
 
 	return cfg, nil

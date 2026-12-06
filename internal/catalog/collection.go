@@ -55,8 +55,8 @@ const (
 	contentTimeout = 10 * time.Minute
 )
 
-// Timeout bounds one server fetch of c.
-func (c Collection) Timeout() time.Duration {
+// timeout bounds one server fetch of c.
+func (c Collection) timeout() time.Duration {
 	switch c.Kind {
 	case Movies, Shows, Mixed:
 		return contentTimeout

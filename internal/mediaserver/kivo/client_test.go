@@ -370,7 +370,7 @@ func TestDeviceCodeSignIn(t *testing.T) {
 }
 
 func TestDeviceCodeDeniedOrExpired(t *testing.T) {
-	for status, want := range map[int]error{http.StatusForbidden: ErrDeviceCodeDenied, http.StatusGone: ErrDeviceCodeExpired} {
+	for status, want := range map[int]error{http.StatusForbidden: errDeviceCodeDenied, http.StatusGone: errDeviceCodeExpired} {
 		_, srv := newFakeKivo(t, nil)
 		srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) })
 		auth := NewAuthClient(srv.URL, nil)

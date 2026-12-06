@@ -411,21 +411,8 @@ func (i inspector) renderPlaylistInspector(playlist media.Playlist, width int) s
 	b.WriteString(titleStyle.Render(truncate(playlist.Title, width)))
 	b.WriteString("\n\n")
 
-	// Playlist type
-	typeLabel := "Video"
-	if playlist.PlaylistType == "audio" {
-		typeLabel = "Audio"
-	} else if playlist.PlaylistType == "photo" {
-		typeLabel = "Photo"
-	}
-	b.WriteString(dimStyle.Render(fmt.Sprintf("Type: %s Playlist", typeLabel)))
+	b.WriteString(dimStyle.Render("Type: Video Playlist"))
 	b.WriteString("\n")
-
-	// Smart playlist indicator
-	if playlist.Smart {
-		b.WriteString(dimStyle.Render("Smart: Yes"))
-		b.WriteString("\n")
-	}
 
 	// Item count
 	b.WriteString(dimStyle.Render(fmt.Sprintf("Items: %d", playlist.ItemCount)))

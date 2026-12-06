@@ -43,23 +43,31 @@ var playerCapabilities = capabilities{
 	},
 }
 
+var fileOnlyCapabilities = buildFileOnlyCapabilities(playerCapabilities)
+
+func buildFileOnlyCapabilities(src capabilities) capabilities {
+	caps := src
+	caps.Video = append([]videoCapability(nil), src.Video...)
+	for i := range caps.Video {
+		caps.Video[i].Delivery = []string{"file"}
+	}
+	caps.Audio = append([]audioCapability(nil), src.Audio...)
+	for i := range caps.Audio {
+		caps.Audio[i].Delivery = []string{"file"}
+	}
+	caps.Subtitles = append([]subtitleCapability(nil), src.Subtitles...)
+	for i := range caps.Subtitles {
+		caps.Subtitles[i].Delivery = []string{"file"}
+	}
+	return caps
+}
+
 // StartPlay starts a play of a work at a position on its timeline. Without
 // hls the server sends only files: a work that needs a transcode is refused.
 func (c *Client) StartPlay(ctx context.Context, itemID string, at time.Duration, hls bool) (media.Stream, error) {
 	caps := playerCapabilities
 	if !hls {
-		caps.Video = append([]videoCapability(nil), caps.Video...)
-		for i := range caps.Video {
-			caps.Video[i].Delivery = []string{"file"}
-		}
-		caps.Audio = append([]audioCapability(nil), caps.Audio...)
-		for i := range caps.Audio {
-			caps.Audio[i].Delivery = []string{"file"}
-		}
-		caps.Subtitles = append([]subtitleCapability(nil), caps.Subtitles...)
-		for i := range caps.Subtitles {
-			caps.Subtitles[i].Delivery = []string{"file"}
-		}
+		caps = fileOnlyCapabilities
 	}
 	req := playCreate{WorkID: itemID, PositionMs: at.Milliseconds(), Capabilities: caps}
 	var resp playStarted

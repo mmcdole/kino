@@ -103,7 +103,6 @@ func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer disk.Close()
 	backend := &browsingBackend{gate: make(chan struct{})}
 	svc := catalog.New(context.Background(), backend, disk)
 	defer svc.Close()
@@ -148,16 +147,12 @@ func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 	if !col.SelectedMediaItem().IsPlayed || !col.HasLoadFailed() || col.IsRefreshing() {
 		t.Fatal("offline refresh lost watch change or retry state")
 	}
-	// Offline fallback must survive closing and reopening the actual database.
+	// Offline fallback must survive reopening the disk cache.
 	svc.Close()
-	if err := disk.Close(); err != nil {
-		t.Fatal(err)
-	}
 	reopened, err := cache.OpenDisk(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reopened.Close()
 	saved, ok := reopened.Load(r.Key())
 	if !ok || !saved.Items[0].(*media.Item).IsPlayed {
 		t.Fatal("offline fallback did not survive reopening disk cache")

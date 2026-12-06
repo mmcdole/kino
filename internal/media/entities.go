@@ -80,7 +80,7 @@ func (m Item) ShouldResume() bool {
 	return m.ViewOffset > 0 && !m.IsPlayed
 }
 
-// ListItem interface implementation for MediaItem
+// ListItem interface implementation for Item
 
 func (m *Item) GetID() string    { return m.ID }
 func (m *Item) GetTitle() string { return m.Title }
@@ -164,13 +164,11 @@ func (l *Library) GetTitle() string { return l.Name }
 
 // Playlist represents a user-created playlist
 type Playlist struct {
-	ID           string        // Playlist identifier
-	Title        string        // Display title
-	PlaylistType string        // "video", "audio", "photo"
-	Smart        bool          // Smart/dynamic playlist
-	ItemCount    int           // Number of items in playlist
-	Duration     time.Duration // Total duration of all items
-	UpdatedAt    int64         // Unix timestamp when last updated
+	ID        string        // Playlist identifier
+	Title     string        // Display title
+	ItemCount int           // Number of items in playlist
+	Duration  time.Duration // Total duration of all items
+	UpdatedAt int64         // Unix timestamp when last updated
 }
 
 // ListItem interface implementation for Playlist

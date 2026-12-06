@@ -31,9 +31,6 @@ func OpenDisk(dir string) (*Disk, error) {
 	return &Disk{dir: dir}, nil
 }
 
-// Close is a no-op because Disk does not hold open file handles.
-func (d *Disk) Close() error { return nil }
-
 func (d *Disk) path(key string) string {
 	sum := sha256.Sum256([]byte(key))
 	return filepath.Join(d.dir, hex.EncodeToString(sum[:16])+".json")
