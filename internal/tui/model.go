@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mmcdole/kino/internal/catalog"
@@ -216,8 +215,8 @@ func (m *Model) animating() bool {
 // pendingActions counts writes and playback launches awaiting a result.
 func (m *Model) pendingActions() int {
 	n := 0
-	for owner := range m.requests.active {
-		if strings.HasPrefix(owner, "mutation:") || strings.HasPrefix(owner, "playback:") {
+	for _, req := range m.requests.active {
+		if req.action {
 			n++
 		}
 	}

@@ -134,7 +134,7 @@ func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 	}
 
 	mutation := catalog.Mutation{Kind: catalog.MutationWatch, ItemID: "movie", LibraryID: r.LibraryID, Played: true}
-	req := m.requests.begin("mutation:watch:movie", catalog.Resource{}, catalog.Browse)
+	req := m.requests.beginAction("mutation:watch:movie")
 	m = await(t, m, svc, start(mutateCmd(svc, req, mutation)))
 	persisted, ok := cache.Load(r.Key())
 	if !ok || !persisted.Items[0].(*media.Item).IsPlayed || !col.SelectedMediaItem().IsPlayed {

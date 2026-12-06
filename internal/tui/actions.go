@@ -29,7 +29,7 @@ func (m *Model) beginMutation(change catalog.Mutation) tea.Cmd {
 	if _, pending := m.requests.active[owner]; pending {
 		return m.notify(noticeInfo, "Already updating — waiting for the server")
 	}
-	req := m.requests.begin(owner, catalog.Resource{}, catalog.Browse)
+	req := m.requests.beginAction(owner)
 	return mutateCmd(m.catalog, req, change)
 }
 
@@ -38,7 +38,7 @@ func (m *Model) beginPlayback(item media.Item, resume bool) tea.Cmd {
 	if _, pending := m.requests.active[owner]; pending {
 		return nil
 	}
-	req := m.requests.begin(owner, catalog.Resource{}, catalog.Browse)
+	req := m.requests.beginAction(owner)
 	return playCmd(m.playback, req, item, resume)
 }
 

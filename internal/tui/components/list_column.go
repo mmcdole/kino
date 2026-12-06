@@ -61,11 +61,10 @@ func NewListColumn(title string, opts ColumnOptions) *ListColumn {
 	ti.TextStyle = styles.FilterStyle
 
 	return &ListColumn{
-		view:          listView{sortField: opts.DefaultSort},
-		opts:          opts,
-		title:         title,
-		filterInput:   ti,
-		libraryStates: make(map[string]CollectionFeedback),
+		view:        listView{sortField: opts.DefaultSort},
+		opts:        opts,
+		title:       title,
+		filterInput: ti,
 	}
 }
 

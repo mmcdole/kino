@@ -301,7 +301,7 @@ func (m *Model) handlePlaylistModal() tea.Cmd {
 	m.playlistModal.BeginLoading(item)
 	m.playlistModal.SetSize(m.width, m.height)
 	m.overlay = overlayPlaylists
-	req := m.requests.begin("playlist-modal", catalog.Resource{}, catalog.Browse)
+	req := m.requests.begin("playlist-modal")
 	return playlistMembershipCmd(m.catalog, req, *item)
 }
 

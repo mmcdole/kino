@@ -9,8 +9,8 @@ import (
 type request struct {
 	ID       uint64
 	Owner    string
-	Resource catalog.Resource
-	Policy   catalog.Policy
+	resource catalog.Resource // set for collection loads
+	action   bool             // mutation or playback awaiting a result
 	ctx      context.Context
 	cancel   context.CancelFunc
 }
@@ -29,11 +29,23 @@ func newRequests(ctx context.Context) *requests {
 	return &requests{ctx: ctx, cancel: cancel, active: make(map[string]request)}
 }
 
-func (rs *requests) begin(owner string, r catalog.Resource, policy catalog.Policy) request {
+func (rs *requests) begin(owner string) request {
+	return rs.start(owner, catalog.Resource{}, false)
+}
+
+func (rs *requests) beginLoad(owner string, r catalog.Resource) request {
+	return rs.start(owner, r, false)
+}
+
+func (rs *requests) beginAction(owner string) request {
+	return rs.start(owner, catalog.Resource{}, true)
+}
+
+func (rs *requests) start(owner string, r catalog.Resource, action bool) request {
 	rs.stop(owner)
 	rs.next++
 	ctx, cancel := context.WithCancel(rs.ctx)
-	req := request{ID: rs.next, Owner: owner, Resource: r, Policy: policy, ctx: ctx, cancel: cancel}
+	req := request{ID: rs.next, Owner: owner, resource: r, action: action, ctx: ctx, cancel: cancel}
 	rs.active[owner] = req
 	return req
 }

@@ -4,7 +4,6 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
 )
 
@@ -93,7 +92,7 @@ func (m *Model) startSummary(msg summaryDebounceMsg) tea.Cmd {
 	if msg.Seq != m.summarySeq || msg.ID != m.summaryWanted {
 		return nil
 	}
-	req := m.requests.begin(summaryOwner, catalog.Resource{}, catalog.Browse)
+	req := m.requests.begin(summaryOwner)
 	svc := m.catalog
 	return func() tea.Msg {
 		text, err := svc.Summary(req.ctx, msg.ID)

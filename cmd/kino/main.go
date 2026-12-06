@@ -119,7 +119,6 @@ func run() error {
 	p := tea.NewProgram(
 		model,
 		tea.WithAltScreen(),
-		tea.WithMouseCellMotion(),
 	)
 
 	logger.Info("starting TUI")

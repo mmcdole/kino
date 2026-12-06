@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
 )
 
@@ -73,7 +72,7 @@ func TestAllOperationErrorsUseAuthenticationAlert(t *testing.T) {
 	for _, kind := range []string{"browse", "mutation", "playback", "modal"} {
 		t.Run(kind, func(t *testing.T) {
 			m := testModel(t)
-			req := m.requests.begin(kind, catalog.Resource{}, catalog.Browse)
+			req := m.requests.begin(kind)
 			var msg tea.Msg
 			switch kind {
 			case "browse":

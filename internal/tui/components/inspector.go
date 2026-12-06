@@ -9,151 +9,91 @@ import (
 	"github.com/mmcdole/kino/internal/tui/styles"
 )
 
-// Layout constants for inspector
-const (
-	InspectorBorderHeight     = 2
-	InspectorScrollIndicators = 2
-)
+// inspectorBorderHeight is the top + bottom border height of the inspector panel.
+const inspectorBorderHeight = 2
 
-// inspectorContent holds the three-zone layout content
+// inspectorContent holds the three-zone layout content.
 type inspectorContent struct {
 	header string // fixed top
-	body   string // scrollable middle
+	body   string // truncated middle
 	footer string // fixed bottom
 }
 
-// Inspector displays detailed metadata for the selected item
+// Inspector displays detailed metadata for the selected item.
 type Inspector struct {
 	item          media.ListItem
 	width         int
 	height        int
-	offset        int // scroll offset
-	maxVisible    int // max visible lines
+	maxVisible    int
 	libraryStates map[string]CollectionFeedback
 }
 
-// NewInspector creates a new inspector component
+// NewInspector creates a new inspector component.
 func NewInspector() Inspector {
-	return Inspector{
-		libraryStates: make(map[string]CollectionFeedback),
-	}
+	return Inspector{}
 }
 
-// SetItem sets the item to display
+// SetItem sets the item to display.
 func (i *Inspector) SetItem(item media.ListItem) {
-	if item == nil || i.item == nil || item.GetID() != i.item.GetID() {
-		i.offset = 0
-	}
 	i.item = item
 }
 
-// SetLibraryStates sets the library summaries and activity for displaying item counts
+// SetLibraryStates sets the library summaries and activity for displaying item counts.
 func (i *Inspector) SetLibraryStates(states map[string]CollectionFeedback) {
 	i.libraryStates = states
 }
 
-// SetSize updates the component dimensions
+// SetSize updates the component dimensions.
 func (i *Inspector) SetSize(width, height int) {
 	i.width = width
 	i.height = height
-	// Calculate max visible lines (reserve space for border, scroll indicators, and title)
-	i.maxVisible = height - InspectorBorderHeight - InspectorScrollIndicators - 2 // -1 for title, -1 for blank line
-	if i.maxVisible < 1 {
-		i.maxVisible = 1
-	}
+	// Reserve border, title line, and blank line below title.
+	i.maxVisible = max(1, height-inspectorBorderHeight-2)
 }
 
-// View renders the component
+// View renders the component.
 func (i Inspector) View() string {
 	style := styles.InactiveBorder
 
-	// Border takes 2 chars (1 each side), leave 1 char safety margin
-	contentWidth := i.width - 3
-	if contentWidth < 10 {
-		contentWidth = 10
-	}
+	// Border takes 2 chars (1 each side), leave 1 char safety margin.
+	contentWidth := max(10, i.width-3)
 	content := i.renderInspector(contentWidth)
 
-	// Title line (styled, matching other columns)
+	// Title line (styled, matching other columns).
 	titleLine := styles.AccentStyle.Render(styles.Truncate("Info", contentWidth))
 
-	// Three-zone layout: header is fixed, body scrolls, footer is fixed
+	// Three-zone layout: fixed header, truncated body, bottom-pinned footer.
 	headerLines := splitLines(content.header)
 	footerLines := splitLines(content.footer)
 	bodyLines := splitLines(content.body)
 
-	// Calculate available space for body
-	availableForBody := i.maxVisible - len(headerLines) - len(footerLines)
-	if availableForBody < 1 {
-		availableForBody = 1
+	availableForBody := max(1, i.maxVisible-len(headerLines)-len(footerLines))
+	visibleBody := bodyLines
+	if len(visibleBody) > availableForBody {
+		visibleBody = append([]string(nil), bodyLines[:availableForBody]...)
+		last := visibleBody[availableForBody-1]
+		visibleBody[availableForBody-1] = styles.Truncate(last, max(1, contentWidth-1)) + "…"
 	}
 
-	// Clamp body scroll offset
-	totalBodyLines := len(bodyLines)
-	maxOffset := totalBodyLines - availableForBody
-	if maxOffset < 0 {
-		maxOffset = 0
-	}
-	offset := i.offset
-	if offset > maxOffset {
-		offset = maxOffset
-	}
-
-	// Get visible body window
-	end := offset + availableForBody
-	if end > totalBodyLines {
-		end = totalBodyLines
-	}
-	visibleBody := bodyLines[offset:end]
-
-	// Scroll indicators for body only
-	header := " "
-	if offset > 0 {
-		header = styles.DimStyle.Render("↑ more")
-	}
-	footer := " "
-	if end < totalBodyLines {
-		footer = styles.DimStyle.Render("↓ more")
-	}
-
-	// Assemble: title + header zone + scroll-up indicator + visible body + padding + scroll-down indicator + footer zone
 	var parts []string
-	parts = append(parts, titleLine)
-	parts = append(parts, "")
+	parts = append(parts, titleLine, "")
 
-	// Header zone (fixed)
 	if len(headerLines) > 0 && content.header != "" {
 		parts = append(parts, strings.Join(headerLines, "\n"))
 	}
-
-	// Scroll-up indicator
-	parts = append(parts, header)
-
-	// Visible body
 	if len(visibleBody) > 0 {
 		parts = append(parts, strings.Join(visibleBody, "\n"))
 	}
-
-	// Pad between body end and footer if body is shorter than available space
-	visibleBodyCount := len(visibleBody)
-	if visibleBodyCount < availableForBody {
-		padding := availableForBody - visibleBodyCount
-		for j := 0; j < padding; j++ {
-			parts = append(parts, "")
-		}
+	for j := len(visibleBody); j < availableForBody; j++ {
+		parts = append(parts, "")
 	}
-
-	// Scroll-down indicator
-	parts = append(parts, footer)
-
-	// Footer zone (fixed, pinned to bottom)
 	if len(footerLines) > 0 && content.footer != "" {
 		parts = append(parts, strings.Join(footerLines, "\n"))
 	}
 
 	rendered := strings.Join(parts, "\n")
 
-	// Subtract frame (border) size so total rendered size equals i.width x i.height
+	// Subtract frame (border) size so total rendered size equals i.width x i.height.
 	frameW, frameH := style.GetFrameSize()
 
 	return style.

@@ -36,7 +36,7 @@ func TestUncertainMutationDoesNotRestoreRemovedLibrary(t *testing.T) {
 	m := testModel(t)
 	r := catalog.LibraryResource(m.libraries[0])
 	m.pushColumn(r, "A")
-	write := m.requests.begin("mutation:watch:movie", catalog.Resource{}, catalog.Browse)
+	write := m.requests.beginAction("mutation:watch:movie")
 	root := catalog.Resource{Kind: catalog.Libraries}
 	m = publish(m, catalog.State{Resource: root, Known: true, Snapshot: snapshot(root, 1)})
 	m = updateModel(m, actionMsg{Request: write, Change: catalog.Change{Resources: []catalog.Resource{r}}, Err: media.ErrServerOffline})

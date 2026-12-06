@@ -37,13 +37,13 @@ func (m *Model) loadResource(r catalog.Resource, policy catalog.Policy, backgrou
 	if background {
 		owner = syncOwner(r)
 	}
-	if old, ok := m.requests.active[owner]; ok && policy != catalog.Refresh && old.Resource.Version == r.Version {
+	if old, ok := m.requests.active[owner]; ok && policy != catalog.Refresh && old.resource.Version == r.Version {
 		return nil
 	}
-	req := m.requests.begin(owner, r, policy)
+	req := m.requests.beginLoad(owner, r)
 	m.track(r)
 	m.updateResourceFeedback(r)
-	return loadCmd(m.catalog, req)
+	return loadCmd(m.catalog, req, policy)
 }
 
 // handleLoadDone reports the outcome of this model's own request. Content
@@ -53,7 +53,7 @@ func (m *Model) handleLoadDone(msg loadDoneMsg) tea.Cmd {
 		return nil
 	}
 	m.requests.finish(msg.Request)
-	r := msg.Request.Resource
+	r := msg.Request.resource
 	var cmds []tea.Cmd
 	if msg.Err != nil {
 		if p := m.pendingSelect; p != nil && p.key == r.Key() {
