@@ -19,8 +19,9 @@ import (
 	"github.com/mmcdole/kino/internal/mediaserver/jellyfin"
 	"github.com/mmcdole/kino/internal/mediaserver/kivo"
 	"github.com/mmcdole/kino/internal/mediaserver/plex"
-	"github.com/mmcdole/kino/internal/tui/styles"
 )
+
+var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
 // clearSpinnerLine clears the spinner line from the terminal
 const clearSpinnerLine = "\r                                    \r"
@@ -131,7 +132,7 @@ func detectServerWithSpinner(serverURL string) (config.ServerType, error) {
 	frame := 0
 
 	// Print initial spinner
-	fmt.Printf("\r%s Detecting server type...", styles.SpinnerFrames[frame])
+	fmt.Printf("\r%s Detecting server type...", spinnerFrames[frame])
 
 	ticker := time.NewTicker(80 * time.Millisecond)
 	defer ticker.Stop()
@@ -162,7 +163,7 @@ func detectServerWithSpinner(serverURL string) (config.ServerType, error) {
 
 		case <-ticker.C:
 			frame++
-			fmt.Printf("\r%s Detecting server type...", styles.SpinnerFrames[frame%len(styles.SpinnerFrames)])
+			fmt.Printf("\r%s Detecting server type...", spinnerFrames[frame%len(spinnerFrames)])
 
 		case <-ctx.Done():
 			fmt.Print(clearSpinnerLine)

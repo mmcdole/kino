@@ -1,4 +1,4 @@
-package components
+package tui
 
 import (
 	"fmt"
@@ -10,7 +10,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mmcdole/kino/internal/media"
 	"github.com/mmcdole/kino/internal/search"
-	"github.com/mmcdole/kino/internal/tui/styles"
 )
 
 // GlobalSearch is the fuzzy search modal component
@@ -32,9 +31,9 @@ func NewGlobalSearch() GlobalSearch {
 	ti.CharLimit = 100
 	ti.Width = 40
 	ti.Prompt = "/ "
-	ti.PromptStyle = styles.AccentStyle
-	ti.TextStyle = lipgloss.NewStyle().Foreground(styles.White)
-	ti.PlaceholderStyle = styles.DimStyle
+	ti.PromptStyle = AccentStyle
+	ti.TextStyle = lipgloss.NewStyle().Foreground(White)
+	ti.PlaceholderStyle = DimStyle
 
 	return GlobalSearch{
 		input: ti,
@@ -182,7 +181,7 @@ type searchLayout struct {
 
 // Geometry depends on terminal size so query and result changes cannot move the modal.
 func (o GlobalSearch) layout() searchLayout {
-	frameWidth, frameHeight := styles.ModalStyle.GetFrameSize()
+	frameWidth, frameHeight := ModalStyle.GetFrameSize()
 	width := min(80, max(40, o.width*2/3), max(0, o.width-4))
 	height := min(19, max(0, o.height-2))
 	layout := searchLayout{width: max(1, width-frameWidth), height: max(1, height-frameHeight), header: 4}
@@ -210,23 +209,23 @@ func (o GlobalSearch) View() string {
 		lines[layout.header+row] = o.renderResult(o.results[i], i == o.cursor, layout.width)
 	}
 	if len(o.results) == 0 && o.Query() != "" && layout.rows > 0 {
-		lines[layout.header] = styles.DimStyle.Render("No matches found")
+		lines[layout.header] = DimStyle.Render("No matches found")
 	}
 	if remaining := len(o.results) - (o.offset + layout.rows); remaining > 0 {
-		lines[len(lines)-1] = styles.DimStyle.Render(fmt.Sprintf("... and %d more", remaining))
+		lines[len(lines)-1] = DimStyle.Render(fmt.Sprintf("... and %d more", remaining))
 	}
 	for i, line := range lines {
 		lines[i] = ansi.Truncate(line, layout.width, "…")
 	}
 	content := lipgloss.NewStyle().Width(layout.width).Height(layout.height).Render(strings.Join(lines, "\n"))
-	return styles.ModalStyle.Render(content)
+	return ModalStyle.Render(content)
 }
 
 var (
-	searchNormalStyle         = lipgloss.NewStyle().Foreground(styles.LightGray)
-	searchMatchStyle          = lipgloss.NewStyle().Foreground(styles.PlexOrange).Bold(true)
-	searchSelectedNormalStyle = lipgloss.NewStyle().Foreground(styles.White).Background(styles.SlateLight)
-	searchSelectedMatchStyle  = lipgloss.NewStyle().Foreground(styles.PlexOrange).Background(styles.SlateLight).Bold(true)
+	searchNormalStyle         = lipgloss.NewStyle().Foreground(LightGray)
+	searchMatchStyle          = lipgloss.NewStyle().Foreground(PlexOrange).Bold(true)
+	searchSelectedNormalStyle = lipgloss.NewStyle().Foreground(White).Background(SlateLight)
+	searchSelectedMatchStyle  = lipgloss.NewStyle().Foreground(PlexOrange).Background(SlateLight).Bold(true)
 )
 
 // highlightMatches renders text with matched characters highlighted.
@@ -266,12 +265,12 @@ func (o GlobalSearch) renderResult(result search.Result, selected bool, width in
 	if result.Type == media.TypeShow {
 		badge = "SHOW"
 	}
-	prefix := styles.DimBadgeStyle.Render(badge) + " "
+	prefix := DimBadgeStyle.Render(badge) + " "
 	title := result.Title
 	if item, ok := result.Item.(*media.Item); ok && result.Type == media.TypeMovie && item.Year > 0 {
 		title = fmt.Sprintf("%s (%d)", item.Title, item.Year)
 	}
 	title = strings.NewReplacer("\n", " ", "\r", " ", "\t", " ").Replace(title)
-	title = styles.Truncate(title, max(1, width-lipgloss.Width(prefix)-2))
+	title = Truncate(title, max(1, width-lipgloss.Width(prefix)-2))
 	return prefix + highlightMatches(title, result.MatchedIndexes, selected)
 }

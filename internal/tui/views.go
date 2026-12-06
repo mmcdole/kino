@@ -6,12 +6,11 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mmcdole/kino/internal/catalog"
-	"github.com/mmcdole/kino/internal/tui/styles"
 )
 
 // renderSpinner renders a loading spinner
 func renderSpinner(frame int) string {
-	return styles.SpinnerStyle.Render(styles.SpinnerFrames[frame%len(styles.SpinnerFrames)])
+	return SpinnerStyle.Render(SpinnerFrames[frame%len(SpinnerFrames)])
 }
 
 // View renders the application
@@ -114,13 +113,13 @@ func (m *Model) renderFooter() string {
 	if m.notice.Text != "" {
 		switch m.notice.Kind {
 		case noticeAlert:
-			left = styles.AlertStyle.Render(m.notice.Text) + styles.DimStyle.Render("  esc to dismiss")
+			left = AlertStyle.Render(m.notice.Text) + DimStyle.Render("  esc to dismiss")
 		case noticeError:
-			left = styles.ErrorStyle.Render(m.notice.Text)
+			left = ErrorStyle.Render(m.notice.Text)
 		case noticeSuccess:
-			left = styles.SuccessStyle.Render(m.notice.Text)
+			left = SuccessStyle.Render(m.notice.Text)
 		default:
-			left = styles.DimStyle.Render(m.notice.Text)
+			left = DimStyle.Render(m.notice.Text)
 		}
 	}
 
@@ -129,20 +128,20 @@ func (m *Model) renderFooter() string {
 	if r, ok := m.topResource(); ok {
 		switch r.Kind {
 		case catalog.Playlists:
-			center = styles.AccentStyle.Render("x") + styles.DimStyle.Render(" Delete")
+			center = AccentStyle.Render("x") + DimStyle.Render(" Delete")
 		case catalog.PlaylistItems:
-			center = styles.AccentStyle.Render("x") + styles.DimStyle.Render(" Remove")
+			center = AccentStyle.Render("x") + DimStyle.Render(" Remove")
 		}
 	}
 
 	// Right side: compact background-sync segment + "? help" hint
-	right := styles.AccentStyle.Render("?") + styles.DimStyle.Render(" help")
+	right := AccentStyle.Render("?") + DimStyle.Render(" help")
 	if n := m.activeSyncCount(); n > 0 {
-		right = renderSpinner(m.spinnerFrame) + styles.DimStyle.Render(fmt.Sprintf(" %d syncing", n)) + "   " + right
+		right = renderSpinner(m.spinnerFrame) + DimStyle.Render(fmt.Sprintf(" %d syncing", n)) + "   " + right
 	}
 
 	if pending := m.pendingActions(); pending > 0 {
-		right = renderSpinner(m.spinnerFrame) + styles.DimStyle.Render(fmt.Sprintf(" %d pending", pending)) + "   " + right
+		right = renderSpinner(m.spinnerFrame) + DimStyle.Render(fmt.Sprintf(" %d pending", pending)) + "   " + right
 	}
 
 	// Layout: left + centered hints + right
@@ -190,7 +189,7 @@ Press any key to return...
 
 	return lipgloss.Place(m.width, m.height,
 		lipgloss.Center, lipgloss.Center,
-		styles.ModalStyle.Render(help))
+		ModalStyle.Render(help))
 }
 
 // renderLogoutConfirmation renders the logout confirmation modal
@@ -206,12 +205,12 @@ func (m *Model) renderLogoutConfirmation() string {
 
 	return lipgloss.Place(m.width, m.height,
 		lipgloss.Center, lipgloss.Center,
-		styles.ModalStyle.Render(modal))
+		ModalStyle.Render(modal))
 }
 
 // renderDeletePlaylistConfirmation renders the playlist delete confirmation
 func (m *Model) renderDeletePlaylistConfirmation() string {
-	name := styles.Truncate(m.confirmDelete.Title, 30)
+	name := Truncate(m.confirmDelete.Title, 30)
 	modal := fmt.Sprintf(`
         Delete Playlist?
 
@@ -224,5 +223,5 @@ func (m *Model) renderDeletePlaylistConfirmation() string {
 
 	return lipgloss.Place(m.width, m.height,
 		lipgloss.Center, lipgloss.Center,
-		styles.ModalStyle.Render(modal))
+		ModalStyle.Render(modal))
 }

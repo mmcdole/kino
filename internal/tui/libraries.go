@@ -3,7 +3,6 @@ package tui
 import (
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/tui/components"
 )
 
 // The library column lists the server's libraries plus a synthetic Playlists
@@ -44,7 +43,7 @@ func libraryStateID(r catalog.Collection) string {
 	}
 }
 
-func (m *Model) libraryColumn() *components.ListColumn { return m.columns.Get(0) }
+func (m *Model) libraryColumn() *ListColumn { return m.columns.Get(0) }
 
 func (m *Model) findLibrary(id string) *media.Library {
 	for _, lib := range m.libraries {

@@ -1,11 +1,10 @@
-package components
+package tui
 
 import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/mmcdole/kino/internal/tui/styles"
 )
 
 // SortSelection represents the user's sort choice
@@ -106,34 +105,34 @@ func (m SortModal) View() string {
 		// Style the line
 		if selected {
 			line := lipgloss.NewStyle().
-				Foreground(styles.White).
-				Background(styles.SlateLight).
-				Render(styles.Pad(text, 20))
+				Foreground(White).
+				Background(SlateLight).
+				Render(Pad(text, 20))
 			lines = append(lines, line)
 		} else if isActive {
 			line := lipgloss.NewStyle().
-				Foreground(styles.PlexOrange).
-				Render(styles.Pad(text, 20))
+				Foreground(PlexOrange).
+				Render(Pad(text, 20))
 			lines = append(lines, line)
 		} else {
 			line := lipgloss.NewStyle().
-				Foreground(styles.LightGray).
-				Render(styles.Pad(text, 20))
+				Foreground(LightGray).
+				Render(Pad(text, 20))
 			lines = append(lines, line)
 		}
 	}
 
 	hintText := "← asc   desc →"
 	pad := max((20-lipgloss.Width(hintText))/2, 0)
-	hint := styles.DimStyle.Render(strings.Repeat(" ", pad) + hintText)
+	hint := DimStyle.Render(strings.Repeat(" ", pad) + hintText)
 	content := strings.Join(lines, "\n") + "\n\n" + hint
 
 	modal := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(styles.PlexOrange).
-		Background(styles.SlateDark).
+		BorderForeground(PlexOrange).
+		Background(SlateDark).
 		Padding(0, 1).
-		Render(styles.ModalTitleStyle.Render("Sort by") + "\n" + content)
+		Render(ModalTitleStyle.Render("Sort by") + "\n" + content)
 
 	return modal
 }

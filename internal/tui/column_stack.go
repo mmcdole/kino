@@ -1,13 +1,12 @@
 package tui
 
 import (
-	"github.com/mmcdole/kino/internal/tui/components"
 )
 
 // columnStack retains each column's selection and scroll position during
 // navigation. The top column is focused; the root cannot be popped.
 type columnStack struct {
-	columns []*components.ListColumn
+	columns []*ListColumn
 }
 
 // newColumnStack creates a new empty column stack
@@ -21,7 +20,7 @@ func (cs *columnStack) Len() int {
 }
 
 // Get returns the column at the given index (0 = bottom/oldest)
-func (cs *columnStack) Get(idx int) *components.ListColumn {
+func (cs *columnStack) Get(idx int) *ListColumn {
 	if idx < 0 || idx >= len(cs.columns) {
 		return nil
 	}
@@ -29,7 +28,7 @@ func (cs *columnStack) Get(idx int) *components.ListColumn {
 }
 
 // Top returns the topmost (current/focused) column
-func (cs *columnStack) Top() *components.ListColumn {
+func (cs *columnStack) Top() *ListColumn {
 	if len(cs.columns) == 0 {
 		return nil
 	}
@@ -37,7 +36,7 @@ func (cs *columnStack) Top() *components.ListColumn {
 }
 
 // Push focuses col and retains the parent column.
-func (cs *columnStack) Push(col *components.ListColumn) {
+func (cs *columnStack) Push(col *ListColumn) {
 	if top := cs.Top(); top != nil {
 		top.SetFocused(false)
 	}
@@ -47,7 +46,7 @@ func (cs *columnStack) Push(col *components.ListColumn) {
 }
 
 // Pop removes the focused column unless it is the root.
-func (cs *columnStack) Pop() *components.ListColumn {
+func (cs *columnStack) Pop() *ListColumn {
 	if len(cs.columns) <= 1 {
 		return nil
 	}
@@ -64,7 +63,7 @@ func (cs *columnStack) Pop() *components.ListColumn {
 }
 
 // Reset focuses col as the root.
-func (cs *columnStack) Reset(col *components.ListColumn) {
+func (cs *columnStack) Reset(col *ListColumn) {
 	for _, c := range cs.columns {
 		c.SetFocused(false)
 	}

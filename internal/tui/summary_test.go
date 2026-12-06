@@ -7,7 +7,6 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/tui/components"
 )
 
 type summaryCatalog struct {
@@ -26,7 +25,7 @@ func summaryModel(t *testing.T, items ...media.ListItem) (*Model, *summaryCatalo
 	svc := &summaryCatalog{}
 	m.catalog = svc
 	m.opts.FetchSummaries = true
-	col := components.NewListColumn("A", components.ColumnOptions{})
+	col := NewListColumn("A", ColumnOptions{})
 	col.SetItems(items)
 	m.columns.Push(col)
 	updateModel(m, tea.WindowSizeMsg{Width: 200, Height: 50})

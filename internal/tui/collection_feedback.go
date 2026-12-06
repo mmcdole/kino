@@ -1,4 +1,4 @@
-package components
+package tui
 
 // CollectionSummary describes the last accepted complete snapshot.
 // Known distinguishes an empty collection from one that has not loaded.

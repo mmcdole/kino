@@ -6,7 +6,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/tui/components"
 )
 
 func (m *Model) cancelPendingModal() {
@@ -25,25 +24,25 @@ type pendingSelect struct {
 }
 
 // columnOptions describes what a column of each collection kind offers.
-func columnOptions(kind catalog.Kind) components.ColumnOptions {
+func columnOptions(kind catalog.Kind) ColumnOptions {
 	switch kind {
 	case catalog.Movies:
-		return components.ColumnOptions{SortFields: components.MovieSortOptions(), DefaultSort: components.SortTitle}
+		return ColumnOptions{SortFields: MovieSortOptions(), DefaultSort: SortTitle}
 	case catalog.Shows:
-		return components.ColumnOptions{SortFields: components.ShowSortOptions(), DefaultSort: components.SortTitle}
+		return ColumnOptions{SortFields: ShowSortOptions(), DefaultSort: SortTitle}
 	case catalog.Mixed:
-		return components.ColumnOptions{SortFields: components.MixedSortOptions(), DefaultSort: components.SortTitle}
+		return ColumnOptions{SortFields: MixedSortOptions(), DefaultSort: SortTitle}
 	case catalog.Episodes:
-		return components.ColumnOptions{SortFields: components.EpisodeSortOptions(), DefaultSort: components.SortEpisodeNum}
+		return ColumnOptions{SortFields: EpisodeSortOptions(), DefaultSort: SortEpisodeNum}
 	case catalog.PlaylistItems:
-		return components.ColumnOptions{ShowParent: true}
+		return ColumnOptions{ShowParent: true}
 	default:
-		return components.ColumnOptions{}
+		return ColumnOptions{}
 	}
 }
 
 func (m *Model) pushColumn(r catalog.Collection, title string) tea.Cmd {
-	col := components.NewListColumn(title, columnOptions(r.Kind))
+	col := NewListColumn(title, columnOptions(r.Kind))
 	col.SetContentID(r.Key())
 	col.SetShowWatchStatus(m.opts.ShowWatchStatus)
 	m.columns.Push(col)

@@ -1,4 +1,4 @@
-package components
+package tui
 
 // Outcome is what an overlay reports after handling input. Overlays never
 // close themselves; the model decides what is on screen.

@@ -1,4 +1,4 @@
-package components
+package tui
 
 // SortField represents a field to sort by
 type SortField int

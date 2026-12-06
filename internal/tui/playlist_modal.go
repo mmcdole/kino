@@ -1,4 +1,4 @@
-package components
+package tui
 
 import (
 	"strings"
@@ -7,7 +7,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/tui/styles"
 )
 
 // PlaylistChange represents a pending change to playlist membership
@@ -156,7 +155,7 @@ func (m *PlaylistModal) HandleKeyMsg(msg tea.KeyMsg) (outcome Outcome, create bo
 // View renders the playlist modal; its parent owns screen placement.
 func (m *PlaylistModal) View() string {
 	if m.loading {
-		return styles.ModalStyle.Render("Loading playlists…\n\nEsc: Cancel")
+		return ModalStyle.Render("Loading playlists…\n\nEsc: Cancel")
 	}
 	// Modal width
 	modalWidth := 40
@@ -170,9 +169,9 @@ func (m *PlaylistModal) View() string {
 	// so the cursor may have moved since it was requested
 	title := "Manage Playlists"
 	if m.item != nil {
-		title = "Add to Playlist: " + styles.Truncate(m.item.Title, 25)
+		title = "Add to Playlist: " + Truncate(m.item.Title, 25)
 	}
-	titleLine := styles.ModalTitleStyle.Render(title)
+	titleLine := ModalTitleStyle.Render(title)
 	lines = append(lines, titleLine)
 	lines = append(lines, "")
 
@@ -191,17 +190,17 @@ func (m *PlaylistModal) View() string {
 
 		if selected {
 			line = lipgloss.NewStyle().
-				Foreground(styles.White).
-				Background(styles.SlateLight).
-				Render(styles.Pad(line, modalWidth-4))
+				Foreground(White).
+				Background(SlateLight).
+				Render(Pad(line, modalWidth-4))
 		} else if isMember {
 			line = lipgloss.NewStyle().
-				Foreground(styles.PlexOrange).
-				Render(styles.Pad(line, modalWidth-4))
+				Foreground(PlexOrange).
+				Render(Pad(line, modalWidth-4))
 		} else {
 			line = lipgloss.NewStyle().
-				Foreground(styles.LightGray).
-				Render(styles.Pad(line, modalWidth-4))
+				Foreground(LightGray).
+				Render(Pad(line, modalWidth-4))
 		}
 		lines = append(lines, "  "+line)
 	}
@@ -214,28 +213,28 @@ func (m *PlaylistModal) View() string {
 	}
 	if createSelected && !m.createMode {
 		createLine = lipgloss.NewStyle().
-			Foreground(styles.White).
-			Background(styles.SlateLight).
-			Render(styles.Pad(createLine, modalWidth-4))
+			Foreground(White).
+			Background(SlateLight).
+			Render(Pad(createLine, modalWidth-4))
 	} else {
 		createLine = lipgloss.NewStyle().
-			Foreground(styles.DimGray).
-			Render(styles.Pad(createLine, modalWidth-4))
+			Foreground(DimGray).
+			Render(Pad(createLine, modalWidth-4))
 	}
 	lines = append(lines, "")
 	lines = append(lines, "  "+createLine)
 
 	// Help text
 	lines = append(lines, "")
-	helpText := styles.DimStyle.Render("Space: Toggle  n: New  Esc: Done")
+	helpText := DimStyle.Render("Space: Toggle  n: New  Esc: Done")
 	lines = append(lines, helpText)
 
 	content := strings.Join(lines, "\n")
 
 	modal := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(styles.PlexOrange).
-		Background(styles.SlateDark).
+		BorderForeground(PlexOrange).
+		Background(SlateDark).
 		Padding(1, 2).
 		Width(modalWidth).
 		Render(content)

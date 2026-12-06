@@ -7,7 +7,6 @@ import (
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
 	"github.com/mmcdole/kino/internal/search"
-	"github.com/mmcdole/kino/internal/tui/components"
 )
 
 // Catalog is the collection data the TUI browses and changes. The TUI has no
@@ -58,14 +57,14 @@ type Model struct {
 	opts        Options
 
 	columns       *columnStack
-	inspector     components.Inspector
-	globalSearch  components.GlobalSearch
-	sortModal     components.SortModal
-	playlistModal components.PlaylistModal
-	inputModal    components.InputModal
+	inspector     Inspector
+	globalSearch  GlobalSearch
+	sortModal     SortModal
+	playlistModal PlaylistModal
+	inputModal    InputModal
 
 	libraries     []media.Library
-	libraryStates map[string]components.CollectionFeedback
+	libraryStates map[string]CollectionFeedback
 	collections   map[string]catalog.State
 	indicators    map[string]uint64 // key → server attempt whose spinner is due
 	requests      *requests
@@ -84,20 +83,20 @@ func NewModel(ctx context.Context, svc Catalog, playback Playback, session Sessi
 	m := &Model{
 		catalog: svc, playback: playback, session: session, searchIndex: index, opts: opts,
 		columns:       newColumnStack(),
-		inspector:     components.NewInspector(),
-		globalSearch:  components.NewGlobalSearch(),
-		playlistModal: components.NewPlaylistModal(),
-		inputModal:    components.NewInputModal(),
-		libraryStates: make(map[string]components.CollectionFeedback),
+		inspector:     NewInspector(),
+		globalSearch:  NewGlobalSearch(),
+		playlistModal: NewPlaylistModal(),
+		inputModal:    NewInputModal(),
+		libraryStates: make(map[string]CollectionFeedback),
 		requests:      newRequests(ctx),
 		collections:   make(map[string]catalog.State),
 		indicators:    make(map[string]uint64),
 		summaries:     make(map[string]string),
 	}
 	root := catalog.Collection{Kind: catalog.Libraries}
-	col := components.NewListColumn("Libraries", components.ColumnOptions{})
+	col := NewListColumn("Libraries", ColumnOptions{})
 	col.SetContentID(root.Key())
-	col.SetFeedback(components.CollectionFeedback{Pending: true})
+	col.SetFeedback(CollectionFeedback{Pending: true})
 	col.SetShowWatchStatus(opts.ShowWatchStatus)
 	col.SetShowLibraryCounts(opts.ShowLibraryCounts)
 	m.columns.Reset(col)

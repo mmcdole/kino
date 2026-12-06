@@ -1,4 +1,4 @@
-package components
+package tui
 
 import (
 	"fmt"
@@ -7,7 +7,6 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/tui/styles"
 )
 
 // Layout constants for list columns
@@ -57,8 +56,8 @@ func NewListColumn(title string, opts ColumnOptions) *ListColumn {
 	ti := textinput.New()
 	ti.Placeholder = "type to filter..."
 	ti.Prompt = "/ "
-	ti.PromptStyle = styles.FilterPromptStyle
-	ti.TextStyle = styles.FilterStyle
+	ti.PromptStyle = FilterPromptStyle
+	ti.TextStyle = FilterStyle
 
 	return &ListColumn{
 		view:        listView{sortField: opts.DefaultSort},
@@ -131,9 +130,9 @@ func (c *ListColumn) Update(msg tea.Msg) (*ListColumn, tea.Cmd) {
 }
 
 func (c *ListColumn) View() string {
-	style := styles.InactiveBorder
+	style := InactiveBorder
 	if c.focused {
-		style = styles.ActiveBorder
+		style = ActiveBorder
 	}
 	// Subtract frame (border) size so total rendered size equals c.width x c.height
 	frameW, frameH := style.GetFrameSize()
@@ -273,36 +272,36 @@ func (c *ListColumn) renderContent() string {
 	// while items stay visible
 	title := "  " + c.title
 	if c.IsRefreshing() && c.feedback.Activity.Visible {
-		title = styles.SpinnerFrames[c.spinnerFrame%len(styles.SpinnerFrames)] + " " + c.title
+		title = SpinnerFrames[c.spinnerFrame%len(SpinnerFrames)] + " " + c.title
 	}
-	titleLine := styles.AccentStyle.Render(styles.Truncate(title, itemWidth))
+	titleLine := AccentStyle.Render(Truncate(title, itemWidth))
 
 	if c.IsLoading() {
-		spinner := styles.SpinnerFrames[c.spinnerFrame%len(styles.SpinnerFrames)]
+		spinner := SpinnerFrames[c.spinnerFrame%len(SpinnerFrames)]
 		loadingLine := " "
 		if c.feedback.Activity.Visible {
-			loadingLine = styles.DimStyle.Render(spinner + " Loading...")
+			loadingLine = DimStyle.Render(spinner + " Loading...")
 		}
 		return titleLine + "\n" + " " + "\n" + loadingLine + "\n" + " "
 	}
 
 	// Failed load: actionable dead-end instead of an infinite spinner
 	if c.HasLoadFailed() && !c.hasContent {
-		failedLine := styles.ErrorStyle.Render("✗ Failed to load")
-		retryLine := styles.DimStyle.Render("press r to retry")
+		failedLine := ErrorStyle.Render("✗ Failed to load")
+		retryLine := DimStyle.Render("press r to retry")
 		return titleLine + "\n" + " " + "\n" + failedLine + "\n" + retryLine
 	}
 
 	count := c.view.len()
 	if count == 0 {
-		emptyMsg := styles.DimStyle.Render("No items")
+		emptyMsg := DimStyle.Render("No items")
 		if c.filterActive && c.view.query != "" {
-			emptyMsg = styles.DimStyle.Render("No matches")
+			emptyMsg = DimStyle.Render("No matches")
 		}
 		header, footer := " ", " "
 		if c.HasLoadFailed() {
-			header = styles.ErrorStyle.Render("Refresh failed")
-			footer = styles.DimStyle.Render("press r to retry")
+			header = ErrorStyle.Render("Refresh failed")
+			footer = DimStyle.Render("press r to retry")
 		}
 		content := titleLine + "\n" + header + "\n" + emptyMsg + "\n" + footer
 		// Show the filter bar so the user can see what they're typing
@@ -321,13 +320,13 @@ func (c *ListColumn) renderContent() string {
 	// Header and footer lines are always reserved to prevent layout shifts
 	header := " "
 	if c.HasLoadFailed() {
-		header = styles.ErrorStyle.Render(styles.Truncate("Refresh failed · r to retry", itemWidth))
+		header = ErrorStyle.Render(Truncate("Refresh failed · r to retry", itemWidth))
 	} else if c.view.offset > 0 {
-		header = styles.DimStyle.Render("↑ more")
+		header = DimStyle.Render("↑ more")
 	}
 	footer := " "
 	if end < count {
-		footer = styles.DimStyle.Render("↓ more")
+		footer = DimStyle.Render("↓ more")
 	}
 
 	content := titleLine + "\n" + header + "\n" + strings.Join(lines, "\n") + "\n" + footer
@@ -342,5 +341,5 @@ func (c *ListColumn) renderFilterBar() string {
 	if c.view.query == "" {
 		return input
 	}
-	return input + styles.DimStyle.Render(fmt.Sprintf(" [%d/%d]", c.view.len(), len(c.view.items)))
+	return input + DimStyle.Render(fmt.Sprintf(" [%d/%d]", c.view.len(), len(c.view.items)))
 }

@@ -6,7 +6,6 @@ import (
 
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/tui/styles"
 )
 
 // fetching is a state whose server attempt is in flight.
@@ -34,7 +33,7 @@ func TestCachedNavigationIsQuietAndHonorsCountPreference(t *testing.T) {
 		m = publish(m, cached)
 		m = updateModel(m, loadDoneMsg{Request: req})
 		row := m.libraryColumn().View()
-		if strings.Contains(row, "✓") || strings.Contains(row, styles.SpinnerFrames[0]) || m.activeSyncCount() != 0 {
+		if strings.Contains(row, "✓") || strings.Contains(row, SpinnerFrames[0]) || m.activeSyncCount() != 0 {
 			t.Fatal("cache hit announced synchronization")
 		}
 		if strings.Contains(row, "A (2)") != showCounts {

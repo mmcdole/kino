@@ -3,7 +3,6 @@ package tui
 import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mmcdole/kino/internal/catalog"
-	"github.com/mmcdole/kino/internal/tui/components"
 )
 
 // handleKeyMsg handles keyboard input
@@ -346,12 +345,12 @@ func (m *Model) handleNewPlaylist() tea.Cmd {
 // handleGlobalSearchInput handles input while global search is open
 func (m *Model) handleGlobalSearchInput(msg tea.KeyMsg) tea.Cmd {
 	var cmd tea.Cmd
-	var outcome components.Outcome
+	var outcome Outcome
 	m.globalSearch, cmd, outcome = m.globalSearch.Update(msg)
 	switch outcome {
-	case components.Cancel:
+	case Cancel:
 		m.overlay = overlayNone
-	case components.Submit:
+	case Submit:
 		result := m.globalSearch.Selected()
 		m.overlay = overlayNone
 		return tea.Batch(cmd, m.navigateToSearchResult(*result))
@@ -366,12 +365,12 @@ func (m *Model) handleGlobalSearchInput(msg tea.KeyMsg) tea.Cmd {
 // handleSortModalInput handles input while the sort modal is open
 func (m *Model) handleSortModalInput(msg tea.KeyMsg) tea.Cmd {
 	outcome, selection := m.sortModal.HandleKeyMsg(msg)
-	if outcome == components.Submit {
+	if outcome == Submit {
 		if top := m.columns.Top(); top != nil {
 			top.ApplySort(selection.Field, selection.Direction)
 		}
 	}
-	if outcome != components.Continue {
+	if outcome != Continue {
 		m.overlay = overlayNone
 	}
 	return nil
@@ -387,7 +386,7 @@ func (m *Model) handlePlaylistModalInput(msg tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 	outcome, create := m.playlistModal.HandleKeyMsg(msg)
-	if outcome != components.Submit {
+	if outcome != Submit {
 		return nil
 	}
 	m.overlay = overlayNone
@@ -441,16 +440,16 @@ func (m *Model) applyPlaylistChanges() tea.Cmd {
 // handleInputModalInput handles input while the new-playlist input is open
 func (m *Model) handleInputModalInput(msg tea.KeyMsg) tea.Cmd {
 	var cmd tea.Cmd
-	var outcome components.Outcome
+	var outcome Outcome
 	m.inputModal, cmd, outcome = m.inputModal.Update(msg)
 	switch outcome {
-	case components.Submit:
+	case Submit:
 		m.overlay = overlayNone
 		if title := m.inputModal.Value(); title != "" {
 			return m.beginMutation(catalog.Mutation{Kind: catalog.MutationCreatePlaylist, Title: title})
 		}
 		return nil
-	case components.Cancel:
+	case Cancel:
 		m.overlay = overlayNone
 		return nil
 	}

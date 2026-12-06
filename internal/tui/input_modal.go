@@ -1,10 +1,9 @@
-package components
+package tui
 
 import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/mmcdole/kino/internal/tui/styles"
 )
 
 // InputModal is a simple text input modal
@@ -20,8 +19,8 @@ func NewInputModal() InputModal {
 	ti.CharLimit = 50
 	ti.Width = 30
 	ti.Prompt = ""
-	ti.TextStyle = lipgloss.NewStyle().Foreground(styles.White)
-	ti.PlaceholderStyle = styles.DimStyle
+	ti.TextStyle = lipgloss.NewStyle().Foreground(White)
+	ti.PlaceholderStyle = DimStyle
 
 	return InputModal{
 		input: ti,
@@ -63,18 +62,18 @@ func (m InputModal) View() string {
 	const modalWidth = 36
 
 	titleStyle := lipgloss.NewStyle().
-		Foreground(styles.White).
+		Foreground(White).
 		Bold(true).
 		Width(modalWidth).
-		Background(styles.SlateDark)
+		Background(SlateDark)
 
 	inputStyle := lipgloss.NewStyle().
 		Width(modalWidth).
-		Background(styles.SlateDark)
+		Background(SlateDark)
 
 	spacer := lipgloss.NewStyle().
 		Width(modalWidth).
-		Background(styles.SlateDark).
+		Background(SlateDark).
 		Render("")
 
 	content := lipgloss.JoinVertical(lipgloss.Left,
@@ -85,8 +84,8 @@ func (m InputModal) View() string {
 
 	modal := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(styles.PlexOrange).
-		Background(styles.SlateDark).
+		BorderForeground(PlexOrange).
+		Background(SlateDark).
 		Padding(1, 2).
 		Render(content)
 

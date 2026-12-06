@@ -5,7 +5,6 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mmcdole/kino/internal/catalog"
-	"github.com/mmcdole/kino/internal/tui/components"
 )
 
 const loadingIndicatorDelay = 200 * time.Millisecond
@@ -24,13 +23,13 @@ func (m *Model) updateResourceFeedback(r catalog.Collection) {
 	st := m.collections[key]
 	pending := m.pending(r)
 
-	var activity components.LoadActivity
+	var activity LoadActivity
 	if m.showsActivity(st) {
-		activity = components.LoadActivity{Visible: true, Loaded: st.Progress.Loaded, Total: st.Progress.Total}
+		activity = LoadActivity{Visible: true, Loaded: st.Progress.Loaded, Total: st.Progress.Total}
 	}
-	feedback := components.CollectionFeedback{
+	feedback := CollectionFeedback{
 		Pending: pending, Activity: activity, Error: st.Err,
-		Summary: components.CollectionSummary{Count: len(st.Snapshot.Items), Known: st.Known, Stale: st.Snapshot.Stale || st.Err != nil},
+		Summary: CollectionSummary{Count: len(st.Snapshot.Items), Known: st.Known, Stale: st.Snapshot.Stale || st.Err != nil},
 	}
 	for i := 0; i < m.columns.Len(); i++ {
 		if col := m.columns.Get(i); col.ContentID() == key {
