@@ -23,8 +23,7 @@ type State struct {
 type Snapshot struct {
 	Resource Resource
 	media.CachedList
-	Revision  uint64
-	fromCache bool
+	Revision uint64
 	// Validated is true only when this result was checked against the server.
 	// A count check can validate a payload that still comes from cache.
 	Validated bool
@@ -32,9 +31,6 @@ type Snapshot struct {
 	// Warning means usable data was fetched but could not be persisted.
 	Warning error
 }
-
-// Clone copies the items so the caller can keep or change them.
-func (s Snapshot) Clone() Snapshot { s.Items = media.CloneItems(s.Items); return s }
 
 // Progress reports pagination of a large collection.
 type Progress struct{ Loaded, Total int }

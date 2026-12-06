@@ -22,30 +22,21 @@ func (s *summaryServer) GetSummary(_ context.Context, id string) (string, error)
 	return "about " + id, nil
 }
 
-// A summary is fetched once per session, even when the item has none; a
-// failure isn't remembered.
-func TestSummaryRemembered(t *testing.T) {
+func TestSummaryForwardsToSummaryBackend(t *testing.T) {
 	backend := &summaryServer{}
 	svc, _ := testService(t, backend)
 	if !svc.FetchesSummaries() {
 		t.Fatal("summary backend not detected")
 	}
 	ctx := context.Background()
-	for range 2 {
-		if text, err := svc.Summary(ctx, "m"); err != nil || text != "about m" {
-			t.Fatalf("summary = %q, %v", text, err)
-		}
-		if text, err := svc.Summary(ctx, "none"); err != nil || text != "" {
-			t.Fatalf("summary = %q, %v", text, err)
-		}
+	if text, err := svc.Summary(ctx, "m"); err != nil || text != "about m" {
+		t.Fatalf("summary = %q, %v", text, err)
 	}
-	if backend.calls != 2 {
-		t.Fatalf("calls = %d", backend.calls)
+	if text, err := svc.Summary(ctx, "none"); err != nil || text != "" {
+		t.Fatalf("summary = %q, %v", text, err)
 	}
-	svc.Summary(ctx, "bad")
-	svc.Summary(ctx, "bad")
-	if backend.calls != 4 {
-		t.Fatalf("failure was remembered: calls = %d", backend.calls)
+	if _, err := svc.Summary(ctx, "bad"); err == nil {
+		t.Fatal("expected backend error")
 	}
 }
 

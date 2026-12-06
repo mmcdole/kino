@@ -49,7 +49,7 @@ func (ix *Index) ReplaceLibrary(id string, revision uint64, items []media.ListIt
 		return
 	}
 	entry := indexedLibrary{revision: revision}
-	for _, item := range media.CloneItems(items) {
+	for _, item := range items {
 		var kind media.Type
 		switch v := item.(type) {
 		case *media.Item:
@@ -91,7 +91,6 @@ func (ix *Index) Search(ctx context.Context, query string, libraries []media.Lib
 			return nil
 		}
 		item := items[match.Index]
-		item.Item = media.CloneItems([]media.ListItem{item.Item})[0]
 		results = append(results, Result{Entry: item, MatchedIndexes: match.MatchedIndexes, Score: match.Score})
 	}
 	return results

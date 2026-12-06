@@ -49,7 +49,6 @@ type Service struct {
 	backend        Backend
 	playlists      PlaylistBackend // nil when the server has none
 	summaryBackend SummaryBackend  // nil when listings carry summaries
-	summaries      summaries
 	cache          Cache
 	ctx            context.Context
 	cancel         context.CancelFunc
@@ -67,15 +66,13 @@ type Service struct {
 // Entries are never removed, so a pointer stays valid; fields are guarded by
 // s.mu.
 type collection struct {
-	key           string
-	resource      Resource // as last requested, with the newest known version
-	requested     bool     // Load has asked for it in this session
-	flight        *flight  // the in-flight server fetch, if any
-	revision      uint64   // advanced by every fetch commit and write fence
-	cacheRevision uint64   // the revision the persisted payload matches
-	invalid       bool     // the persisted payload cannot be trusted
-	state         State    // last published
-	published     bool
+	key       string
+	resource  Resource // as last requested, with the newest known version
+	requested bool     // Load has asked for it in this session
+	flight    *flight  // the in-flight server fetch, if any
+	revision  uint64   // advanced by every fetch commit and write fence
+	state     State    // last published
+	published bool
 }
 
 // track returns key's collection, creating it on first use. Callers hold s.mu.
@@ -176,26 +173,33 @@ func (s *Service) Load(ctx context.Context, r Resource, policy Policy) (Snapshot
 			r.Version = c.resource.Version
 		}
 		c.resource, c.requested = r, true
-		// Register before decoding so a concurrent mutation fences this read.
-		// Only detached cache data crosses the unlocked section.
-		revision := c.revision
-		s.mu.Unlock()
-		entry, ok := s.cache.Load(key)
-		s.mu.Lock()
-		if revision != c.revision {
+		if !c.state.Known {
+			// Cold read from disk outside s.mu; fence against concurrent writes.
+			revision := c.revision
 			s.mu.Unlock()
-			continue
+			entry, ok := s.cache.Load(key)
+			s.mu.Lock()
+			if revision != c.revision {
+				s.mu.Unlock()
+				continue
+			}
+			if err := s.stopped(ctx); err != nil {
+				s.mu.Unlock()
+				return Snapshot{}, err
+			}
+			if ok {
+				s.accept(Snapshot{Resource: r, CachedList: entry, Revision: c.revision, Stale: !s.fresh(r, entry)})
+			}
 		}
-		if err := s.stopped(ctx); err != nil {
-			s.mu.Unlock()
-			return Snapshot{}, err
+		ok := c.state.Known
+		var cached Snapshot
+		if ok {
+			cached = c.state.Snapshot
+			cached.Resource = r
+			cached.Stale = cached.Stale || !s.fresh(r, cached.CachedList)
 		}
-		cached := Snapshot{Resource: r, CachedList: entry, Revision: c.cacheRevision, fromCache: true, Stale: c.invalid || !s.fresh(r, entry)}
 		if old := c.flight; old != nil && (policy == Refresh || old.resource.Version != r.Version) {
 			c.cancelFlight()
-		}
-		if ok {
-			s.accept(cached)
 		}
 		current := c.flight
 		if current == nil && policy == Browse && ok && !cached.Stale {
@@ -208,7 +212,7 @@ func (s *Service) Load(ctx context.Context, r Resource, policy Policy) (Snapshot
 			c.flight = current
 			s.startAttempt(c)
 			s.wg.Add(1)
-			go s.run(c, r, current, cached, policy == Revalidate && ok && !c.invalid && s.countCheckable(r, entry))
+			go s.run(c, r, current, cached, policy == Revalidate && ok && s.countCheckable(r, cached.CachedList))
 		}
 		current.subscribers++
 		s.mu.Unlock()
@@ -231,7 +235,7 @@ func (s *Service) Load(ctx context.Context, r Resource, policy Policy) (Snapshot
 				cached.Stale = true
 				return cached, current.err
 			}
-			return current.result.Clone(), current.err
+			return current.result, current.err
 		}
 	}
 }
@@ -273,16 +277,16 @@ func (s *Service) run(c *collection, r Resource, f *flight, cached Snapshot, can
 	var result Snapshot
 	var err error
 	entry := cached.CachedList
-	ok := false
+	countMatched := false
 	if canCheckCount {
 		var count int
 		count, err = s.backend.GetLibraryItemCount(f.ctx, r.LibraryID, libraryType(r.Kind))
 		if err == nil && count == len(entry.Items) {
-			result = Snapshot{Resource: r, CachedList: entry, fromCache: true}
-			ok = true
+			result = Snapshot{Resource: r, CachedList: entry}
+			countMatched = true
 		}
 	}
-	if err == nil && !ok {
+	if err == nil && !countMatched {
 		result.Items, err = s.fetch(f.ctx, r, progress)
 		result.Resource = r
 		result.FetchedAt = s.now()
@@ -296,7 +300,7 @@ func (s *Service) run(c *collection, r Resource, f *flight, cached Snapshot, can
 	owned := c.flight == f && f.ctx.Err() == nil
 	s.mu.Unlock()
 	var saveErr error
-	if owned && err == nil && !result.fromCache {
+	if owned && err == nil && !countMatched {
 		saveErr = s.cache.Save(r.Key(), result.CachedList)
 	}
 
@@ -312,10 +316,6 @@ func (s *Service) run(c *collection, r Resource, f *flight, cached Snapshot, can
 		result.Revision = c.revision
 		if saveErr != nil {
 			result.Warning = fmt.Errorf("cache write failed: %w", saveErr)
-			c.invalid = true
-		} else {
-			c.cacheRevision = result.Revision
-			c.invalid = false
 		}
 	}
 	f.result, f.err = result, err

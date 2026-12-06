@@ -46,7 +46,6 @@ func (m Mutation) itemIDs() []string {
 type Change struct {
 	Mutation  Mutation
 	Applied   bool
-	Playlist  *media.Playlist
 	Resources []Resource
 	Warning   error
 }
@@ -82,7 +81,7 @@ func (s *Service) Mutate(ctx context.Context, m Mutation) (Change, error) {
 			err = s.backend.MarkUnplayed(ctx, m.ItemID)
 		}
 	case MutationCreatePlaylist:
-		change.Playlist, err = s.playlists.CreatePlaylist(ctx, m.Title, m.itemIDs())
+		_, err = s.playlists.CreatePlaylist(ctx, m.Title, m.itemIDs())
 	case MutationAddToPlaylist:
 		err = s.playlists.AddToPlaylist(ctx, m.PlaylistID, m.itemIDs())
 	case MutationRemoveFromPlaylist:
@@ -139,50 +138,47 @@ func (s *Service) reconcileWatch(m Mutation, change Change, err error) (Change, 
 	}
 	s.mu.Unlock()
 
-	var saved []string
-	if err == nil {
-		watch := media.WatchChange{ItemID: m.ItemID, ShowID: m.ShowID, SeasonID: m.SeasonID, Played: m.Played}
-		saved, change.Warning = s.cache.Update(watch.IDs(), func(lists map[string]media.CachedList) map[string]media.CachedList {
-			return patchLists(lists, watch.Apply)
-		})
-	}
-	if err != nil || change.Warning != nil {
+	if err != nil {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		for _, c := range scope {
 			c.fence()
-			c.invalid = true
 			s.expire(c)
 			change.Resources = append(change.Resources, c.resource)
 		}
 		return change, err
 	}
 
-	entries := make(map[string]media.CachedList, len(saved))
-	for _, key := range saved {
-		if entry, ok := s.cache.Load(key); ok {
-			entries[key] = entry
-		}
-	}
+	watch := media.WatchChange{ItemID: m.ItemID, ShowID: m.ShowID, SeasonID: m.SeasonID, Played: m.Played}
+	saved, warn := s.cache.Update(watch.IDs(), func(lists map[string]media.CachedList) map[string]media.CachedList {
+		return patchLists(lists, watch.Apply)
+	})
+	change.Warning = warn
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	fenced := make(map[*collection]bool)
-	for _, key := range saved {
-		c := s.collections[key]
-		if c == nil || !c.requested {
-			continue // patched on disk; nothing in this session shows it
+	inMem := make(map[string]media.CachedList, len(scope))
+	for _, c := range scope {
+		if c.state.Known {
+			inMem[c.key] = c.state.Snapshot.CachedList
 		}
+	}
+	patched := patchLists(inMem, watch.Apply)
+
+	fenced := make(map[*collection]bool)
+	for key, entry := range patched {
+		c := s.collections[key]
 		revision := c.fence()
 		fenced[c] = true
-		entry, ok := entries[key]
-		if c.invalid || !ok {
-			s.expire(c)
-			change.Resources = append(change.Resources, c.resource)
-			continue
+		s.accept(Snapshot{Resource: c.resource, CachedList: entry, Revision: revision, Stale: !s.fresh(c.resource, entry)})
+	}
+	// Fence any requested-but-not-yet-warmed collection whose disk snapshot was
+	// updated so an in-flight cold cache read retries against the patched file.
+	for _, key := range saved {
+		if c := s.collections[key]; c != nil && c.requested && !fenced[c] {
+			c.fence()
+			fenced[c] = true
 		}
-		c.cacheRevision = revision
-		s.accept(Snapshot{Resource: c.resource, CachedList: entry, Revision: revision, fromCache: true, Stale: !s.fresh(c.resource, entry)})
 	}
 	for _, c := range interrupted {
 		if !fenced[c] {
@@ -202,39 +198,20 @@ func (s *Service) reconcilePlaylists(m Mutation, change Change, err error) (Chan
 	if m.PlaylistID != "" {
 		change.Resources = append(change.Resources, Resource{Kind: PlaylistItems, ID: m.PlaylistID})
 	}
-	revised := make(map[string]uint64)
 	s.mu.Lock()
 	for _, r := range change.Resources {
-		revised[r.Key()] = s.track(r.Key()).fence()
+		c := s.track(r.Key())
+		c.fence()
+		s.expire(c)
 	}
 	s.mu.Unlock()
 
-	entries := make(map[string]media.CachedList)
-	saved := make(map[string]error)
 	for _, r := range change.Resources {
 		if entry, ok := s.cache.Load(r.Key()); ok {
 			entry.FetchedAt = time.Time{}
-			entries[r.Key()] = entry
-			saved[r.Key()] = s.cache.Save(r.Key(), entry)
-			change.Warning = errors.Join(change.Warning, saved[r.Key()])
-		}
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, r := range change.Resources {
-		key := r.Key()
-		c := s.track(key)
-		saveErr, ok := saved[key]
-		switch {
-		case ok && saveErr == nil:
-			c.cacheRevision = revised[key]
-			s.accept(Snapshot{Resource: r, CachedList: entries[key], Revision: revised[key], fromCache: true, Stale: true})
-		case ok:
-			c.invalid = true
-			s.expire(c)
-		default:
-			s.expire(c)
+			if saveErr := s.cache.Save(r.Key(), entry); saveErr != nil {
+				change.Warning = errors.Join(change.Warning, saveErr)
+			}
 		}
 	}
 	return change, err

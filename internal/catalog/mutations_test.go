@@ -71,7 +71,7 @@ func TestUncertainWatchWriteRequiresRevalidation(t *testing.T) {
 	}
 }
 
-func TestWatchPatchDoesNotPromoteInvalidCachedPayload(t *testing.T) {
+func TestWatchPatchUpdatesInMemorySnapshotWithoutResurrectingOldDisk(t *testing.T) {
 	svc, cache := testService(t, fakeBackend{
 		playlistServer: watchBackend{watch: func(context.Context) error { return nil }},
 		movies: func(context.Context) ([]*media.Item, int, error) {
@@ -88,8 +88,12 @@ func TestWatchPatchDoesNotPromoteInvalidCachedPayload(t *testing.T) {
 		t.Fatal("expected usable content with a persistence warning")
 	}
 	change, err := svc.Mutate(context.Background(), Mutation{Kind: MutationWatch, ItemID: "movie", LibraryID: "a", Played: true})
-	if err != nil || !change.Applied || len(change.Resources) != 1 || svc.state(r).Snapshot.Items[0].(*media.Item).IsPlayed {
-		t.Fatal("watch patch promoted invalid cache data instead of requiring revalidation")
+	if err != nil || !change.Applied {
+		t.Fatalf("Mutate = %+v, %v", change, err)
+	}
+	got := svc.state(r).Snapshot.Items[0].(*media.Item)
+	if got.Title != "Current" || !got.IsPlayed {
+		t.Fatalf("expected Current marked played without resurrecting Outdated disk data, got %+v", got)
 	}
 }
 

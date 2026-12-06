@@ -49,7 +49,7 @@ func (m *Model) pushColumn(r catalog.Resource, title string) tea.Cmd {
 	m.columns.Push(col)
 	m.track(r)
 	if st := m.collection(r); st.Known {
-		col.ReplaceItems(media.CloneItems(st.Snapshot.Items))
+		col.ReplaceItems(st.Snapshot.Items)
 	}
 	m.updateLayout()
 	return m.loadResource(r, catalog.Browse, false)

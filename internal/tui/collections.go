@@ -121,7 +121,7 @@ func (m *Model) project(snapshot catalog.Snapshot) tea.Cmd {
 	} else {
 		for i := 0; i < m.columns.Len(); i++ {
 			if col := m.columns.Get(i); col.ContentID() == r.Key() {
-				col.ReplaceItems(media.CloneItems(snapshot.Items))
+				col.ReplaceItems(snapshot.Items)
 			}
 		}
 	}

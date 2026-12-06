@@ -99,7 +99,7 @@ func TestRefreshFencesOlderFetchAndSharesReplacement(t *testing.T) {
 	}
 }
 
-func TestConcurrentBrowseSharesFetchAndDetachedResults(t *testing.T) {
+func TestConcurrentBrowseSharesFetch(t *testing.T) {
 	release := make(chan struct{})
 	var calls atomic.Int32
 	svc, cache := testService(t, fakeBackend{movies: func(ctx context.Context) ([]*media.Item, int, error) {
@@ -125,9 +125,8 @@ func TestConcurrentBrowseSharesFetchAndDetachedResults(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Fatalf("duplicate requests: %d", calls.Load())
 	}
-	a.Items[0].(*media.Item).Title = "changed by consumer"
-	if b.Items[0].GetTitle() != "" {
-		t.Fatal("consumers share mutable entities")
+	if a.Items[0].GetID() != "new" || b.Items[0].GetID() != "new" {
+		t.Fatalf("shared fetch returned wrong items: %+v, %+v", a, b)
 	}
 }
 
@@ -193,7 +192,14 @@ func TestFailedStartupAndRefreshPreserveCacheAndError(t *testing.T) {
 }
 
 func TestCountValidationDoesNotExtendFreshness(t *testing.T) {
-	svc, cache := testService(t, fakeBackend{count: func(context.Context) (int, error) { return 1, nil }})
+	var fetches atomic.Int32
+	svc, cache := testService(t, fakeBackend{
+		count: func(context.Context) (int, error) { return 1, nil },
+		movies: func(context.Context) ([]*media.Item, int, error) {
+			fetches.Add(1)
+			return []*media.Item{{ID: "movie"}}, 1, nil
+		},
+	})
 	r := Resource{Kind: Movies, ID: "lib", LibraryID: "lib"}
 	fetched := time.Now().Add(-time.Minute)
 	cache.Save(r.Key(), media.CachedList{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: fetched})
@@ -201,8 +207,8 @@ func TestCountValidationDoesNotExtendFreshness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.fromCache || !result.FetchedAt.Equal(fetched) {
-		t.Fatal("count check renewed stale user data")
+	if fetches.Load() != 0 || !result.FetchedAt.Equal(fetched) {
+		t.Fatal("count check renewed stale user data or refetched full list")
 	}
 }
 
@@ -241,7 +247,7 @@ func (c *failingCache) Save(key string, entry media.CachedList) error {
 	return c.Cache.Save(key, entry)
 }
 
-func TestFailedPersistenceCannotMakeOldPayloadFresh(t *testing.T) {
+func TestFailedPersistenceKeepsInMemoryResultWithoutResurrectingOldDisk(t *testing.T) {
 	var calls atomic.Int32
 	svc, cache := testService(t, fakeBackend{
 		movies: func(context.Context) ([]*media.Item, int, error) {
@@ -258,17 +264,47 @@ func TestFailedPersistenceCannotMakeOldPayloadFresh(t *testing.T) {
 		t.Fatalf("usable network result or persistence warning lost: %+v %v", result, err)
 	}
 	next, err := svc.Load(context.Background(), r, Browse)
-	if err != nil || next.Items[0].GetID() != "new" || calls.Load() != 2 {
-		t.Fatal("old disk data was accepted as a fresh replacement")
+	if err != nil || next.Items[0].GetID() != "new" || calls.Load() != 1 {
+		t.Fatalf("in-memory snapshot lost or refetched unexpectedly: %+v calls=%d", next, calls.Load())
+	}
+}
+
+type countingCache struct {
+	Cache
+	loads atomic.Int32
+}
+
+func (c *countingCache) Load(key string) (media.CachedList, bool) {
+	c.loads.Add(1)
+	return c.Cache.Load(key)
+}
+
+func TestHotBrowseServesFromMemoryWithoutDiskRead(t *testing.T) {
+	svc, mem := testService(t, fakeBackend{})
+	r := Resource{Kind: Movies, ID: "lib", LibraryID: "lib"}
+	_ = mem.Save(r.Key(), media.CachedList{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now()})
+	counted := &countingCache{Cache: mem}
+	svc.cache = counted
+
+	for range 3 {
+		snap, err := svc.Load(context.Background(), r, Browse)
+		if err != nil || len(snap.Items) != 1 || snap.Items[0].GetID() != "movie" {
+			t.Fatalf("Load = %+v, %v", snap, err)
+		}
+	}
+	if counted.loads.Load() != 1 {
+		t.Fatalf("disk loads = %d, want 1 (cold read only)", counted.loads.Load())
 	}
 }
 
 func TestLoadReportsNetworkWorkSeparatelyFromPayloadSource(t *testing.T) {
 	for _, policy := range []Policy{Browse, Revalidate, Refresh} {
 		t.Run(map[Policy]string{Browse: "cache", Revalidate: "count check", Refresh: "full fetch"}[policy], func(t *testing.T) {
+			var fullFetches atomic.Int32
 			svc, cache := testService(t, fakeBackend{
 				count: func(context.Context) (int, error) { return 1, nil },
 				movies: func(context.Context) ([]*media.Item, int, error) {
+					fullFetches.Add(1)
 					return []*media.Item{{ID: "movie"}}, 1, nil
 				},
 			})
@@ -284,8 +320,8 @@ func TestLoadReportsNetworkWorkSeparatelyFromPayloadSource(t *testing.T) {
 			if attempts := svc.state(r).Attempt; result.Validated != wantNetwork || (attempts == 1) != wantNetwork {
 				t.Fatalf("policy %v: attempts=%d validated=%v", policy, attempts, result.Validated)
 			}
-			if result.fromCache != (policy != Refresh) {
-				t.Fatal("payload source conflated with validation")
+			if wantFull := policy == Refresh; (fullFetches.Load() == 1) != wantFull {
+				t.Fatalf("policy %v: fullFetches=%d, wantFull=%v", policy, fullFetches.Load(), wantFull)
 			}
 		})
 	}
