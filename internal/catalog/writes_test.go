@@ -27,7 +27,7 @@ type watchBackend struct {
 
 func (b watchBackend) MarkPlayed(ctx context.Context, _ string) error { return b.watch(ctx) }
 
-func TestCloseWaitsForMutationReconciliation(t *testing.T) {
+func TestCloseWaitsForWriteReconciliation(t *testing.T) {
 	started, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	svc, _ := testCatalog(t, watchBackend{watch: func(ctx context.Context) error {
 		close(started)
@@ -38,7 +38,7 @@ func TestCloseWaitsForMutationReconciliation(t *testing.T) {
 	}})
 	result := make(chan error, 1)
 	go func() {
-		_, err := svc.Mutate(context.Background(), Mutation{Kind: MutationWatch, ItemID: "movie", Played: true})
+		_, err := svc.SetWatched(context.Background(), media.Item{ID: "movie"}, "", true)
 		result <- err
 	}()
 	<-started
@@ -47,7 +47,7 @@ func TestCloseWaitsForMutationReconciliation(t *testing.T) {
 	<-canceled
 	select {
 	case <-closed:
-		t.Fatal("Close returned while mutation still used the cache")
+		t.Fatal("Close returned while write still used the cache")
 	default:
 	}
 	close(release)
@@ -66,13 +66,13 @@ func TestUncertainWatchWriteRequiresRevalidation(t *testing.T) {
 	if _, err := svc.Load(context.Background(), r, Browse); err != nil {
 		t.Fatal(err)
 	}
-	change, err := svc.Mutate(context.Background(), Mutation{Kind: MutationWatch, ItemID: "movie", LibraryID: "lib", Played: true})
-	if !errors.Is(err, media.ErrServerOffline) || len(change.Collections) != 1 || change.Collections[0] != r || change.Applied {
-		t.Fatalf("uncertain remote write was not scheduled for reconciliation: %+v %v", change, err)
+	res, err := svc.SetWatched(context.Background(), media.Item{ID: "movie"}, "lib", true)
+	if !errors.Is(err, media.ErrServerOffline) || len(res.Revalidate) != 1 || res.Revalidate[0] != r {
+		t.Fatalf("uncertain remote write was not scheduled for reconciliation: %+v %v", res, err)
 	}
 }
 
-func TestWatchPatchUpdatesInMemorySnapshotWithoutResurrectingOldDisk(t *testing.T) {
+func TestWatchPatchUpdatesInMemoryStateWithoutResurrectingOldDisk(t *testing.T) {
 	svc, mem := testCatalog(t, fakeBackend{
 		playlistServer: watchBackend{watch: func(context.Context) error { return nil }},
 		movies: func(context.Context) ([]*media.Item, int, error) {
@@ -84,13 +84,13 @@ func TestWatchPatchUpdatesInMemorySnapshotWithoutResurrectingOldDisk(t *testing.
 		t.Fatal(err)
 	}
 	svc.cache = &failingCache{Cache: mem, fail: true}
-	snapshot, err := svc.Load(context.Background(), r, Refresh)
-	if err != nil || snapshot.Warning == nil {
+	res, err := svc.Load(context.Background(), r, Refresh)
+	if err != nil || res.Warning == nil {
 		t.Fatal("expected usable content with a persistence warning")
 	}
-	change, err := svc.Mutate(context.Background(), Mutation{Kind: MutationWatch, ItemID: "movie", LibraryID: "a", Played: true})
-	if err != nil || !change.Applied {
-		t.Fatalf("Mutate = %+v, %v", change, err)
+	writeRes, err := svc.SetWatched(context.Background(), media.Item{ID: "movie"}, "a", true)
+	if err != nil {
+		t.Fatalf("SetWatched = %+v, %v", writeRes, err)
 	}
 	got := svc.state(r).Items[0].(*media.Item)
 	if got.Title != "Current" || !got.IsPlayed {
@@ -111,12 +111,12 @@ func TestWatchPublishesOnlyCollectionsContainingTheItem(t *testing.T) {
 		}
 	}
 	before := svc.state(other)
-	change, err := svc.Mutate(context.Background(), Mutation{Kind: MutationWatch, ItemID: "movie", LibraryID: "a", Played: true})
-	if err != nil || len(change.Collections) != 0 {
-		t.Fatalf("unexpected revalidation: %+v %v", change, err)
+	res, err := svc.SetWatched(context.Background(), media.Item{ID: "movie"}, "a", true)
+	if err != nil || len(res.Revalidate) != 0 {
+		t.Fatalf("unexpected revalidation: %+v %v", res, err)
 	}
 	if !svc.state(holds).Items[0].(*media.Item).IsPlayed {
-		t.Fatal("published snapshot is not patched")
+		t.Fatal("published state is not patched")
 	}
 	if after := svc.state(other); after.Revision != before.Revision || svc.collections[other.Key()].revision != 0 {
 		t.Fatal("an unrelated collection was revised")

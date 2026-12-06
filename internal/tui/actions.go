@@ -1,36 +1,55 @@
 package tui
 
 import (
+	"context"
+
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
 )
 
-// mutationOwner identifies what a write changes. Adding and removing the same
-// item in a playlist share an owner so they cannot be reordered; writes to
-// different items are independent, and the catalog serializes them.
-func mutationOwner(change catalog.Mutation) string {
-	switch change.Kind {
-	case catalog.MutationWatch:
-		return "mutation:watch:" + change.ItemID
-	case catalog.MutationCreatePlaylist:
-		return "mutation:create:" + change.Title
-	case catalog.MutationDeletePlaylist:
-		return "mutation:playlist:" + change.PlaylistID
-	default:
-		return "mutation:playlist:" + change.PlaylistID + ":" + change.ItemID
-	}
-}
-
-func (m *Model) beginMutation(change catalog.Mutation) tea.Cmd {
-	owner := mutationOwner(change)
-	// A second keypress cannot reorder two writes to the same item. Keep the
-	// first operation pending until its result, rather than launching duplicates.
+// beginWrite starts one remote write under owner so duplicate keypresses on
+// the same target cannot reorder; writes to different targets stay independent.
+func (m *Model) beginWrite(owner, successText, deletedPlaylist string, fn func(context.Context) (catalog.WriteResult, error)) tea.Cmd {
 	if _, pending := m.requests.active[owner]; pending {
 		return m.notify(noticeInfo, "Already updating — waiting for the server")
 	}
 	req := m.requests.beginAction(owner)
-	return mutateCmd(m.catalog, req, change)
+	return writeCmd(req, successText, deletedPlaylist, fn)
+}
+
+func (m *Model) beginSetWatched(item media.Item, libraryID string, played bool) tea.Cmd {
+	text := "Marked unwatched: " + item.Title
+	if played {
+		text = "Marked watched: " + item.Title
+	}
+	return m.beginWrite("write:watch:"+item.ID, text, "", func(ctx context.Context) (catalog.WriteResult, error) {
+		return m.catalog.SetWatched(ctx, item, libraryID, played)
+	})
+}
+
+func (m *Model) beginCreatePlaylist(title, itemID string) tea.Cmd {
+	return m.beginWrite("write:create:"+title, "Created playlist: "+title, "", func(ctx context.Context) (catalog.WriteResult, error) {
+		return m.catalog.CreatePlaylist(ctx, title, itemID)
+	})
+}
+
+func (m *Model) beginAddToPlaylist(playlistID, itemID string) tea.Cmd {
+	return m.beginWrite("write:playlist:"+playlistID+":"+itemID, "Playlist updated", "", func(ctx context.Context) (catalog.WriteResult, error) {
+		return m.catalog.AddToPlaylist(ctx, playlistID, itemID)
+	})
+}
+
+func (m *Model) beginRemoveFromPlaylist(playlistID, itemID string) tea.Cmd {
+	return m.beginWrite("write:playlist:"+playlistID+":"+itemID, "Playlist updated", "", func(ctx context.Context) (catalog.WriteResult, error) {
+		return m.catalog.RemoveFromPlaylist(ctx, playlistID, itemID)
+	})
+}
+
+func (m *Model) beginDeletePlaylist(playlistID string) tea.Cmd {
+	return m.beginWrite("write:playlist:"+playlistID, "Playlist deleted", playlistID, func(ctx context.Context) (catalog.WriteResult, error) {
+		return m.catalog.DeletePlaylist(ctx, playlistID)
+	})
 }
 
 func (m *Model) beginPlayback(item media.Item, resume bool) tea.Cmd {
@@ -56,9 +75,8 @@ func (m *Model) handleAction(msg actionMsg) tea.Cmd {
 		}
 		return m.notify(noticeSuccess, "Launched: "+msg.Item.Title)
 	}
-	change := msg.Change
 	var cmds []tea.Cmd
-	for _, r := range change.Collections {
+	for _, r := range msg.Write.Revalidate {
 		if r.LibraryID != "" && m.findLibrary(r.LibraryID) == nil {
 			continue
 		}
@@ -72,7 +90,7 @@ func (m *Model) handleAction(msg actionMsg) tea.Cmd {
 		if _, tracked := m.collections[r.Key()]; !tracked && !visible && r.Kind != catalog.KindPlaylists {
 			continue
 		}
-		// Reconciled snapshots arrive as published state. Collections the write
+		// Reconciled states arrive through Updates. Collections the write
 		// may have changed on the server revalidate if anything shows them.
 		background := libraryStateID(r) != ""
 		if background || visible {
@@ -80,32 +98,17 @@ func (m *Model) handleAction(msg actionMsg) tea.Cmd {
 		}
 	}
 
-	if change.Applied && change.Mutation.Kind == catalog.MutationDeletePlaylist {
-		if r, ok := m.topCollection(); ok && r.Kind == catalog.KindPlaylistItems && r.ID == change.Mutation.PlaylistID {
-			cmds = append(cmds, m.handleBack())
-		}
-	}
 	if msg.Err != nil {
 		cmds = append(cmds, m.notifyError("Update failed", msg.Err))
 	} else {
-		var text string
-		switch change.Mutation.Kind {
-		case catalog.MutationWatch:
-			if change.Mutation.Played {
-				text = "Marked watched: " + change.Mutation.Title
-			} else {
-				text = "Marked unwatched: " + change.Mutation.Title
+		if msg.DeletedPlaylist != "" {
+			if r, ok := m.topCollection(); ok && r.Kind == catalog.KindPlaylistItems && r.ID == msg.DeletedPlaylist {
+				cmds = append(cmds, m.handleBack())
 			}
-		case catalog.MutationCreatePlaylist:
-			text = "Created playlist: " + change.Mutation.Title
-		case catalog.MutationDeletePlaylist:
-			text = "Playlist deleted"
-		default:
-			text = "Playlist updated"
 		}
-		cmds = append(cmds, m.notify(noticeSuccess, text))
-		if change.Warning != nil {
-			cmds = append(cmds, m.notifyError("Server updated; local cache needs refresh", change.Warning))
+		cmds = append(cmds, m.notify(noticeSuccess, msg.SuccessText))
+		if msg.Write.Warning != nil {
+			cmds = append(cmds, m.notifyError("Server updated; local cache needs refresh", msg.Write.Warning))
 		}
 	}
 	return tea.Batch(cmds...)

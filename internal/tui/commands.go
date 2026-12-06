@@ -14,8 +14,8 @@ import (
 // carries only what the request itself needs to report.
 func loadCmd(svc Catalog, req request, policy catalog.Policy) tea.Cmd {
 	return func() tea.Msg {
-		snapshot, err := svc.Load(req.ctx, req.collection, policy)
-		return loadDoneMsg{Request: req, Warning: snapshot.Warning, Err: err}
+		res, err := svc.Load(req.ctx, req.collection, policy)
+		return loadDoneMsg{Request: req, Warning: res.Warning, Err: err}
 	}
 }
 
@@ -30,11 +30,17 @@ func listen(svc Catalog, ctx context.Context) tea.Cmd {
 	}
 }
 
-// mutateCmd applies a change to the server and reconciles the cache.
-func mutateCmd(svc Catalog, req request, mutation catalog.Mutation) tea.Cmd {
+// writeCmd applies a write to the server and reconciles the cache.
+func writeCmd(req request, successText, deletedPlaylist string, fn func(context.Context) (catalog.WriteResult, error)) tea.Cmd {
 	return func() tea.Msg {
-		change, err := svc.Mutate(req.ctx, mutation)
-		return actionMsg{Request: req, Change: change, Err: err}
+		res, err := fn(req.ctx)
+		return actionMsg{
+			Request:         req,
+			Write:           res,
+			SuccessText:     successText,
+			DeletedPlaylist: deletedPlaylist,
+			Err:             err,
+		}
 	}
 }
 
@@ -51,11 +57,11 @@ func playCmd(svc Playback, req request, item media.Item, resume bool) tea.Cmd {
 	}
 }
 
-// playlistMembershipCmd loads the playlists and which of them hold item.
-func playlistMembershipCmd(svc Catalog, req request, item media.Item) tea.Cmd {
+// checkPlaylistsCmd loads the playlists and which of them contain item.
+func checkPlaylistsCmd(svc Catalog, req request, item media.Item) tea.Cmd {
 	return func() tea.Msg {
-		membership, err := svc.PlaylistMembership(req.ctx, item.ID)
-		return playlistModalDataMsg{Request: req, Membership: membership, Item: item, Err: err}
+		playlists, contains, err := svc.CheckPlaylists(req.ctx, item.ID)
+		return playlistModalDataMsg{Request: req, Playlists: playlists, Contains: contains, Item: item, Err: err}
 	}
 }
 

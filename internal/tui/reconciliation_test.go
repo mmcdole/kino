@@ -24,7 +24,7 @@ func TestMutationAdvancesPendingNavigation(t *testing.T) {
 	r := catalog.Library(m.libraries[0])
 	m = await(t, m, svc, start(m.pushColumn(r, "A")))
 	m.pendingSelect = &pendingSelect{key: r.Key(), id: "movie"}
-	m = await(t, m, svc, start(m.beginMutation(catalog.Mutation{Kind: catalog.MutationWatch, ItemID: "movie", LibraryID: r.LibraryID, Played: true})))
+	m = await(t, m, svc, start(m.beginSetWatched(media.Item{ID: "movie"}, r.LibraryID, true)))
 	if !m.topColumn().SelectedMediaItem().IsPlayed {
 		t.Fatal("mutation did not reach the open column")
 	}
@@ -40,7 +40,7 @@ func TestUncertainMutationDoesNotRestoreRemovedLibrary(t *testing.T) {
 	write := m.requests.beginAction("mutation:watch:movie")
 	root := catalog.Libraries()
 	m = publish(m, state(root, 1))
-	m = updateModel(m, actionMsg{Request: write, Change: catalog.Change{Collections: []catalog.Collection{r}}, Err: media.ErrServerOffline})
+	m = updateModel(m, actionMsg{Request: write, Write: catalog.WriteResult{Revalidate: []catalog.Collection{r}}, Err: media.ErrServerOffline})
 	if _, ok := m.collections[r.Key()]; ok {
 		t.Fatal("mutation recovery recreated a removed collection")
 	}
@@ -71,7 +71,7 @@ func TestWatchCompletionAfterBackUpdatesParent(t *testing.T) {
 		}
 		m = await(t, m, svc, start(m.pushColumn(entry.r, "Content")))
 	}
-	cmd := m.beginMutation(catalog.Mutation{Kind: catalog.MutationWatch, ItemID: "episode", ShowID: "show", SeasonID: "season", LibraryID: "a", Played: true})
+	cmd := m.beginSetWatched(media.Item{ID: "episode", ShowID: "show", ParentID: "season"}, "a", true)
 	m.handleBack()
 	m = await(t, m, svc, start(cmd))
 	if m.topColumn().SelectedItem().(*media.Season).UnwatchedCount != 0 || m.columns[1].SelectedItem().(*media.Show).UnwatchedCount != 0 {
@@ -120,12 +120,10 @@ func TestFailedMutationWithCacheWarningReportsFailure(t *testing.T) {
 	m := testModel(t)
 	req := m.requests.beginAction("mutation:playlist:p1")
 	m.handleAction(actionMsg{
-		Request: req,
-		Change: catalog.Change{
-			Mutation: catalog.Mutation{Kind: catalog.MutationDeletePlaylist, PlaylistID: "p1"},
-			Warning:  errors.New("disk full"),
-		},
-		Err: errors.New("server offline"),
+		Request:         req,
+		Write:           catalog.WriteResult{Warning: errors.New("disk full")},
+		DeletedPlaylist: "p1",
+		Err:             errors.New("server offline"),
 	})
 	if strings.Contains(m.notice.Text, "Server updated") {
 		t.Fatalf("failed mutation falsely claimed server updated: %q", m.notice.Text)

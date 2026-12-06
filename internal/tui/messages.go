@@ -16,18 +16,21 @@ type loadDoneMsg struct {
 }
 
 type actionMsg struct {
-	Request  request
-	Change   catalog.Change
-	Item     media.Item
-	Playback bool
-	Err      error
+	Request         request
+	Write           catalog.WriteResult
+	SuccessText     string
+	DeletedPlaylist string
+	Item            media.Item
+	Playback        bool
+	Err             error
 }
 
 type playlistModalDataMsg struct {
-	Request    request
-	Membership catalog.Membership
-	Item       media.Item
-	Err        error
+	Request   request
+	Playlists []*media.Playlist
+	Contains  map[string]bool
+	Item      media.Item
+	Err       error
 }
 
 type tickMsg struct{}

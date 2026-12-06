@@ -132,9 +132,7 @@ func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 		t.Fatal("shared completion did not update open view and stop loading")
 	}
 
-	mutation := catalog.Mutation{Kind: catalog.MutationWatch, ItemID: "movie", LibraryID: r.LibraryID, Played: true}
-	req := m.requests.beginAction("mutation:watch:movie")
-	m = await(t, m, svc, start(mutateCmd(svc, req, mutation)))
+	m = await(t, m, svc, start(m.beginSetWatched(media.Item{ID: "movie"}, r.LibraryID, true)))
 	persisted, ok := store.Get(r.Key())
 	if !ok || !persisted.Items[0].(*media.Item).IsPlayed || !col.SelectedMediaItem().IsPlayed {
 		t.Fatal("watch change did not reconcile persistence and view")

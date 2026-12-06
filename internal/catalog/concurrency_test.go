@@ -65,13 +65,13 @@ func TestMutationDuringCacheDecodeRejectsOldPayload(t *testing.T) {
 	done := make(chan Result, 1)
 	go func() { res, _ := svc.Load(context.Background(), r, Browse); done <- res }()
 	<-gate.started
-	change, err := svc.Mutate(context.Background(), Mutation{Kind: MutationWatch, ItemID: "movie", LibraryID: "a", Played: true})
+	_, err := svc.SetWatched(context.Background(), media.Item{ID: "movie"}, "a", true)
 	close(gate.release)
 	if err != nil {
 		t.Fatal(err)
 	}
 	res := <-done
-	if !change.Applied || !res.Items[0].(*media.Item).IsPlayed || res.Revision != svc.state(r).Revision {
+	if !res.Items[0].(*media.Item).IsPlayed || res.Revision != svc.state(r).Revision {
 		t.Fatal("cache payload decoded before the mutation escaped its revision fence")
 	}
 }

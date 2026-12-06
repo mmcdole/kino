@@ -32,7 +32,7 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 		switch msg.String() {
 		case "y", "Y":
 			m.overlay, m.confirmDelete = overlayNone, nil
-			return m.beginMutation(catalog.Mutation{Kind: catalog.MutationDeletePlaylist, PlaylistID: playlist.ID})
+			return m.beginDeletePlaylist(playlist.ID)
 		case "n", "N", "esc":
 			m.overlay, m.confirmDelete = overlayNone, nil
 		}
@@ -229,7 +229,7 @@ func (m *Model) handleSetWatched(played bool) tea.Cmd {
 		return m.notAvailableHere("Mark unwatched (u)")
 	}
 	r, _ := m.topCollection()
-	return m.beginMutation(catalog.Mutation{Kind: catalog.MutationWatch, ItemID: item.ID, ShowID: item.ShowID, SeasonID: item.ParentID, Title: item.Title, LibraryID: r.LibraryID, Played: played})
+	return m.beginSetWatched(*item, r.LibraryID, played)
 }
 
 // handlePlay plays the selected item from the beginning
@@ -281,7 +281,7 @@ func (m *Model) handlePlaylistModal() tea.Cmd {
 	m.playlistModal.SetWidth(m.width)
 	m.overlay = overlayPlaylists
 	req := m.requests.begin("playlist-modal")
-	return playlistMembershipCmd(m.catalog, req, *item)
+	return checkPlaylistsCmd(m.catalog, req, *item)
 }
 
 // handleDelete handles deletion of playlists or playlist items
@@ -294,7 +294,7 @@ func (m *Model) handleDelete() tea.Cmd {
 	switch r.Kind {
 	case catalog.KindPlaylistItems:
 		if item := top.SelectedMediaItem(); item != nil {
-			return m.beginMutation(catalog.Mutation{Kind: catalog.MutationRemoveFromPlaylist, PlaylistID: r.ID, ItemID: item.ID})
+			return m.beginRemoveFromPlaylist(r.ID, item.ID)
 		}
 	case catalog.KindPlaylists:
 		// Deleting a playlist is irreversible and server-side: confirm first
@@ -384,14 +384,14 @@ func (m *Model) applyPlaylistModal(create bool) tea.Cmd {
 		if title == "" {
 			return nil
 		}
-		cmds = append(cmds, m.beginMutation(catalog.Mutation{Kind: catalog.MutationCreatePlaylist, Title: title, ItemID: item.ID}))
+		cmds = append(cmds, m.beginCreatePlaylist(title, item.ID))
 	}
 	for _, change := range m.playlistModal.GetChanges() {
-		kind := catalog.MutationRemoveFromPlaylist
 		if change.Add {
-			kind = catalog.MutationAddToPlaylist
+			cmds = append(cmds, m.beginAddToPlaylist(change.PlaylistID, item.ID))
+		} else {
+			cmds = append(cmds, m.beginRemoveFromPlaylist(change.PlaylistID, item.ID))
 		}
-		cmds = append(cmds, m.beginMutation(catalog.Mutation{Kind: kind, PlaylistID: change.PlaylistID, ItemID: item.ID}))
 	}
 	return tea.Batch(cmds...)
 }
@@ -405,7 +405,7 @@ func (m *Model) handleInputModalInput(msg tea.KeyMsg) tea.Cmd {
 	case outcomeSubmit:
 		m.overlay = overlayNone
 		if title := m.inputModal.Value(); title != "" {
-			return m.beginMutation(catalog.Mutation{Kind: catalog.MutationCreatePlaylist, Title: title})
+			return m.beginCreatePlaylist(title, "")
 		}
 		return nil
 	case outcomeCancel:

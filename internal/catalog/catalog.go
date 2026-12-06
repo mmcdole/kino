@@ -25,7 +25,7 @@ type Catalog struct {
 	wg             sync.WaitGroup
 	mu             sync.Mutex // request ownership and revisions; never held across I/O
 	commit         sync.Mutex // orders cache writes: fetch commits and write reconciliation
-	mutations      chan struct{}
+	writes      chan struct{}
 	collections    map[string]*trackedCollection
 	changed        map[string]struct{} // keys published since the last Updates
 	signal         chan struct{}
@@ -39,7 +39,7 @@ func New(ctx context.Context, backend Backend, cache Cache) *Catalog {
 	summaryBackend, _ := backend.(SummaryBackend)
 	return &Catalog{
 		backend: backend, playlists: playlists, summaryBackend: summaryBackend, cache: cache, ctx: ctx, cancel: cancel,
-		mutations:   make(chan struct{}, 1),
+		writes:      make(chan struct{}, 1),
 		collections: make(map[string]*trackedCollection),
 		changed:     make(map[string]struct{}),
 		signal:      make(chan struct{}, 1),

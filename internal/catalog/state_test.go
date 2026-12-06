@@ -90,7 +90,7 @@ func TestWatchPublishesPatchedSnapshot(t *testing.T) {
 	if _, err := svc.Load(context.Background(), r, Browse); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Mutate(context.Background(), Mutation{Kind: MutationWatch, ItemID: "movie", LibraryID: "a", Played: true}); err != nil {
+	if _, err := svc.SetWatched(context.Background(), media.Item{ID: "movie"}, "a", true); err != nil {
 		t.Fatal(err)
 	}
 	latest(t, svc, r, func(st State) bool { return st.Items[0].(*media.Item).IsPlayed })

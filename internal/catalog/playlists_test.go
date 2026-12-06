@@ -24,29 +24,29 @@ func (b playlistBackend) GetPlaylistItems(ctx context.Context, id string) ([]*me
 	return b.items(ctx, id)
 }
 
-func TestMembershipNeverReportsUnknownAsAbsent(t *testing.T) {
+func TestCheckPlaylistsNeverReportsUnknownAsAbsent(t *testing.T) {
 	svc, _ := testCatalog(t, playlistBackend{playlists: []*media.Playlist{{ID: "one", Title: "One"}, {ID: "two", Title: "Two"}}, items: func(ctx context.Context, id string) ([]*media.Item, error) {
 		if id == "two" {
 			return nil, media.ErrAuthFailed
 		}
 		return []*media.Item{{ID: "movie"}}, nil
 	}})
-	result, err := svc.PlaylistMembership(context.Background(), "movie")
-	if !errors.Is(err, media.ErrAuthFailed) || result.Present != nil {
-		t.Fatalf("incomplete membership published as editable: %+v %v", result, err)
+	_, contains, err := svc.CheckPlaylists(context.Background(), "movie")
+	if !errors.Is(err, media.ErrAuthFailed) || contains != nil {
+		t.Fatalf("incomplete check published as editable: %+v %v", contains, err)
 	}
 }
 
-func TestMembershipRevalidatesEvenFreshCachedItems(t *testing.T) {
+func TestCheckPlaylistsRevalidatesEvenFreshCachedItems(t *testing.T) {
 	var calls atomic.Int32
 	svc, mem := testCatalog(t, playlistBackend{playlists: []*media.Playlist{{ID: "p"}}, items: func(context.Context, string) ([]*media.Item, error) {
 		calls.Add(1)
 		return []*media.Item{{ID: "movie"}}, nil
 	}})
 	mem.Put(PlaylistItems("p").Key(), cache.Entry{FetchedAt: time.Now()})
-	result, err := svc.PlaylistMembership(context.Background(), "movie")
-	if err != nil || !result.Present["p"] || calls.Load() != 1 {
-		t.Fatalf("membership trusted stale cached absence: %+v %v", result, err)
+	_, contains, err := svc.CheckPlaylists(context.Background(), "movie")
+	if err != nil || !contains["p"] || calls.Load() != 1 {
+		t.Fatalf("CheckPlaylists trusted stale cached absence: %+v %v", contains, err)
 	}
 }
 
@@ -60,7 +60,7 @@ func TestServerWithoutPlaylists(t *testing.T) {
 	if _, err := svc.Load(context.Background(), Playlists(), Revalidate); !errors.Is(err, ErrNoPlaylists) {
 		t.Fatalf("load: %v", err)
 	}
-	if _, err := svc.Mutate(context.Background(), Mutation{Kind: MutationCreatePlaylist, Title: "x"}); !errors.Is(err, ErrNoPlaylists) {
+	if _, err := svc.CreatePlaylist(context.Background(), "x", ""); !errors.Is(err, ErrNoPlaylists) {
 		t.Fatalf("create: %v", err)
 	}
 }

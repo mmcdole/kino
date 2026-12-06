@@ -14,8 +14,12 @@ import (
 type Catalog interface {
 	Load(context.Context, catalog.Collection, catalog.Policy) (catalog.Result, error)
 	Updates(context.Context) ([]catalog.State, error)
-	Mutate(context.Context, catalog.Mutation) (catalog.Change, error)
-	PlaylistMembership(context.Context, string) (catalog.Membership, error)
+	SetWatched(context.Context, media.Item, string, bool) (catalog.WriteResult, error)
+	CreatePlaylist(context.Context, string, string) (catalog.WriteResult, error)
+	AddToPlaylist(context.Context, string, string) (catalog.WriteResult, error)
+	RemoveFromPlaylist(context.Context, string, string) (catalog.WriteResult, error)
+	DeletePlaylist(context.Context, string) (catalog.WriteResult, error)
+	CheckPlaylists(context.Context, string) ([]*media.Playlist, map[string]bool, error)
 	Summary(context.Context, string) (string, error)
 }
 
@@ -204,7 +208,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.overlay = overlayNone
 			return m.notifyError("Loading playlists", msg.Err)
 		}
-		m.playlistModal.Show(msg.Membership.Playlists, msg.Membership.Present, &msg.Item)
+		m.playlistModal.Show(msg.Playlists, msg.Contains, &msg.Item)
 		m.playlistModal.SetWidth(m.width)
 		return nil
 	case clearNoticeMsg:
