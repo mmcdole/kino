@@ -85,3 +85,50 @@ func TestSearchScrollingSurvivesResizeAndReindex(t *testing.T) {
 		t.Fatal("a different query did not select its best match")
 	}
 }
+
+func TestSearchModalAlignmentHeaderAndPaging(t *testing.T) {
+	m := newGlobalSearch()
+	m.Reset()
+	m.SetSize(100, 36)
+
+	emptyView := ansi.Strip(m.View())
+	if !strings.Contains(emptyView, "Type to search across all libraries") {
+		t.Fatalf("missing empty state hint:\n%s", emptyView)
+	}
+
+	m.input.SetValue("in")
+	results := []search.Result{
+		{Entry: search.Entry{Item: &media.Item{ID: "m1", Title: "Inception", Year: 2010}, Title: "Inception", Type: media.TypeMovie, LibraryID: "lib"}, MatchedIndexes: []int{0, 1}},
+		{Entry: search.Entry{Item: &media.Show{ID: "s1", Title: "Invincible", Year: 2021}, Title: "Invincible", Type: media.TypeShow, LibraryID: "lib"}, MatchedIndexes: []int{0, 1}},
+	}
+	results = append(results, searchResults(20)...)
+	m.SetResults(results)
+
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, "1 / 22") || !strings.Contains(view, "2010") || !strings.Contains(view, "2021") {
+		t.Fatalf("missing counter or years:\n%s", view)
+	}
+	// Movie and Show titles must start at the exact same column.
+	var movCol, showCol int
+	for _, line := range strings.Split(view, "\n") {
+		if idx := strings.Index(line, "Inception"); idx >= 0 {
+			movCol = lipgloss.Width(line[:idx])
+		}
+		if idx := strings.Index(line, "Invincible"); idx >= 0 {
+			showCol = lipgloss.Width(line[:idx])
+		}
+	}
+	if movCol == 0 || movCol != showCol {
+		t.Fatalf("movie title col (%d) != show title col (%d):\n%s", movCol, showCol, view)
+	}
+
+	// PgDown / PgUp move by page.
+	m, _, _ = m.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	if m.cursor == 0 {
+		t.Fatal("pgdown did not advance cursor")
+	}
+	m, _, _ = m.Update(tea.KeyMsg{Type: tea.KeyPgUp})
+	if m.cursor != 0 {
+		t.Fatalf("pgup returned cursor to %d, want 0", m.cursor)
+	}
+}

@@ -79,14 +79,6 @@ var (
 			MarginBottom(1)
 )
 
-// Badge styles
-var (
-	dimBadgeStyle = lipgloss.NewStyle().
-		Foreground(lightGray).
-		Background(slateLight).
-		Padding(0, 1)
-)
-
 // spinnerFrames contains the animation frames for the loading spinner
 var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
