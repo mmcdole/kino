@@ -3,7 +3,6 @@ package components
 import (
 	"strings"
 
-	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -71,11 +70,6 @@ func (m *PlaylistModal) BeginLoading(item *media.Item) {
 }
 func (m PlaylistModal) IsLoading() bool { return m.loading }
 
-// IsCreateMode returns whether we're creating a new playlist
-func (m *PlaylistModal) IsCreateMode() bool {
-	return m.createMode
-}
-
 // Item returns the media item being managed
 func (m *PlaylistModal) Item() *media.Item {
 	return m.item
@@ -112,13 +106,13 @@ func (m *PlaylistModal) GetChanges() []PlaylistChange {
 func (m *PlaylistModal) HandleKeyMsg(msg tea.KeyMsg) (outcome Outcome, create bool) {
 	// Handle create mode (text input active)
 	if m.createMode {
-		switch {
-		case key.Matches(msg, PlaylistModalKeys.Escape):
+		switch msg.String() {
+		case "esc":
 			m.createMode = false
 			m.newTitle.Blur()
 			m.newTitle.SetValue("")
 			return Continue, false
-		case key.Matches(msg, PlaylistModalKeys.Enter):
+		case "enter":
 			if m.newTitle.Value() != "" {
 				m.createMode = false
 				m.newTitle.Blur()
@@ -126,64 +120,43 @@ func (m *PlaylistModal) HandleKeyMsg(msg tea.KeyMsg) (outcome Outcome, create bo
 			}
 			return Continue, false
 		default:
-			// Route to textinput
 			m.newTitle, _ = m.newTitle.Update(msg)
 			return Continue, false
 		}
 	}
 
 	// Normal navigation mode
-	switch {
-	case key.Matches(msg, PlaylistModalKeys.Down):
+	switch msg.String() {
+	case "j", "down":
 		// +1 for the "Create new" option at the end
-		maxIdx := len(m.playlists)
-		if m.cursor < maxIdx {
+		if m.cursor < len(m.playlists) {
 			m.cursor++
 		}
-		return Continue, false
-	case key.Matches(msg, PlaylistModalKeys.Up):
+	case "k", "up":
 		if m.cursor > 0 {
 			m.cursor--
 		}
-		return Continue, false
-	case key.Matches(msg, PlaylistModalKeys.Toggle):
-		// Toggle playlist membership or enter create mode
+	case " ", "enter":
 		if m.cursor < len(m.playlists) {
 			playlist := m.playlists[m.cursor]
-			current := m.pending[playlist.ID]
-			m.pending[playlist.ID] = !current
+			m.pending[playlist.ID] = !m.pending[playlist.ID]
 		} else {
-			// "Create new" selected
 			m.createMode = true
 			m.newTitle.Focus()
 		}
-		return Continue, false
-	case key.Matches(msg, PlaylistModalKeys.Create):
-		// Quick shortcut to create new
+	case "n":
 		m.createMode = true
 		m.newTitle.Focus()
-		return Continue, false
-	case key.Matches(msg, PlaylistModalKeys.Enter):
-		// Select/toggle or confirm
-		if m.cursor < len(m.playlists) {
-			playlist := m.playlists[m.cursor]
-			current := m.pending[playlist.ID]
-			m.pending[playlist.ID] = !current
-		} else {
-			m.createMode = true
-			m.newTitle.Focus()
-		}
-		return Continue, false
-	case key.Matches(msg, PlaylistModalKeys.Escape) || msg.String() == "q":
+	case "esc", "q":
 		return Submit, false
 	}
 	return Continue, false
 }
 
-// View renders the playlist modal
+// View renders the playlist modal; its parent owns screen placement.
 func (m *PlaylistModal) View() string {
 	if m.loading {
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, styles.ModalStyle.Render("Loading playlists…\n\nEsc: Cancel"))
+		return styles.ModalStyle.Render("Loading playlists…\n\nEsc: Cancel")
 	}
 	// Modal width
 	modalWidth := 40

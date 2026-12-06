@@ -176,8 +176,8 @@ NAVIGATION                      PLAYBACK
   G/End      Last item
   PgUp/PgDn  Scroll page         PLAYLISTS
   Ctrl+u/d   Scroll half page      Space  Add/remove item
-                                   x      Delete / remove
-SEARCH & VIEW
+                                   n      New playlist
+SEARCH & VIEW                      x      Delete / remove
   /          Filter              OTHER
   f          Global search         r      Refresh view
   s          Sort                  R      Refresh all

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -128,25 +127,25 @@ func (o GlobalSearch) Update(msg tea.Msg) (GlobalSearch, tea.Cmd, Outcome) {
 
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		switch {
-		case key.Matches(msg, GlobalSearchKeys.Escape):
+		switch msg.String() {
+		case "esc":
 			o.input.Blur()
 			return o, nil, Cancel
 
-		case key.Matches(msg, GlobalSearchKeys.Enter):
+		case "enter":
 			if o.Selected() != nil {
 				return o, nil, Submit
 			}
 			return o, nil, Continue
 
-		case key.Matches(msg, GlobalSearchKeys.Down):
+		case "down", "ctrl+n":
 			if o.cursor < resultCount-1 {
 				o.cursor++
 				o.ensureVisible(o.layout().rows)
 			}
 			return o, nil, Continue
 
-		case key.Matches(msg, GlobalSearchKeys.Up):
+		case "up", "ctrl+p":
 			if o.cursor > 0 {
 				o.cursor--
 				o.ensureVisible(o.layout().rows)

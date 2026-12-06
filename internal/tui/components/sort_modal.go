@@ -3,7 +3,6 @@ package components
 import (
 	"strings"
 
-	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mmcdole/kino/internal/tui/styles"
@@ -40,22 +39,22 @@ func (m *SortModal) Show(options []SortField, activeField SortField, activeDir S
 
 // HandleKeyMsg processes a key press. Submit carries the chosen sort.
 func (m *SortModal) HandleKeyMsg(msg tea.KeyMsg) (Outcome, SortSelection) {
-	switch {
-	case key.Matches(msg, SortModalKeys.Down):
+	switch msg.String() {
+	case "j", "down":
 		if m.cursor < len(m.options)-1 {
 			m.cursor++
 		}
-		return Continue, SortSelection{}
-	case key.Matches(msg, SortModalKeys.Up):
+	case "k", "up":
 		if m.cursor > 0 {
 			m.cursor--
 		}
-		return Continue, SortSelection{}
-	case key.Matches(msg, SortModalKeys.Left):
+	case "left":
+		// "h" deliberately excluded: everywhere else h means back/cancel,
+		// so here it closes the modal instead of silently applying ascending sort.
 		return Submit, SortSelection{Field: m.options[m.cursor], Direction: SortAsc}
-	case key.Matches(msg, SortModalKeys.Right):
+	case "l", "right":
 		return Submit, SortSelection{Field: m.options[m.cursor], Direction: SortDesc}
-	case key.Matches(msg, SortModalKeys.Enter):
+	case "enter":
 		chosen := m.options[m.cursor]
 		dir := DefaultDirection(chosen)
 		if chosen == m.activeField {
@@ -66,7 +65,7 @@ func (m *SortModal) HandleKeyMsg(msg tea.KeyMsg) (Outcome, SortSelection) {
 			}
 		}
 		return Submit, SortSelection{Field: chosen, Direction: dir}
-	case key.Matches(msg, SortModalKeys.Escape), key.Matches(msg, SortModalKeys.Close):
+	case "esc", "s", "h":
 		return Cancel, SortSelection{}
 	}
 	return Continue, SortSelection{}

@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/tui/components"
@@ -23,21 +22,21 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 		m.overlay = overlayNone
 		return nil
 	case overlayConfirmLogout:
-		switch {
-		case key.Matches(msg, keys.Confirm):
+		switch msg.String() {
+		case "y", "Y":
 			m.loggingOut = true
 			return logoutCmd(m.session)
-		case key.Matches(msg, keys.Deny):
+		case "n", "N", "esc":
 			m.overlay = overlayNone
 		}
 		return nil
 	case overlayConfirmDelete:
 		playlist := m.confirmDelete
-		switch {
-		case key.Matches(msg, keys.Confirm):
+		switch msg.String() {
+		case "y", "Y":
 			m.overlay, m.confirmDelete = overlayNone, nil
 			return m.beginMutation(catalog.Mutation{Kind: catalog.MutationDeletePlaylist, PlaylistID: playlist.ID})
-		case key.Matches(msg, keys.Deny), key.Matches(msg, keys.Escape):
+		case "n", "N", "esc":
 			m.overlay, m.confirmDelete = overlayNone, nil
 		}
 		return nil
@@ -56,45 +55,43 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 	}
 
 	// Global keys
-	switch {
-	case key.Matches(msg, keys.Quit):
+	switch msg.String() {
+	case "q", "ctrl+c":
 		m.requests.cancel()
 		return tea.Quit
-	case key.Matches(msg, keys.Help):
+	case "?":
 		return m.handleHelp()
-	case key.Matches(msg, keys.Escape):
+	case "esc":
 		return m.handleEscape()
-	case key.Matches(msg, keys.Filter):
+	case "/":
 		return m.handleFilter()
-	case key.Matches(msg, keys.GlobalSearch):
+	case "f":
 		return m.handleGlobalSearch()
-	case key.Matches(msg, keys.Sort):
+	case "s":
 		return m.handleSort()
-	case key.Matches(msg, keys.Back):
+	case "h", "left", "backspace":
 		return m.handleBack()
-	case key.Matches(msg, keys.Right):
-		return m.handleDrillIn()
-	case key.Matches(msg, keys.Enter):
-		return m.handleEnter()
-	case key.Matches(msg, keys.Refresh):
+	case "l", "right", "enter":
+		return m.handleOpen()
+	case "r":
 		return m.handleRefresh()
-	case key.Matches(msg, keys.RefreshAll):
+	case "R":
 		return m.handleRefreshAll()
-	case key.Matches(msg, keys.MarkWatched):
+	case "w":
 		return m.handleMarkWatched()
-	case key.Matches(msg, keys.MarkUnwatched):
+	case "u":
 		return m.handleMarkUnwatched()
-	case key.Matches(msg, keys.Play):
+	case "p":
 		return m.handlePlay()
-	case key.Matches(msg, keys.ToggleInspector):
+	case "i":
 		return m.handleToggleInspector()
-	case key.Matches(msg, keys.Logout):
+	case "L":
 		return m.handleLogout()
-	case key.Matches(msg, keys.PlaylistModal):
+	case " ":
 		return m.handlePlaylistModal()
-	case key.Matches(msg, keys.Delete):
+	case "x":
 		return m.handleDelete()
-	case key.Matches(msg, keys.NewPlaylist):
+	case "n":
 		return m.handleNewPlaylist()
 	}
 
@@ -152,29 +149,10 @@ func (m *Model) handleGlobalSearch() tea.Cmd {
 	return m.globalSearch.Init()
 }
 
-// handleDrillIn handles drilling into the selected item (l key)
-func (m *Model) handleDrillIn() tea.Cmd {
+// handleOpen drills into a container or plays/resumes the selected item (l/→/Enter).
+func (m *Model) handleOpen() tea.Cmd {
 	// Manual navigation cancels any pending search selection; a stale
-	// selection resuming on a later load would teleport the user
-	m.pendingSelect = nil
-	top := m.columns.Top()
-	if top == nil {
-		return nil
-	}
-	if !top.CanDrillInto() {
-		if item := top.SelectedMediaItem(); item != nil {
-			return tea.Batch(
-				m.notify(noticeInfo, "Launching: "+item.Title),
-				m.beginPlayback(*item, item.ShouldResume()),
-			)
-		}
-		return nil
-	}
-	return m.drillSelected()
-}
-
-// handleEnter handles the enter key press
-func (m *Model) handleEnter() tea.Cmd {
+	// selection resuming on a later load would teleport the user.
 	m.pendingSelect = nil
 	top := m.columns.Top()
 	if top == nil {

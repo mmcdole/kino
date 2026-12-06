@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mmcdole/kino/internal/media"
@@ -78,17 +77,19 @@ func (c *ListColumn) Update(msg tea.Msg) (*ListColumn, tea.Cmd) {
 
 	// Typing into the filter
 	if c.IsFilterTyping() {
-		switch {
-		case key.Matches(keyMsg, ListColumnKeys.Escape):
+		switch keyMsg.String() {
+		case "esc":
 			c.clearFilter()
 			return c, nil
-		case key.Matches(keyMsg, ListColumnKeys.Enter):
+		case "enter":
 			// Accept filter, blur input to allow navigation
 			c.filterInput.Blur()
 			return c, nil
-		case keyMsg.String() == "backspace" && c.filterInput.Value() == "":
-			c.clearFilter()
-			return c, nil
+		case "backspace":
+			if c.filterInput.Value() == "" {
+				c.clearFilter()
+				return c, nil
+			}
 		}
 		var cmd tea.Cmd
 		c.filterInput, cmd = c.filterInput.Update(msg)
@@ -98,33 +99,33 @@ func (c *ListColumn) Update(msg tea.Msg) (*ListColumn, tea.Cmd) {
 
 	// Navigating filtered results
 	if c.filterActive {
-		switch {
-		case key.Matches(keyMsg, ListColumnKeys.Escape):
+		switch keyMsg.String() {
+		case "esc":
 			c.clearFilter()
 			return c, nil
-		case key.Matches(keyMsg, ListColumnKeys.Filter):
+		case "/":
 			c.filterInput.Focus()
 			return c, nil
 		}
 	}
 
 	page := c.view.rows
-	switch {
-	case key.Matches(keyMsg, ListColumnKeys.Down):
+	switch keyMsg.String() {
+	case "j", "down":
 		c.view.move(1)
-	case key.Matches(keyMsg, ListColumnKeys.Up):
+	case "k", "up":
 		c.view.move(-1)
-	case key.Matches(keyMsg, ListColumnKeys.Home):
+	case "g", "home":
 		c.view.moveTo(0)
-	case key.Matches(keyMsg, ListColumnKeys.End):
+	case "G", "end":
 		c.view.moveTo(c.view.len() - 1)
-	case key.Matches(keyMsg, ListColumnKeys.HalfDown):
+	case "ctrl+d":
 		c.view.move(page / 2)
-	case key.Matches(keyMsg, ListColumnKeys.HalfUp):
+	case "ctrl+u":
 		c.view.move(-page / 2)
-	case key.Matches(keyMsg, ListColumnKeys.PageDown):
+	case "pgdown":
 		c.view.move(page)
-	case key.Matches(keyMsg, ListColumnKeys.PageUp):
+	case "pgup":
 		c.view.move(-page)
 	}
 	return c, nil
