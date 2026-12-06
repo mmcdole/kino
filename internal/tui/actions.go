@@ -104,9 +104,9 @@ func (m *Model) handleAction(msg actionMsg) tea.Cmd {
 			text = "Playlist updated"
 		}
 		cmds = append(cmds, m.notify(noticeSuccess, text))
-	}
-	if change.Warning != nil {
-		cmds = append(cmds, m.notifyError("Server updated; local cache needs refresh", change.Warning))
+		if change.Warning != nil {
+			cmds = append(cmds, m.notifyError("Server updated; local cache needs refresh", change.Warning))
+		}
 	}
 	return tea.Batch(cmds...)
 }

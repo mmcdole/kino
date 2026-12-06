@@ -122,12 +122,12 @@ func spawnSession(ctx context.Context, stream media.Stream) (started bool, err e
 	if err := cmd.Start(); err != nil {
 		return false, fmt.Errorf("starting the play session: %w", err)
 	}
-	go func() { _ = cmd.Wait() }()
-
 	line := make(chan string, 1)
 	go func() {
 		l, _ := bufio.NewReader(out).ReadString('\n')
 		line <- strings.TrimSpace(l)
+		// Wait after reading the pipe so Wait never closes out before ReadString completes.
+		_ = cmd.Wait()
 	}()
 	// The session says once the player plays or failed to; past readyWait
 	// (a slow transcode start) kino stops waiting, and the session carries

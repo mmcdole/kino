@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mmcdole/kino/internal/media"
 )
 
@@ -62,7 +63,7 @@ func (i inspector) View() string {
 	if len(visibleBody) > availableForBody {
 		visibleBody = append([]string(nil), bodyLines[:availableForBody]...)
 		last := visibleBody[availableForBody-1]
-		visibleBody[availableForBody-1] = truncate(last, max(1, contentWidth-1)) + "…"
+		visibleBody[availableForBody-1] = ansi.Truncate(last, max(1, contentWidth-1), "") + "…"
 	}
 
 	var parts []string
@@ -351,9 +352,14 @@ func (i inspector) renderLibraryInspector(lib *media.Library, width int) string 
 	b.WriteString("\n\n")
 
 	// Library type
-	typeLabel := "Movies"
-	if lib.Type == "show" {
+	var typeLabel string
+	switch lib.Type {
+	case "show":
 		typeLabel = "TV Shows"
+	case "mixed":
+		typeLabel = "Mixed"
+	default:
+		typeLabel = "Movies"
 	}
 	b.WriteString(dimStyle.Render(fmt.Sprintf("Type: %s", typeLabel)))
 	b.WriteString("\n")

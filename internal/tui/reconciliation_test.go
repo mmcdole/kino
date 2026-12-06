@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -112,5 +113,24 @@ func TestSameRevisionDoesNotRebuildColumn(t *testing.T) {
 	m.pushColumn(r, "A")
 	if !m.topColumn().HasContent() {
 		t.Fatal("reopened column did not show the retained snapshot")
+	}
+}
+
+func TestFailedMutationWithCacheWarningReportsFailure(t *testing.T) {
+	m := testModel(t)
+	req := m.requests.beginAction("mutation:playlist:p1")
+	m.handleAction(actionMsg{
+		Request: req,
+		Change: catalog.Change{
+			Mutation: catalog.Mutation{Kind: catalog.MutationDeletePlaylist, PlaylistID: "p1"},
+			Warning:  errors.New("disk full"),
+		},
+		Err: errors.New("server offline"),
+	})
+	if strings.Contains(m.notice.Text, "Server updated") {
+		t.Fatalf("failed mutation falsely claimed server updated: %q", m.notice.Text)
+	}
+	if !strings.Contains(m.notice.Text, "Update failed") {
+		t.Fatalf("expected Update failed notice, got %q", m.notice.Text)
 	}
 }

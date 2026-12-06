@@ -5,6 +5,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mmcdole/kino/internal/media"
 )
 
@@ -35,6 +36,7 @@ func newPlaylistModal() playlistModal {
 	ti.Placeholder = "Playlist name..."
 	ti.Prompt = "> "
 	ti.CharLimit = 50
+	ti.Width = 33
 
 	return playlistModal{
 		membership: make(map[string]bool),
@@ -80,6 +82,11 @@ func (m *playlistModal) NewPlaylistTitle() string {
 // SetWidth sets the available width for the modal.
 func (m *playlistModal) SetWidth(width int) {
 	m.width = width
+	modalWidth := 40
+	if width > 0 && width < 60 {
+		modalWidth = width - 10
+	}
+	m.newTitle.Width = max(1, modalWidth-7)
 }
 
 // GetChanges returns the list of changes to apply (added/removed playlists)
@@ -183,15 +190,14 @@ func (m *playlistModal) View() string {
 	}
 
 	// "Create new playlist" option
-	createSelected := m.cursor == len(m.playlists)
-	createLine := "[+] Create new playlist..."
-	if m.createMode {
-		createLine = m.newTitle.View()
-	}
-	if createSelected && !m.createMode {
-		createLine = renderModalRow(createLine, rowWidth, true, false)
-	} else {
-		createLine = dimStyle.Render(pad(createLine, rowWidth))
+	var createLine string
+	switch {
+	case m.createMode:
+		createLine = ansi.Truncate(m.newTitle.View(), rowWidth, "")
+	case m.cursor == len(m.playlists):
+		createLine = renderModalRow("[+] Create new playlist...", rowWidth, true, false)
+	default:
+		createLine = dimStyle.Render(pad("[+] Create new playlist...", rowWidth))
 	}
 	lines = append(lines, "", "  "+createLine, "", dimStyle.Render("Space: Toggle  n: New  Esc: Done"))
 
