@@ -7,128 +7,128 @@ import (
 
 // Color palette
 var (
-	PlexOrange = lipgloss.Color("#E5A00D")
-	SlateDark  = lipgloss.Color("#1F2937")
-	SlateLight = lipgloss.Color("#374151")
-	DimGray    = lipgloss.Color("#6B7280")
-	LightGray  = lipgloss.Color("#9CA3AF")
-	White      = lipgloss.Color("#F9FAFB")
-	Green      = lipgloss.Color("#10B981")
-	Red        = lipgloss.Color("#EF4444")
+	plexOrange = lipgloss.Color("#E5A00D")
+	slateDark  = lipgloss.Color("#1F2937")
+	slateLight = lipgloss.Color("#374151")
+	dimGray    = lipgloss.Color("#6B7280")
+	lightGray  = lipgloss.Color("#9CA3AF")
+	whiteColor      = lipgloss.Color("#F9FAFB")
+	greenColor      = lipgloss.Color("#10B981")
+	redColor        = lipgloss.Color("#EF4444")
 )
 
 // Borders
 var (
-	ActiveBorder = lipgloss.NewStyle().
+	activeBorder = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
-			BorderForeground(PlexOrange)
+			BorderForeground(plexOrange)
 
-	InactiveBorder = lipgloss.NewStyle().
+	inactiveBorder = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
-			BorderForeground(DimGray)
+			BorderForeground(dimGray)
 )
 
 // Text styles
 var (
-	TitleStyle = lipgloss.NewStyle().
-			Foreground(White).
+	titleStyle = lipgloss.NewStyle().
+			Foreground(whiteColor).
 			Bold(true)
 
-	SubtitleStyle = lipgloss.NewStyle().
-			Foreground(LightGray)
+	subtitleStyle = lipgloss.NewStyle().
+			Foreground(lightGray)
 
-	DimStyle = lipgloss.NewStyle().
-			Foreground(DimGray)
+	dimStyle = lipgloss.NewStyle().
+			Foreground(dimGray)
 
-	AccentStyle = lipgloss.NewStyle().
-			Foreground(PlexOrange)
+	accentStyle = lipgloss.NewStyle().
+			Foreground(plexOrange)
 
-	ErrorStyle = lipgloss.NewStyle().
-			Foreground(Red)
+	errorStyle = lipgloss.NewStyle().
+			Foreground(redColor)
 
-	// AlertStyle marks persistent, actionable notices (bold to stand apart
+	// alertStyle marks persistent, actionable notices (bold to stand apart
 	// from transient errors)
-	AlertStyle = lipgloss.NewStyle().
-			Foreground(Red).
+	alertStyle = lipgloss.NewStyle().
+			Foreground(redColor).
 			Bold(true)
 
-	SuccessStyle = lipgloss.NewStyle().
-			Foreground(Green)
+	successStyle = lipgloss.NewStyle().
+			Foreground(greenColor)
 )
 
 // Raw watch status characters (unstyled)
 const (
-	UnplayedChar   = "●"
-	InProgressChar = "◐"
-	PlayedChar     = "✓"
+	unplayedChar   = "●"
+	inProgressChar = "◐"
+	playedChar     = "✓"
 )
 
 // Watch status indicator styles
 var (
-	UnplayedStyle   = lipgloss.NewStyle().Foreground(PlexOrange)
-	InProgressStyle = lipgloss.NewStyle().Foreground(PlexOrange)
-	PlayedStyle     = lipgloss.NewStyle().Foreground(Green)
+	unplayedStyle   = lipgloss.NewStyle().Foreground(plexOrange)
+	inProgressStyle = lipgloss.NewStyle().Foreground(plexOrange)
+	playedStyle     = lipgloss.NewStyle().Foreground(greenColor)
 )
 
 // List item styles
 var (
-	SelectedItemStyle = lipgloss.NewStyle().
-				Foreground(White).
-				Background(SlateLight).
+	selectedItemStyle = lipgloss.NewStyle().
+				Foreground(whiteColor).
+				Background(slateLight).
 				Padding(0, 1)
 
-	NormalItemStyle = lipgloss.NewStyle().
-			Foreground(LightGray).
+	normalItemStyle = lipgloss.NewStyle().
+			Foreground(lightGray).
 			Padding(0, 1)
 )
 
 // Modal styles
 var (
-	ModalStyle = lipgloss.NewStyle().
+	modalStyle = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
-			BorderForeground(PlexOrange).
+			BorderForeground(plexOrange).
 			Padding(1, 2).
-			Background(SlateDark)
+			Background(slateDark)
 
-	ModalTitleStyle = lipgloss.NewStyle().
-			Foreground(White).
+	modalTitleStyle = lipgloss.NewStyle().
+			Foreground(whiteColor).
 			Bold(true).
 			MarginBottom(1)
 )
 
 // Badge styles
 var (
-	DimBadgeStyle = lipgloss.NewStyle().
-		Foreground(LightGray).
-		Background(SlateLight).
+	dimBadgeStyle = lipgloss.NewStyle().
+		Foreground(lightGray).
+		Background(slateLight).
 		Padding(0, 1)
 )
 
 // Spinner style
 var (
-	SpinnerStyle = lipgloss.NewStyle().
-		Foreground(PlexOrange)
+	spinnerStyle = lipgloss.NewStyle().
+		Foreground(plexOrange)
 )
 
-// SpinnerFrames contains the animation frames for the loading spinner
-var SpinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+// spinnerFrames contains the animation frames for the loading spinner
+var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
 // Filter styles
 var (
-	FilterStyle = lipgloss.NewStyle().
-			Foreground(PlexOrange)
+	filterStyle = lipgloss.NewStyle().
+			Foreground(plexOrange)
 
-	FilterPromptStyle = lipgloss.NewStyle().
-				Foreground(PlexOrange).
+	filterPromptStyle = lipgloss.NewStyle().
+				Foreground(plexOrange).
 				Bold(true)
 )
 
 // Helper functions
 
-// Truncate truncates a string to the given display width with ellipsis.
+// truncate truncates a string to the given display width with ellipsis.
 // Display-width aware: byte slicing splits multibyte runes (mojibake) and
 // miscounts CJK/emoji cell widths.
-func Truncate(s string, width int) string {
+func truncate(s string, width int) string {
 	if width <= 0 {
 		return ""
 	}
@@ -141,8 +141,8 @@ func Truncate(s string, width int) string {
 	return runewidth.Truncate(s, width, "...")
 }
 
-// Pad pads a string to the given display width
-func Pad(s string, width int) string {
+// pad pads a string to the given display width
+func pad(s string, width int) string {
 	if runewidth.StringWidth(s) >= width {
 		return runewidth.Truncate(s, width, "")
 	}
@@ -160,13 +160,13 @@ func spaces(n int) string {
 	return string(b)
 }
 
-// RenderListRow renders a complete list row with uniform background when selected.
+// renderListRow renders a complete list row with uniform background when selected.
 // This function styles each part explicitly to avoid ANSI reset code issues.
 // parts is a slice of {text, fgColor} pairs. Use nil for default foreground.
-func RenderListRow(parts []RowPart, selected bool, width int) string {
-	bg := SlateLight
-	defaultFg := LightGray
-	selectedFg := White
+func renderListRow(parts []rowPart, selected bool, width int) string {
+	bg := slateLight
+	defaultFg := lightGray
+	selectedFg := whiteColor
 
 	var result string
 	visibleLen := 0
@@ -207,8 +207,8 @@ func RenderListRow(parts []RowPart, selected bool, width int) string {
 	return margin + result + margin
 }
 
-// RowPart represents a part of a row with optional foreground color
-type RowPart struct {
+// rowPart represents a part of a row with optional foreground color
+type rowPart struct {
 	Text       string
 	Foreground *lipgloss.Color
 }

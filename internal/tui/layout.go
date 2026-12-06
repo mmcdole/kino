@@ -2,11 +2,11 @@ package tui
 
 // Layout proportions for Miller Columns
 const (
-	// 3-Column Smart Ratios (Inspector visible)
+	// 3-Column Smart Ratios (inspector visible)
 	parentColumnPercent3   = 25 // Parent context
-	inspectorColumnPercent = 30 // Inspector (summary)
+	inspectorColumnPercent = 30 // inspector (summary)
 
-	// 3-Column Focus Mode (Inspector hidden) - show more navigation context
+	// 3-Column Focus Mode (inspector hidden) - show more navigation context
 	grandparentColumnPercent = 25 // Grandparent context
 	parentColumnPercent2     = 30 // Parent context
 
@@ -29,7 +29,7 @@ type columnLayout struct {
 
 // calculateColumnLayout computes column widths based on stack depth and inspector visibility
 func (m *Model) calculateColumnLayout(availableWidth int) columnLayout {
-	stackLen := m.columns.Len()
+	stackLen := len(m.columns)
 	layout := columnLayout{}
 
 	// Helper to apply minimum width
@@ -54,7 +54,7 @@ func (m *Model) calculateColumnLayout(availableWidth int) columnLayout {
 	case 2:
 		// 2 columns in stack
 		if m.showInspector {
-			// [Parent | Active | Inspector]
+			// [Parent | Active | inspector]
 			layout.parentWidth = applyMin(availableWidth * parentColumnPercent3 / 100)
 			layout.inspectorWidth = applyMin(availableWidth * inspectorColumnPercent / 100)
 			layout.activeWidth = applyMin(availableWidth - layout.parentWidth - layout.inspectorWidth)
@@ -67,7 +67,7 @@ func (m *Model) calculateColumnLayout(availableWidth int) columnLayout {
 	default:
 		// 3+ columns in stack
 		if m.showInspector {
-			// [Parent | Active | Inspector]
+			// [Parent | Active | inspector]
 			layout.parentWidth = applyMin(availableWidth * parentColumnPercent3 / 100)
 			layout.inspectorWidth = applyMin(availableWidth * inspectorColumnPercent / 100)
 			layout.activeWidth = applyMin(availableWidth - layout.parentWidth - layout.inspectorWidth)
@@ -92,7 +92,7 @@ func (m *Model) updateLayout() {
 	m.globalSearch.SetSize(m.width, m.height)
 	m.playlistModal.SetSize(m.width, m.height)
 
-	stackLen := m.columns.Len()
+	stackLen := len(m.columns)
 	if stackLen == 0 {
 		return
 	}
@@ -104,24 +104,24 @@ func (m *Model) updateLayout() {
 	// Apply calculated sizes to components
 	switch stackLen {
 	case 1:
-		m.columns.Get(0).SetSize(layout.activeWidth, contentHeight)
+		m.columns[0].SetSize(layout.activeWidth, contentHeight)
 		if m.showInspector {
 			m.inspector.SetSize(layout.inspectorWidth, contentHeight)
 		}
 
 	case 2:
-		m.columns.Get(topIdx-1).SetSize(layout.parentWidth, contentHeight)
-		m.columns.Get(topIdx).SetSize(layout.activeWidth, contentHeight)
+		m.columns[topIdx-1].SetSize(layout.parentWidth, contentHeight)
+		m.columns[topIdx].SetSize(layout.activeWidth, contentHeight)
 		if m.showInspector {
 			m.inspector.SetSize(layout.inspectorWidth, contentHeight)
 		}
 
 	default: // 3+ columns
 		if layout.grandparentWidth > 0 {
-			m.columns.Get(topIdx-2).SetSize(layout.grandparentWidth, contentHeight)
+			m.columns[topIdx-2].SetSize(layout.grandparentWidth, contentHeight)
 		}
-		m.columns.Get(topIdx-1).SetSize(layout.parentWidth, contentHeight)
-		m.columns.Get(topIdx).SetSize(layout.activeWidth, contentHeight)
+		m.columns[topIdx-1].SetSize(layout.parentWidth, contentHeight)
+		m.columns[topIdx].SetSize(layout.activeWidth, contentHeight)
 		if m.showInspector {
 			m.inspector.SetSize(layout.inspectorWidth, contentHeight)
 		}

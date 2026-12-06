@@ -18,32 +18,32 @@ type inspectorContent struct {
 	footer string // fixed bottom
 }
 
-// Inspector displays detailed metadata for the selected item.
-type Inspector struct {
+// inspector displays detailed metadata for the selected item.
+type inspector struct {
 	item          media.ListItem
 	width         int
 	height        int
 	maxVisible    int
-	libraryStates map[string]CollectionFeedback
+	libraryStates map[string]collectionFeedback
 }
 
-// NewInspector creates a new inspector component.
-func NewInspector() Inspector {
-	return Inspector{}
+// newInspector creates a new inspector component.
+func newInspector() inspector {
+	return inspector{}
 }
 
 // SetItem sets the item to display.
-func (i *Inspector) SetItem(item media.ListItem) {
+func (i *inspector) SetItem(item media.ListItem) {
 	i.item = item
 }
 
 // SetLibraryStates sets the library summaries and activity for displaying item counts.
-func (i *Inspector) SetLibraryStates(states map[string]CollectionFeedback) {
+func (i *inspector) SetLibraryStates(states map[string]collectionFeedback) {
 	i.libraryStates = states
 }
 
 // SetSize updates the component dimensions.
-func (i *Inspector) SetSize(width, height int) {
+func (i *inspector) SetSize(width, height int) {
 	i.width = width
 	i.height = height
 	// Reserve border, title line, and blank line below title.
@@ -51,15 +51,15 @@ func (i *Inspector) SetSize(width, height int) {
 }
 
 // View renders the component.
-func (i Inspector) View() string {
-	style := InactiveBorder
+func (i inspector) View() string {
+	style := inactiveBorder
 
 	// Border takes 2 chars (1 each side), leave 1 char safety margin.
 	contentWidth := max(10, i.width-3)
 	content := i.renderInspector(contentWidth)
 
 	// Title line (styled, matching other columns).
-	titleLine := AccentStyle.Render(Truncate("Info", contentWidth))
+	titleLine := accentStyle.Render(truncate("Info", contentWidth))
 
 	// Three-zone layout: fixed header, truncated body, bottom-pinned footer.
 	headerLines := splitLines(content.header)
@@ -71,7 +71,7 @@ func (i Inspector) View() string {
 	if len(visibleBody) > availableForBody {
 		visibleBody = append([]string(nil), bodyLines[:availableForBody]...)
 		last := visibleBody[availableForBody-1]
-		visibleBody[availableForBody-1] = Truncate(last, max(1, contentWidth-1)) + "…"
+		visibleBody[availableForBody-1] = truncate(last, max(1, contentWidth-1)) + "…"
 	}
 
 	var parts []string
@@ -102,7 +102,7 @@ func (i Inspector) View() string {
 }
 
 // renderInspector renders the inspector panel content as three zones
-func (i Inspector) renderInspector(width int) inspectorContent {
+func (i inspector) renderInspector(width int) inspectorContent {
 	switch v := i.item.(type) {
 	case *media.Item:
 		return i.renderMediaItemInspector(*v, width)
@@ -115,11 +115,11 @@ func (i Inspector) renderInspector(width int) inspectorContent {
 	case *media.Playlist:
 		return inspectorContent{body: i.renderPlaylistInspector(*v, width)}
 	default:
-		return inspectorContent{body: DimStyle.Render("No item selected")}
+		return inspectorContent{body: dimStyle.Render("No item selected")}
 	}
 }
 
-func (i Inspector) renderMediaItemInspector(item media.Item, width int) inspectorContent {
+func (i inspector) renderMediaItemInspector(item media.Item, width int) inspectorContent {
 	headerStr := renderMediaHeader(item, width)
 	bodyStr := renderMediaBody(item, width)
 	footerStr := renderMediaFooter(item, width)
@@ -138,12 +138,12 @@ func renderMediaHeader(item media.Item, width int) string {
 	if item.Type == media.TypeEpisode {
 		title = fmt.Sprintf("%s - %s", episodeCode(item), item.Title)
 	}
-	b.WriteString(TitleStyle.Render(Truncate(title, width)))
+	b.WriteString(titleStyle.Render(truncate(title, width)))
 	b.WriteString("\n")
 
 	// Show title for episodes
 	if item.ShowTitle != "" {
-		b.WriteString(SubtitleStyle.Render(Truncate(item.ShowTitle, width)))
+		b.WriteString(subtitleStyle.Render(truncate(item.ShowTitle, width)))
 		b.WriteString("\n")
 	}
 
@@ -156,7 +156,7 @@ func renderMediaHeader(item media.Item, width int) string {
 	if item.ContentRating != "" {
 		metaParts = append(metaParts, item.ContentRating)
 	}
-	b.WriteString(DimStyle.Render(strings.Join(metaParts, " · ")))
+	b.WriteString(dimStyle.Render(strings.Join(metaParts, " · ")))
 	b.WriteString("\n")
 
 	// Rating and watch status grouped left
@@ -166,22 +166,22 @@ func renderMediaHeader(item media.Item, width int) string {
 		var ratingStyle lipgloss.Style
 		switch {
 		case item.Rating >= 7:
-			ratingStyle = lipgloss.NewStyle().Foreground(Green)
+			ratingStyle = lipgloss.NewStyle().Foreground(greenColor)
 		case item.Rating >= 5:
-			ratingStyle = lipgloss.NewStyle().Foreground(PlexOrange)
+			ratingStyle = lipgloss.NewStyle().Foreground(plexOrange)
 		default:
-			ratingStyle = lipgloss.NewStyle().Foreground(Red)
+			ratingStyle = lipgloss.NewStyle().Foreground(redColor)
 		}
 		statusParts = append(statusParts, ratingStyle.Render(ratingText))
 	}
 
 	switch item.WatchStatus() {
 	case media.WatchStatusWatched:
-		statusParts = append(statusParts, PlayedStyle.Render("✓ Watched"))
+		statusParts = append(statusParts, playedStyle.Render("✓ Watched"))
 	case media.WatchStatusInProgress:
-		statusParts = append(statusParts, InProgressStyle.Render(fmt.Sprintf("◐ %s", clockDuration(item.ViewOffset))))
+		statusParts = append(statusParts, inProgressStyle.Render(fmt.Sprintf("◐ %s", clockDuration(item.ViewOffset))))
 	case media.WatchStatusUnwatched:
-		statusParts = append(statusParts, DimStyle.Render("○ Unwatched"))
+		statusParts = append(statusParts, dimStyle.Render("○ Unwatched"))
 	}
 
 	if len(statusParts) > 0 {
@@ -200,7 +200,7 @@ func renderMediaBody(item media.Item, width int) string {
 		bodyWidth = 80
 	}
 	summary := wordWrap(item.Summary, bodyWidth)
-	return SubtitleStyle.Render(summary)
+	return subtitleStyle.Render(summary)
 }
 
 func renderMediaFooter(item media.Item, width int) string {
@@ -215,7 +215,7 @@ func renderMediaFooter(item media.Item, width int) string {
 
 	// Separator
 	separator := strings.Repeat("─", width)
-	b.WriteString(DimStyle.Render(separator))
+	b.WriteString(dimStyle.Render(separator))
 	b.WriteString("\n")
 
 	// Row 1: container | video codec | resolution
@@ -267,18 +267,18 @@ func renderMediaFooter(item media.Item, width int) string {
 		return s + strings.Repeat(" ", w-len(s))
 	}
 
-	b.WriteString(DimStyle.Render(padTo(row1c1, col1W) + spacer + padTo(row1c2, col2W) + spacer + row1c3))
+	b.WriteString(dimStyle.Render(padTo(row1c1, col1W) + spacer + padTo(row1c2, col2W) + spacer + row1c3))
 	b.WriteString("\n")
-	b.WriteString(DimStyle.Render(padTo(row2c1, col1W) + spacer + padTo(row2c2, col2W) + spacer + row2c3))
+	b.WriteString(dimStyle.Render(padTo(row2c1, col1W) + spacer + padTo(row2c2, col2W) + spacer + row2c3))
 
 	return strings.TrimRight(b.String(), "\n")
 }
 
-func (i Inspector) renderShowInspector(show media.Show, width int) inspectorContent {
+func (i inspector) renderShowInspector(show media.Show, width int) inspectorContent {
 	var header strings.Builder
 
 	// Title
-	header.WriteString(TitleStyle.Render(Truncate(show.Title, width)))
+	header.WriteString(titleStyle.Render(truncate(show.Title, width)))
 	header.WriteString("\n")
 
 	// Meta line: Year • Content Rating
@@ -290,7 +290,7 @@ func (i Inspector) renderShowInspector(show media.Show, width int) inspectorCont
 		metaParts = append(metaParts, show.ContentRating)
 	}
 	if len(metaParts) > 0 {
-		header.WriteString(DimStyle.Render(strings.Join(metaParts, " · ")))
+		header.WriteString(dimStyle.Render(strings.Join(metaParts, " · ")))
 		header.WriteString("\n")
 	}
 
@@ -300,11 +300,11 @@ func (i Inspector) renderShowInspector(show media.Show, width int) inspectorCont
 		var ratingStyle lipgloss.Style
 		switch {
 		case show.Rating >= 7:
-			ratingStyle = lipgloss.NewStyle().Foreground(Green)
+			ratingStyle = lipgloss.NewStyle().Foreground(greenColor)
 		case show.Rating >= 5:
-			ratingStyle = lipgloss.NewStyle().Foreground(PlexOrange)
+			ratingStyle = lipgloss.NewStyle().Foreground(plexOrange)
 		default:
-			ratingStyle = lipgloss.NewStyle().Foreground(Red)
+			ratingStyle = lipgloss.NewStyle().Foreground(redColor)
 		}
 		header.WriteString(ratingStyle.Render(ratingText))
 		header.WriteString("\n")
@@ -313,18 +313,18 @@ func (i Inspector) renderShowInspector(show media.Show, width int) inspectorCont
 	// Season/Episode counts and progress; a server may give only the
 	// unwatched count
 	if show.SeasonCount > 0 {
-		header.WriteString(DimStyle.Render(fmt.Sprintf("Seasons: %d", show.SeasonCount)))
+		header.WriteString(dimStyle.Render(fmt.Sprintf("Seasons: %d", show.SeasonCount)))
 		header.WriteString("\n")
 	}
 	if show.EpisodeCount == 0 {
-		header.WriteString(DimStyle.Render(fmt.Sprintf("Unwatched episodes: %d", show.UnwatchedCount)))
+		header.WriteString(dimStyle.Render(fmt.Sprintf("Unwatched episodes: %d", show.UnwatchedCount)))
 	} else {
-		header.WriteString(DimStyle.Render(fmt.Sprintf("Episodes: %d", show.EpisodeCount)))
+		header.WriteString(dimStyle.Render(fmt.Sprintf("Episodes: %d", show.EpisodeCount)))
 		header.WriteString("\n")
 
 		watched := show.EpisodeCount - show.UnwatchedCount
 		progress := float64(watched) / float64(show.EpisodeCount) * 100
-		header.WriteString(DimStyle.Render(fmt.Sprintf("Progress: %.0f%% (%d/%d)", progress, watched, show.EpisodeCount)))
+		header.WriteString(dimStyle.Render(fmt.Sprintf("Progress: %.0f%% (%d/%d)", progress, watched, show.EpisodeCount)))
 	}
 
 	// Body: summary
@@ -334,7 +334,7 @@ func (i Inspector) renderShowInspector(show media.Show, width int) inspectorCont
 		if bodyWidth > 80 {
 			bodyWidth = 80
 		}
-		bodyStr = SubtitleStyle.Render(wordWrap(show.Summary, bodyWidth))
+		bodyStr = subtitleStyle.Render(wordWrap(show.Summary, bodyWidth))
 	}
 
 	return inspectorContent{
@@ -343,19 +343,19 @@ func (i Inspector) renderShowInspector(show media.Show, width int) inspectorCont
 	}
 }
 
-func (i Inspector) renderSeasonInspector(season media.Season, width int) string {
+func (i inspector) renderSeasonInspector(season media.Season, width int) string {
 	var b strings.Builder
 
 	// Title
-	b.WriteString(TitleStyle.Render(Truncate(seasonTitle(season), width)))
+	b.WriteString(titleStyle.Render(truncate(seasonTitle(season), width)))
 	b.WriteString("\n")
 
 	// Show title
-	b.WriteString(SubtitleStyle.Render(Truncate(season.ShowTitle, width)))
+	b.WriteString(subtitleStyle.Render(truncate(season.ShowTitle, width)))
 	b.WriteString("\n")
 
 	// Episode count
-	b.WriteString(DimStyle.Render(fmt.Sprintf("Episodes: %d", season.EpisodeCount)))
+	b.WriteString(dimStyle.Render(fmt.Sprintf("Episodes: %d", season.EpisodeCount)))
 	b.WriteString("\n")
 
 	// Progress
@@ -364,28 +364,28 @@ func (i Inspector) renderSeasonInspector(season media.Season, width int) string 
 	if season.EpisodeCount > 0 {
 		progress = float64(watched) / float64(season.EpisodeCount) * 100
 	}
-	b.WriteString(DimStyle.Render(fmt.Sprintf("Progress: %.0f%% (%d/%d)", progress, watched, season.EpisodeCount)))
+	b.WriteString(dimStyle.Render(fmt.Sprintf("Progress: %.0f%% (%d/%d)", progress, watched, season.EpisodeCount)))
 
 	return b.String()
 }
 
-func (i Inspector) renderLibraryInspector(lib *media.Library, width int) string {
+func (i inspector) renderLibraryInspector(lib *media.Library, width int) string {
 	var b strings.Builder
 
 	// Handle synthetic "Playlists" entry
 	if lib.Type == "playlist" {
-		b.WriteString(TitleStyle.Render(Truncate(lib.Name, width)))
+		b.WriteString(titleStyle.Render(truncate(lib.Name, width)))
 		b.WriteString("\n\n")
-		b.WriteString(DimStyle.Render("Browse and manage your playlists"))
+		b.WriteString(dimStyle.Render("Browse and manage your playlists"))
 		b.WriteString("\n")
 		b.WriteString(i.renderLibraryFeedback(lib.ID))
 		b.WriteString("\n\n")
-		b.WriteString(SubtitleStyle.Render("Press Enter to browse"))
+		b.WriteString(subtitleStyle.Render("Press Enter to browse"))
 		return b.String()
 	}
 
 	// Library name as title
-	b.WriteString(TitleStyle.Render(Truncate(lib.Name, width)))
+	b.WriteString(titleStyle.Render(truncate(lib.Name, width)))
 	b.WriteString("\n\n")
 
 	// Library type
@@ -393,22 +393,22 @@ func (i Inspector) renderLibraryInspector(lib *media.Library, width int) string 
 	if lib.Type == "show" {
 		typeLabel = "TV Shows"
 	}
-	b.WriteString(DimStyle.Render(fmt.Sprintf("Type: %s", typeLabel)))
+	b.WriteString(dimStyle.Render(fmt.Sprintf("Type: %s", typeLabel)))
 	b.WriteString("\n")
 
 	b.WriteString(i.renderLibraryFeedback(lib.ID))
 
 	b.WriteString("\n")
-	b.WriteString(SubtitleStyle.Render("Press Enter to browse"))
+	b.WriteString(subtitleStyle.Render("Press Enter to browse"))
 
 	return b.String()
 }
 
-func (i Inspector) renderPlaylistInspector(playlist media.Playlist, width int) string {
+func (i inspector) renderPlaylistInspector(playlist media.Playlist, width int) string {
 	var b strings.Builder
 
 	// Playlist name as title
-	b.WriteString(TitleStyle.Render(Truncate(playlist.Title, width)))
+	b.WriteString(titleStyle.Render(truncate(playlist.Title, width)))
 	b.WriteString("\n\n")
 
 	// Playlist type
@@ -418,17 +418,17 @@ func (i Inspector) renderPlaylistInspector(playlist media.Playlist, width int) s
 	} else if playlist.PlaylistType == "photo" {
 		typeLabel = "Photo"
 	}
-	b.WriteString(DimStyle.Render(fmt.Sprintf("Type: %s Playlist", typeLabel)))
+	b.WriteString(dimStyle.Render(fmt.Sprintf("Type: %s Playlist", typeLabel)))
 	b.WriteString("\n")
 
 	// Smart playlist indicator
 	if playlist.Smart {
-		b.WriteString(DimStyle.Render("Smart: Yes"))
+		b.WriteString(dimStyle.Render("Smart: Yes"))
 		b.WriteString("\n")
 	}
 
 	// Item count
-	b.WriteString(DimStyle.Render(fmt.Sprintf("Items: %d", playlist.ItemCount)))
+	b.WriteString(dimStyle.Render(fmt.Sprintf("Items: %d", playlist.ItemCount)))
 	b.WriteString("\n")
 
 	// Duration
@@ -436,19 +436,19 @@ func (i Inspector) renderPlaylistInspector(playlist media.Playlist, width int) s
 		hours := int(playlist.Duration.Hours())
 		minutes := int(playlist.Duration.Minutes()) % 60
 		if hours > 0 {
-			b.WriteString(DimStyle.Render(fmt.Sprintf("Duration: %dh %dm", hours, minutes)))
+			b.WriteString(dimStyle.Render(fmt.Sprintf("Duration: %dh %dm", hours, minutes)))
 		} else {
-			b.WriteString(DimStyle.Render(fmt.Sprintf("Duration: %dm", minutes)))
+			b.WriteString(dimStyle.Render(fmt.Sprintf("Duration: %dm", minutes)))
 		}
 		b.WriteString("\n")
 	}
 
 	b.WriteString("\n")
-	b.WriteString(SubtitleStyle.Render("Press Enter to browse"))
+	b.WriteString(subtitleStyle.Render("Press Enter to browse"))
 	b.WriteString("\n")
-	b.WriteString(DimStyle.Render("n: New Playlist"))
+	b.WriteString(dimStyle.Render("n: New Playlist"))
 	b.WriteString("\n")
-	b.WriteString(DimStyle.Render("x: Delete Playlist"))
+	b.WriteString(dimStyle.Render("x: Delete Playlist"))
 
 	return b.String()
 }
@@ -463,7 +463,7 @@ func splitLines(s string) []string {
 
 // renderLibraryFeedback uses the same summary as the library row. Progress is
 // labeled separately so a partial download is never mistaken for the item count.
-func (i Inspector) renderLibraryFeedback(id string) string {
+func (i inspector) renderLibraryFeedback(id string) string {
 	state := i.libraryStates[id]
 	var b strings.Builder
 	if state.Summary.Known {
@@ -471,16 +471,16 @@ func (i Inspector) renderLibraryFeedback(id string) string {
 		if state.Summary.Stale {
 			label += " (cached)"
 		}
-		b.WriteString(DimStyle.Render(label) + "\n")
+		b.WriteString(dimStyle.Render(label) + "\n")
 	}
 	if state.Activity.Visible {
 		label := "Refreshing..."
 		if state.Activity.Total > 0 {
 			label = fmt.Sprintf("Loading: %d/%d", state.Activity.Loaded, state.Activity.Total)
 		}
-		b.WriteString(DimStyle.Render(label) + "\n")
+		b.WriteString(dimStyle.Render(label) + "\n")
 	} else if state.Error != nil {
-		b.WriteString(ErrorStyle.Render("Refresh failed · r to retry") + "\n")
+		b.WriteString(errorStyle.Render("Refresh failed · r to retry") + "\n")
 	}
 	return b.String()
 }

@@ -33,7 +33,7 @@ func searchTitlePosition(t *testing.T, view string) (int, int) {
 }
 
 func TestSearchModalStaysAnchoredAcrossResultStates(t *testing.T) {
-	m := NewGlobalSearch()
+	m := newGlobalSearch()
 	m.Reset()
 	m.SetSize(120, 40)
 	row, col := searchTitlePosition(t, lipgloss.Place(120, 40, lipgloss.Center, lipgloss.Center, m.View()))
@@ -49,7 +49,7 @@ func TestSearchModalStaysAnchoredAcrossResultStates(t *testing.T) {
 
 func TestSearchFitsTerminalWithLongInput(t *testing.T) {
 	for _, size := range [][2]int{{180, 50}, {80, 24}, {40, 16}, {24, 10}} {
-		m := NewGlobalSearch()
+		m := newGlobalSearch()
 		m.Reset()
 		m.SetSize(size[0], size[1])
 		m.input.SetValue(strings.Repeat("界", 80))
@@ -62,7 +62,7 @@ func TestSearchFitsTerminalWithLongInput(t *testing.T) {
 }
 
 func TestSearchScrollingSurvivesResizeAndReindex(t *testing.T) {
-	m := NewGlobalSearch()
+	m := newGlobalSearch()
 	m.Reset()
 	m.SetSize(120, 40)
 	m.input.SetValue("movie")

@@ -43,7 +43,12 @@ func libraryStateID(r catalog.Collection) string {
 	}
 }
 
-func (m *Model) libraryColumn() *ListColumn { return m.columns.Get(0) }
+func (m *Model) libraryColumn() *listColumn {
+	if len(m.columns) == 0 {
+		return nil
+	}
+	return m.columns[0]
+}
 
 func (m *Model) findLibrary(id string) *media.Library {
 	for _, lib := range m.libraries {
@@ -78,16 +83,21 @@ func (m *Model) pruneLibraryRequests() {
 	for _, lib := range m.libraries {
 		allowed[lib.ID] = true
 	}
-	for key, st := range m.collections {
-		r := st.Collection
-		if r.LibraryID == "" || allowed[r.LibraryID] {
-			continue
+	for owner, req := range m.requests.active {
+		if req.resource.LibraryID != "" && !allowed[req.resource.LibraryID] {
+			m.requests.stop(owner)
 		}
-		m.requests.stop(viewOwner(r))
-		m.requests.stop(syncOwner(r))
-		delete(m.collections, key)
-		delete(m.indicators, key)
-		delete(m.libraryStates, r.LibraryID)
+	}
+	for key, st := range m.collections {
+		if st.Collection.LibraryID != "" && !allowed[st.Collection.LibraryID] {
+			delete(m.collections, key)
+			delete(m.indicators, key)
+		}
+	}
+	for libID := range m.libraryStates {
+		if libID != playlistsLibraryID && !allowed[libID] {
+			delete(m.libraryStates, libID)
+		}
 	}
 	m.updateLibraryStates()
 }

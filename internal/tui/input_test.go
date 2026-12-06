@@ -21,7 +21,7 @@ func TestOverlayReceivesKeysBeforeColumnsAndGlobalKeys(t *testing.T) {
 
 	m.overlay, m.confirmDelete = overlayConfirmDelete, &media.Playlist{ID: "p", Title: "P"}
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyEsc})
-	if m.overlay != overlayNone || m.confirmDelete != nil || m.columns.Len() != 1 {
+	if m.overlay != overlayNone || m.confirmDelete != nil || len(m.columns) != 1 {
 		t.Fatal("esc on a confirmation did more than cancel it")
 	}
 }

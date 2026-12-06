@@ -32,8 +32,8 @@ func TestCachedNavigationIsQuietAndHonorsCountPreference(t *testing.T) {
 		cached.Snapshot.Validated = false
 		m = publish(m, cached)
 		m = updateModel(m, loadDoneMsg{Request: req})
-		row := m.libraryColumn().View()
-		if strings.Contains(row, "✓") || strings.Contains(row, SpinnerFrames[0]) || m.activeSyncCount() != 0 {
+		row := m.libraryColumn().View(true)
+		if strings.Contains(row, "✓") || strings.Contains(row, spinnerFrames[0]) || m.activeSyncCount() != 0 {
 			t.Fatal("cache hit announced synchronization")
 		}
 		if strings.Contains(row, "A (2)") != showCounts {
@@ -97,11 +97,11 @@ func TestErrorShowsRetryUntilValidatedResult(t *testing.T) {
 	failed := state(r, 4, "one", "two")
 	failed.Err = media.ErrItemNotFound
 	m = publish(m, failed)
-	if lib := m.libraryStates[r.LibraryID]; lib.Summary.Count != 2 || lib.Error == nil || !m.columns.Top().HasLoadFailed() {
+	if lib := m.libraryStates[r.LibraryID]; lib.Summary.Count != 2 || lib.Error == nil || !m.topColumn().HasLoadFailed() {
 		t.Fatal("failure replaced cached summary or lost its retry state")
 	}
 	m = publish(m, state(r, 5, "one", "two"))
-	if m.libraryStates[r.LibraryID].Error != nil || m.columns.Top().HasLoadFailed() {
+	if m.libraryStates[r.LibraryID].Error != nil || m.topColumn().HasLoadFailed() {
 		t.Fatal("validated result did not clear error")
 	}
 }

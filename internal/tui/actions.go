@@ -56,19 +56,22 @@ func (m *Model) handleAction(msg actionMsg) tea.Cmd {
 	change := msg.Change
 	var cmds []tea.Cmd
 	for _, r := range change.Collections {
-		if _, tracked := m.collections[r.Key()]; !tracked && r.Kind != catalog.Playlists {
+		if r.LibraryID != "" && m.findLibrary(r.LibraryID) == nil {
 			continue
 		}
-		if r.LibraryID != "" && m.findLibrary(r.LibraryID) == nil {
+		visible := false
+		for _, col := range m.columns {
+			if col.collection.Key() == r.Key() {
+				visible = true
+				break
+			}
+		}
+		if _, tracked := m.collections[r.Key()]; !tracked && !visible && r.Kind != catalog.Playlists {
 			continue
 		}
 		// Reconciled snapshots arrive as published state. Collections the write
 		// may have changed on the server revalidate if anything shows them.
 		background := libraryStateID(r) != ""
-		visible := false
-		for i := 0; i < m.columns.Len(); i++ {
-			visible = visible || m.columns.Get(i).ContentID() == r.Key()
-		}
 		if background || visible {
 			cmds = append(cmds, m.loadResource(r, catalog.Revalidate, background))
 		}

@@ -39,6 +39,32 @@ type Options struct {
 	FetchSummaries    bool // listings leave out synopses: the inspector asks for them
 }
 
+// overlay is whatever is drawn over the columns and receives keys first.
+// Only one is open at a time; key routing, message routing and drawing all
+// switch on this one field.
+type overlay uint8
+
+const (
+	overlayNone overlay = iota
+	overlayHelp
+	overlayConfirmLogout
+	overlayConfirmDelete
+	overlaySearch
+	overlaySort
+	overlayPlaylists
+	overlayInput
+)
+
+// outcome is what an overlay reports after handling input. Overlays never
+// close themselves; the model decides what is on screen.
+type outcome uint8
+
+const (
+	outcomeContinue outcome = iota // keep the overlay open
+	outcomeSubmit                  // the user confirmed
+	outcomeCancel                  // the user dismissed the overlay
+)
+
 // Model is the Bubble Tea model for the whole application.
 type Model struct {
 	overlay       overlay
@@ -56,15 +82,15 @@ type Model struct {
 	session     Session
 	opts        Options
 
-	columns       *columnStack
-	inspector     Inspector
-	globalSearch  GlobalSearch
-	sortModal     SortModal
-	playlistModal PlaylistModal
-	inputModal    InputModal
+	columns       []*listColumn
+	inspector     inspector
+	globalSearch  globalSearch
+	sortModal     sortModal
+	playlistModal playlistModal
+	inputModal    inputModal
 
 	libraries     []media.Library
-	libraryStates map[string]CollectionFeedback
+	libraryStates map[string]collectionFeedback
 	collections   map[string]catalog.State
 	indicators    map[string]uint64 // key → server attempt whose spinner is due
 	requests      *requests
@@ -82,26 +108,31 @@ type Model struct {
 func NewModel(ctx context.Context, svc Catalog, playback Playback, session Session, index *search.Index, opts Options) *Model {
 	m := &Model{
 		catalog: svc, playback: playback, session: session, searchIndex: index, opts: opts,
-		columns:       newColumnStack(),
-		inspector:     NewInspector(),
-		globalSearch:  NewGlobalSearch(),
-		playlistModal: NewPlaylistModal(),
-		inputModal:    NewInputModal(),
-		libraryStates: make(map[string]CollectionFeedback),
+		inspector:     newInspector(),
+		globalSearch:  newGlobalSearch(),
+		playlistModal: newPlaylistModal(),
+		inputModal:    newInputModal(),
+		libraryStates: make(map[string]collectionFeedback),
 		requests:      newRequests(ctx),
 		collections:   make(map[string]catalog.State),
 		indicators:    make(map[string]uint64),
 		summaries:     make(map[string]string),
 	}
 	root := catalog.Collection{Kind: catalog.Libraries}
-	col := NewListColumn("Libraries", ColumnOptions{})
-	col.SetContentID(root.Key())
-	col.SetFeedback(CollectionFeedback{Pending: true})
+	col := newListColumn("Libraries", columnConfig{})
+	col.collection = root
+	col.SetFeedback(collectionFeedback{Pending: true})
 	col.SetShowWatchStatus(opts.ShowWatchStatus)
 	col.SetShowLibraryCounts(opts.ShowLibraryCounts)
-	m.columns.Reset(col)
-	m.track(root)
+	m.columns = []*listColumn{col}
 	return m
+}
+
+func (m *Model) topColumn() *listColumn {
+	if len(m.columns) == 0 {
+		return nil
+	}
+	return m.columns[len(m.columns)-1]
 }
 
 func (m *Model) Init() tea.Cmd {
@@ -147,7 +178,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.handleKeyMsg(msg)
 	case tickMsg:
 		m.spinnerFrame++
-		m.columns.UpdateSpinnerFrame(m.spinnerFrame)
+		for _, col := range m.columns {
+			col.SetSpinnerFrame(m.spinnerFrame)
+		}
 		if !m.animating() {
 			m.ticking = false
 			return nil
@@ -223,7 +256,7 @@ func (m *Model) pendingActions() int {
 }
 
 func (m *Model) updateInspector() {
-	if col := m.columns.Top(); col != nil {
+	if col := m.topColumn(); col != nil {
 		m.inspector.SetItem(m.withSummary(col.SelectedItem()))
 	} else {
 		m.inspector.SetItem(nil)

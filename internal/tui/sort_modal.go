@@ -7,22 +7,22 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// SortSelection represents the user's sort choice
-type SortSelection struct {
-	Field     SortField
-	Direction SortDirection
+// sortSelection represents the user's sort choice
+type sortSelection struct {
+	Field     sortField
+	Direction sortDirection
 }
 
-// SortModal is a small popup for choosing sort order
-type SortModal struct {
-	options     []SortField
+// sortModal is a small popup for choosing sort order
+type sortModal struct {
+	options     []sortField
 	cursor      int
-	activeField SortField
-	activeDir   SortDirection
+	activeField sortField
+	activeDir   sortDirection
 }
 
 // Show displays the modal with the given options and current sort state
-func (m *SortModal) Show(options []SortField, activeField SortField, activeDir SortDirection) {
+func (m *sortModal) Show(options []sortField, activeField sortField, activeDir sortDirection) {
 	m.options = options
 	m.activeField = activeField
 	m.activeDir = activeDir
@@ -36,8 +36,8 @@ func (m *SortModal) Show(options []SortField, activeField SortField, activeDir S
 	}
 }
 
-// HandleKeyMsg processes a key press. Submit carries the chosen sort.
-func (m *SortModal) HandleKeyMsg(msg tea.KeyMsg) (Outcome, SortSelection) {
+// HandleKeyMsg processes a key press. outcomeSubmit carries the chosen sort.
+func (m *sortModal) HandleKeyMsg(msg tea.KeyMsg) (outcome, sortSelection) {
 	switch msg.String() {
 	case "j", "down":
 		if m.cursor < len(m.options)-1 {
@@ -50,28 +50,28 @@ func (m *SortModal) HandleKeyMsg(msg tea.KeyMsg) (Outcome, SortSelection) {
 	case "left":
 		// "h" deliberately excluded: everywhere else h means back/cancel,
 		// so here it closes the modal instead of silently applying ascending sort.
-		return Submit, SortSelection{Field: m.options[m.cursor], Direction: SortAsc}
+		return outcomeSubmit, sortSelection{Field: m.options[m.cursor], Direction: sortAsc}
 	case "l", "right":
-		return Submit, SortSelection{Field: m.options[m.cursor], Direction: SortDesc}
+		return outcomeSubmit, sortSelection{Field: m.options[m.cursor], Direction: sortDesc}
 	case "enter":
 		chosen := m.options[m.cursor]
-		dir := DefaultDirection(chosen)
+		dir := defaultSortDirection(chosen)
 		if chosen == m.activeField {
-			if m.activeDir == SortAsc {
-				dir = SortDesc
+			if m.activeDir == sortAsc {
+				dir = sortDesc
 			} else {
-				dir = SortAsc
+				dir = sortAsc
 			}
 		}
-		return Submit, SortSelection{Field: chosen, Direction: dir}
+		return outcomeSubmit, sortSelection{Field: chosen, Direction: dir}
 	case "esc", "s", "h":
-		return Cancel, SortSelection{}
+		return outcomeCancel, sortSelection{}
 	}
-	return Continue, SortSelection{}
+	return outcomeContinue, sortSelection{}
 }
 
 // View renders the sort modal
-func (m SortModal) View() string {
+func (m sortModal) View() string {
 	if len(m.options) == 0 {
 		return ""
 	}
@@ -93,7 +93,7 @@ func (m SortModal) View() string {
 
 		var suffix string
 		if isActive {
-			if m.activeDir == SortAsc {
+			if m.activeDir == sortAsc {
 				suffix = " ↑"
 			} else {
 				suffix = " ↓"
@@ -105,34 +105,34 @@ func (m SortModal) View() string {
 		// Style the line
 		if selected {
 			line := lipgloss.NewStyle().
-				Foreground(White).
-				Background(SlateLight).
-				Render(Pad(text, 20))
+				Foreground(whiteColor).
+				Background(slateLight).
+				Render(pad(text, 20))
 			lines = append(lines, line)
 		} else if isActive {
 			line := lipgloss.NewStyle().
-				Foreground(PlexOrange).
-				Render(Pad(text, 20))
+				Foreground(plexOrange).
+				Render(pad(text, 20))
 			lines = append(lines, line)
 		} else {
 			line := lipgloss.NewStyle().
-				Foreground(LightGray).
-				Render(Pad(text, 20))
+				Foreground(lightGray).
+				Render(pad(text, 20))
 			lines = append(lines, line)
 		}
 	}
 
 	hintText := "← asc   desc →"
 	pad := max((20-lipgloss.Width(hintText))/2, 0)
-	hint := DimStyle.Render(strings.Repeat(" ", pad) + hintText)
+	hint := dimStyle.Render(strings.Repeat(" ", pad) + hintText)
 	content := strings.Join(lines, "\n") + "\n\n" + hint
 
 	modal := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(PlexOrange).
-		Background(SlateDark).
+		BorderForeground(plexOrange).
+		Background(slateDark).
 		Padding(0, 1).
-		Render(ModalTitleStyle.Render("Sort by") + "\n" + content)
+		Render(modalTitleStyle.Render("Sort by") + "\n" + content)
 
 	return modal
 }

@@ -13,7 +13,7 @@ func TestUnrelatedActionErrorLeavesColumnLoading(t *testing.T) {
 	m.pushColumn(r, "A")
 	req := m.requests.beginAction("playback:x")
 	m = updateModel(m, actionMsg{Request: req, Playback: true, Err: errors.New("player unavailable")})
-	if !m.columns.Top().IsLoading() {
+	if !m.topColumn().IsLoading() {
 		t.Fatal("player error stopped column loading")
 	}
 }

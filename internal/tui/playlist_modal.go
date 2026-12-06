@@ -9,14 +9,14 @@ import (
 	"github.com/mmcdole/kino/internal/media"
 )
 
-// PlaylistChange represents a pending change to playlist membership
-type PlaylistChange struct {
+// playlistChange represents a pending change to playlist membership
+type playlistChange struct {
 	PlaylistID string
 	Add        bool // true = add to playlist, false = remove from playlist
 }
 
-// PlaylistModal is a modal for managing playlist membership
-type PlaylistModal struct {
+// playlistModal is a modal for managing playlist membership
+type playlistModal struct {
 	loading    bool
 	item       *media.Item
 	playlists  []*media.Playlist
@@ -31,14 +31,14 @@ type PlaylistModal struct {
 	height int
 }
 
-// NewPlaylistModal creates a new playlist modal
-func NewPlaylistModal() PlaylistModal {
+// newPlaylistModal creates a new playlist modal
+func newPlaylistModal() playlistModal {
 	ti := textinput.New()
 	ti.Placeholder = "Playlist name..."
 	ti.Prompt = "> "
 	ti.CharLimit = 50
 
-	return PlaylistModal{
+	return playlistModal{
 		membership: make(map[string]bool),
 		pending:    make(map[string]bool),
 		newTitle:   ti,
@@ -46,7 +46,7 @@ func NewPlaylistModal() PlaylistModal {
 }
 
 // Show displays the modal with the given playlists and item
-func (m *PlaylistModal) Show(playlists []*media.Playlist, membership map[string]bool, item *media.Item) {
+func (m *playlistModal) Show(playlists []*media.Playlist, membership map[string]bool, item *media.Item) {
 	m.loading = false
 	m.playlists = playlists
 	m.item = item
@@ -63,35 +63,35 @@ func (m *PlaylistModal) Show(playlists []*media.Playlist, membership map[string]
 	}
 }
 
-func (m *PlaylistModal) BeginLoading(item *media.Item) {
+func (m *playlistModal) BeginLoading(item *media.Item) {
 	m.Show(nil, nil, item)
 	m.loading = true
 }
-func (m PlaylistModal) IsLoading() bool { return m.loading }
+func (m playlistModal) IsLoading() bool { return m.loading }
 
 // Item returns the media item being managed
-func (m *PlaylistModal) Item() *media.Item {
+func (m *playlistModal) Item() *media.Item {
 	return m.item
 }
 
 // NewPlaylistTitle returns the title entered for new playlist creation
-func (m *PlaylistModal) NewPlaylistTitle() string {
+func (m *playlistModal) NewPlaylistTitle() string {
 	return m.newTitle.Value()
 }
 
 // SetSize sets the modal dimensions
-func (m *PlaylistModal) SetSize(width, height int) {
+func (m *playlistModal) SetSize(width, height int) {
 	m.width = width
 	m.height = height
 }
 
 // GetChanges returns the list of changes to apply (added/removed playlists)
-func (m *PlaylistModal) GetChanges() []PlaylistChange {
-	var changes []PlaylistChange
+func (m *playlistModal) GetChanges() []playlistChange {
+	var changes []playlistChange
 	for id, shouldBeMember := range m.pending {
 		wasMember := m.membership[id]
 		if shouldBeMember != wasMember {
-			changes = append(changes, PlaylistChange{
+			changes = append(changes, playlistChange{
 				PlaylistID: id,
 				Add:        shouldBeMember,
 			})
@@ -100,9 +100,9 @@ func (m *PlaylistModal) GetChanges() []PlaylistChange {
 	return changes
 }
 
-// HandleKeyMsg processes a key message. Submit applies the checkbox changes;
+// HandleKeyMsg processes a key message. outcomeSubmit applies the checkbox changes;
 // create reports that a new playlist was named.
-func (m *PlaylistModal) HandleKeyMsg(msg tea.KeyMsg) (outcome Outcome, create bool) {
+func (m *playlistModal) HandleKeyMsg(msg tea.KeyMsg) (outcome outcome, create bool) {
 	// Handle create mode (text input active)
 	if m.createMode {
 		switch msg.String() {
@@ -110,17 +110,17 @@ func (m *PlaylistModal) HandleKeyMsg(msg tea.KeyMsg) (outcome Outcome, create bo
 			m.createMode = false
 			m.newTitle.Blur()
 			m.newTitle.SetValue("")
-			return Continue, false
+			return outcomeContinue, false
 		case "enter":
 			if m.newTitle.Value() != "" {
 				m.createMode = false
 				m.newTitle.Blur()
-				return Submit, true
+				return outcomeSubmit, true
 			}
-			return Continue, false
+			return outcomeContinue, false
 		default:
 			m.newTitle, _ = m.newTitle.Update(msg)
-			return Continue, false
+			return outcomeContinue, false
 		}
 	}
 
@@ -147,15 +147,15 @@ func (m *PlaylistModal) HandleKeyMsg(msg tea.KeyMsg) (outcome Outcome, create bo
 		m.createMode = true
 		m.newTitle.Focus()
 	case "esc", "q":
-		return Submit, false
+		return outcomeSubmit, false
 	}
-	return Continue, false
+	return outcomeContinue, false
 }
 
 // View renders the playlist modal; its parent owns screen placement.
-func (m *PlaylistModal) View() string {
+func (m *playlistModal) View() string {
 	if m.loading {
-		return ModalStyle.Render("Loading playlists…\n\nEsc: Cancel")
+		return modalStyle.Render("Loading playlists…\n\nEsc: outcomeCancel")
 	}
 	// Modal width
 	modalWidth := 40
@@ -169,9 +169,9 @@ func (m *PlaylistModal) View() string {
 	// so the cursor may have moved since it was requested
 	title := "Manage Playlists"
 	if m.item != nil {
-		title = "Add to Playlist: " + Truncate(m.item.Title, 25)
+		title = "Add to Playlist: " + truncate(m.item.Title, 25)
 	}
-	titleLine := ModalTitleStyle.Render(title)
+	titleLine := modalTitleStyle.Render(title)
 	lines = append(lines, titleLine)
 	lines = append(lines, "")
 
@@ -190,17 +190,17 @@ func (m *PlaylistModal) View() string {
 
 		if selected {
 			line = lipgloss.NewStyle().
-				Foreground(White).
-				Background(SlateLight).
-				Render(Pad(line, modalWidth-4))
+				Foreground(whiteColor).
+				Background(slateLight).
+				Render(pad(line, modalWidth-4))
 		} else if isMember {
 			line = lipgloss.NewStyle().
-				Foreground(PlexOrange).
-				Render(Pad(line, modalWidth-4))
+				Foreground(plexOrange).
+				Render(pad(line, modalWidth-4))
 		} else {
 			line = lipgloss.NewStyle().
-				Foreground(LightGray).
-				Render(Pad(line, modalWidth-4))
+				Foreground(lightGray).
+				Render(pad(line, modalWidth-4))
 		}
 		lines = append(lines, "  "+line)
 	}
@@ -213,28 +213,28 @@ func (m *PlaylistModal) View() string {
 	}
 	if createSelected && !m.createMode {
 		createLine = lipgloss.NewStyle().
-			Foreground(White).
-			Background(SlateLight).
-			Render(Pad(createLine, modalWidth-4))
+			Foreground(whiteColor).
+			Background(slateLight).
+			Render(pad(createLine, modalWidth-4))
 	} else {
 		createLine = lipgloss.NewStyle().
-			Foreground(DimGray).
-			Render(Pad(createLine, modalWidth-4))
+			Foreground(dimGray).
+			Render(pad(createLine, modalWidth-4))
 	}
 	lines = append(lines, "")
 	lines = append(lines, "  "+createLine)
 
 	// Help text
 	lines = append(lines, "")
-	helpText := DimStyle.Render("Space: Toggle  n: New  Esc: Done")
+	helpText := dimStyle.Render("Space: Toggle  n: New  Esc: Done")
 	lines = append(lines, helpText)
 
 	content := strings.Join(lines, "\n")
 
 	modal := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(PlexOrange).
-		Background(SlateDark).
+		BorderForeground(plexOrange).
+		Background(slateDark).
 		Padding(1, 2).
 		Width(modalWidth).
 		Render(content)

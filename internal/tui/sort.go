@@ -1,77 +1,77 @@
 package tui
 
-// SortField represents a field to sort by
-type SortField int
+// sortField represents a field to sort by
+type sortField int
 
 const (
-	SortDefault SortField = iota
-	SortTitle
-	SortDateAdded
-	SortLastUpdated // shows only
-	SortReleased
-	SortDuration
-	SortRating
-	SortEpisodeNum
+	sortDefault sortField = iota
+	sortTitle
+	sortDateAdded
+	sortLastUpdated // shows only
+	sortReleased
+	sortDuration
+	sortRating
+	sortEpisodeNum
 )
 
 // String returns the display name for the sort field
-func (f SortField) String() string {
+func (f sortField) String() string {
 	switch f {
-	case SortTitle:
+	case sortTitle:
 		return "Title"
-	case SortDateAdded:
+	case sortDateAdded:
 		return "Date Added"
-	case SortLastUpdated:
+	case sortLastUpdated:
 		return "Last Updated"
-	case SortReleased:
+	case sortReleased:
 		return "Release Date"
-	case SortDuration:
+	case sortDuration:
 		return "Duration"
-	case SortRating:
+	case sortRating:
 		return "Rating"
-	case SortEpisodeNum:
+	case sortEpisodeNum:
 		return "Episode #"
 	default:
 		return "Unknown"
 	}
 }
 
-// SortDirection represents sort direction
-type SortDirection int
+// sortDirection represents sort direction
+type sortDirection int
 
 const (
-	SortAsc SortDirection = iota
-	SortDesc
+	sortAsc sortDirection = iota
+	sortDesc
 )
 
-// DefaultDirection returns the default sort direction for a field
-func DefaultDirection(field SortField) SortDirection {
+// defaultSortDirection returns the default sort direction for a field
+func defaultSortDirection(field sortField) sortDirection {
 	switch field {
-	case SortTitle:
-		return SortAsc // A-Z
-	case SortEpisodeNum:
-		return SortAsc // natural order
+	case sortTitle:
+		return sortAsc // A-Z
+	case sortEpisodeNum:
+		return sortAsc // natural order
 	default:
-		return SortDesc // newest/highest/longest first
+		return sortDesc // newest/highest/longest first
 	}
 }
 
-// MovieSortOptions returns the available sort options for movies
-func MovieSortOptions() []SortField {
-	return []SortField{SortTitle, SortDateAdded, SortReleased, SortDuration, SortRating}
+// movieSortOptions returns the available sort options for movies
+func movieSortOptions() []sortField {
+	return []sortField{sortTitle, sortDateAdded, sortReleased, sortDuration, sortRating}
 }
 
-// ShowSortOptions returns the available sort options for shows
-func ShowSortOptions() []SortField {
-	return []SortField{SortTitle, SortDateAdded, SortLastUpdated, SortReleased, SortRating}
+// showSortOptions returns the available sort options for shows
+func showSortOptions() []sortField {
+	return []sortField{sortTitle, sortDateAdded, sortLastUpdated, sortReleased, sortRating}
 }
 
-// EpisodeSortOptions returns the available sort options for episodes
-func EpisodeSortOptions() []SortField {
-	return []SortField{SortEpisodeNum, SortTitle, SortDuration, SortDateAdded, SortRating}
+// episodeSortOptions returns the available sort options for episodes
+func episodeSortOptions() []sortField {
+	return []sortField{sortEpisodeNum, sortTitle, sortDuration, sortDateAdded, sortRating}
 }
 
-// MixedSortOptions returns the available sort options for mixed content
-func MixedSortOptions() []SortField {
-	return []SortField{SortTitle, SortDateAdded, SortReleased, SortDuration, SortRating}
+// mixedSortOptions returns the available sort options for mixed content
+func mixedSortOptions() []sortField {
+	return []sortField{sortTitle, sortDateAdded, sortReleased, sortDuration, sortRating}
 }

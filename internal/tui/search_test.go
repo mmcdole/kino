@@ -91,7 +91,7 @@ func TestSearchNavigationCompletesFromFreshCache(t *testing.T) {
 	if m.pendingSelect != nil {
 		t.Fatal("navigation still waiting for a state the catalog never publishes")
 	}
-	if got := m.columns.Top().SelectedMediaItem(); got == nil || got.ID != "target" {
+	if got := m.topColumn().SelectedMediaItem(); got == nil || got.ID != "target" {
 		t.Fatalf("search result not selected: %+v", got)
 	}
 }
@@ -109,7 +109,7 @@ func TestSearchNavigationOpensShow(t *testing.T) {
 	if m.pendingSelect != nil {
 		t.Fatal("selection still pending after its content arrived")
 	}
-	seasons, ok := m.resource(m.columns.Top().ContentID())
+	seasons, ok := m.topResource()
 	if !ok || seasons.Kind != catalog.Seasons || seasons.ShowID != "show" {
 		t.Fatalf("show not opened: %+v", seasons)
 	}

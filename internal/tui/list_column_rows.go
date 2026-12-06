@@ -10,7 +10,7 @@ import (
 )
 
 // renderRow renders one item. The row's layout follows the item's type.
-func (c *ListColumn) renderRow(item media.ListItem, selected bool, width int) string {
+func (c *listColumn) renderRow(item media.ListItem, selected bool, width int) string {
 	switch v := item.(type) {
 	case *media.Library:
 		return c.renderLibraryItem(*v, selected, width)
@@ -33,7 +33,7 @@ func (c *ListColumn) renderRow(item media.ListItem, selected bool, width int) st
 	return ""
 }
 
-func (c *ListColumn) renderLibraryItem(lib media.Library, selected bool, width int) string {
+func (c *listColumn) renderLibraryItem(lib media.Library, selected bool, width int) string {
 	// Get the summary and activity for this library (works for playlists too via playlistsLibraryID)
 	state := c.libraryStates[lib.ID]
 
@@ -42,31 +42,31 @@ func (c *ListColumn) renderLibraryItem(lib media.Library, selected bool, width i
 
 	switch {
 	case state.Activity.Visible:
-		prefix = SpinnerFrames[c.spinnerFrame%len(SpinnerFrames)] + " "
-		prefixFg = PlexOrange
+		prefix = spinnerFrames[c.spinnerFrame%len(spinnerFrames)] + " "
+		prefixFg = plexOrange
 	case state.Error != nil:
 		prefix = "✗ "
-		prefixFg = Red
+		prefixFg = redColor
 	default:
 		prefix = "  "
-		prefixFg = DimGray
+		prefixFg = dimGray
 	}
 
 	title := lib.Name
 	if c.showLibraryCounts && state.Summary.Known {
 		title = fmt.Sprintf("%s (%d)", lib.Name, state.Summary.Count)
 	}
-	title = Truncate(title, width-4)
+	title = truncate(title, width-4)
 
-	parts := []RowPart{
+	parts := []rowPart{
 		{Text: prefix, Foreground: &prefixFg},
 		{Text: title, Foreground: nil},
 	}
 
-	return RenderListRow(parts, selected, width)
+	return renderListRow(parts, selected, width)
 }
 
-func (c *ListColumn) renderMovieItem(item media.Item, selected bool, width int) string {
+func (c *listColumn) renderMovieItem(item media.Item, selected bool, width int) string {
 	var indicatorChar string
 	var indicatorFg lipgloss.Color
 	if c.showWatchStatus {
@@ -89,17 +89,17 @@ func (c *ListColumn) renderMovieItem(item media.Item, selected bool, width int) 
 	if availableForTitle < 5 {
 		availableForTitle = 5
 	}
-	title = Truncate(title, availableForTitle)
+	title = truncate(title, availableForTitle)
 
-	parts := appendSortTag([]RowPart{
+	parts := appendSortTag([]rowPart{
 		{Text: indicatorChar, Foreground: &indicatorFg},
 		{Text: " " + title, Foreground: nil},
 	}, tag, width)
 
-	return RenderListRow(parts, selected, width)
+	return renderListRow(parts, selected, width)
 }
 
-func (c *ListColumn) renderShowItem(show media.Show, selected bool, width int) string {
+func (c *listColumn) renderShowItem(show media.Show, selected bool, width int) string {
 	var indicatorChar string
 	var indicatorFg lipgloss.Color
 	if c.showWatchStatus {
@@ -122,17 +122,17 @@ func (c *ListColumn) renderShowItem(show media.Show, selected bool, width int) s
 	if availableForTitle < 5 {
 		availableForTitle = 5
 	}
-	title = Truncate(title, availableForTitle)
+	title = truncate(title, availableForTitle)
 
-	parts := appendSortTag([]RowPart{
+	parts := appendSortTag([]rowPart{
 		{Text: indicatorChar, Foreground: &indicatorFg},
 		{Text: " " + title, Foreground: nil},
 	}, tag, width)
 
-	return RenderListRow(parts, selected, width)
+	return renderListRow(parts, selected, width)
 }
 
-func (c *ListColumn) renderSeasonItem(season media.Season, selected bool, width int) string {
+func (c *listColumn) renderSeasonItem(season media.Season, selected bool, width int) string {
 	var indicatorChar string
 	var indicatorFg lipgloss.Color
 	if c.showWatchStatus {
@@ -148,17 +148,17 @@ func (c *ListColumn) renderSeasonItem(season media.Season, selected bool, width 
 	if availableForTitle < 5 {
 		availableForTitle = 5
 	}
-	title = Truncate(title, availableForTitle)
+	title = truncate(title, availableForTitle)
 
-	parts := []RowPart{
+	parts := []rowPart{
 		{Text: indicatorChar, Foreground: &indicatorFg},
 		{Text: " " + title, Foreground: nil},
 	}
 
-	return RenderListRow(parts, selected, width)
+	return renderListRow(parts, selected, width)
 }
 
-func (c *ListColumn) renderEpisodeItem(item media.Item, selected bool, width int) string {
+func (c *listColumn) renderEpisodeItem(item media.Item, selected bool, width int) string {
 	var indicatorChar string
 	var indicatorFg lipgloss.Color
 	if c.showWatchStatus {
@@ -168,7 +168,7 @@ func (c *ListColumn) renderEpisodeItem(item media.Item, selected bool, width int
 	}
 
 	code := episodeCode(item)
-	plexOrange := PlexOrange
+	plexOrange := plexOrange
 
 	// Available space: width - indicator(1) - space(1) - code - space(1) - margins(2)
 	availableForTitle := width - 4 - len(code) - 1
@@ -179,21 +179,21 @@ func (c *ListColumn) renderEpisodeItem(item media.Item, selected bool, width int
 	if availableForTitle < 5 {
 		availableForTitle = 5
 	}
-	title := Truncate(item.Title, availableForTitle)
+	title := truncate(item.Title, availableForTitle)
 
-	parts := appendSortTag([]RowPart{
+	parts := appendSortTag([]rowPart{
 		{Text: indicatorChar, Foreground: &indicatorFg},
 		{Text: " " + code, Foreground: &plexOrange},
 		{Text: " " + title, Foreground: nil},
 	}, tag, width)
 
-	return RenderListRow(parts, selected, width)
+	return renderListRow(parts, selected, width)
 }
 
-func (c *ListColumn) renderPlaylistItem(playlist media.Playlist, selected bool, width int) string {
+func (c *listColumn) renderPlaylistItem(playlist media.Playlist, selected bool, width int) string {
 	// Playlist icon and count
 	prefix := "▶ "
-	prefixFg := PlexOrange
+	prefixFg := plexOrange
 
 	title := playlist.Title
 	countStr := fmt.Sprintf(" (%d)", playlist.ItemCount)
@@ -203,20 +203,20 @@ func (c *ListColumn) renderPlaylistItem(playlist media.Playlist, selected bool, 
 	if availableForTitle < 5 {
 		availableForTitle = 5
 	}
-	title = Truncate(title, availableForTitle)
+	title = truncate(title, availableForTitle)
 
-	dimGray := DimGray
-	parts := []RowPart{
+	dimGray := dimGray
+	parts := []rowPart{
 		{Text: prefix, Foreground: &prefixFg},
 		{Text: title, Foreground: nil},
 		{Text: countStr, Foreground: &dimGray},
 	}
 
-	return RenderListRow(parts, selected, width)
+	return renderListRow(parts, selected, width)
 }
 
 // renderEpisodeWithShow names the episode's show, for lists that mix shows.
-func (c *ListColumn) renderEpisodeWithShow(item media.Item, selected bool, width int) string {
+func (c *listColumn) renderEpisodeWithShow(item media.Item, selected bool, width int) string {
 	var indicatorChar string
 	var indicatorFg lipgloss.Color
 	if c.showWatchStatus {
@@ -238,48 +238,48 @@ func (c *ListColumn) renderEpisodeWithShow(item media.Item, selected bool, width
 	if availableForTitle < 5 {
 		availableForTitle = 5
 	}
-	title = Truncate(title, availableForTitle)
+	title = truncate(title, availableForTitle)
 
-	parts := []RowPart{
+	parts := []rowPart{
 		{Text: indicatorChar, Foreground: &indicatorFg},
 		{Text: " " + title, Foreground: nil},
 	}
 
-	return RenderListRow(parts, selected, width)
+	return renderListRow(parts, selected, width)
 }
 
 // watchIndicator returns the character and color for a watch status
 func watchIndicator(status media.WatchStatus) (string, lipgloss.Color) {
 	switch status {
 	case media.WatchStatusWatched:
-		return PlayedChar, Green
+		return playedChar, greenColor
 	case media.WatchStatusInProgress:
-		return InProgressChar, PlexOrange
+		return inProgressChar, plexOrange
 	default:
-		return UnplayedChar, PlexOrange
+		return unplayedChar, plexOrange
 	}
 }
 
 // mediaItemWatchIndicator returns the character and color for a media item's watch status
 func mediaItemWatchIndicator(item media.Item) (string, lipgloss.Color) {
 	if item.IsPlayed {
-		return PlayedChar, Green
+		return playedChar, greenColor
 	}
 	if item.ViewOffset.Milliseconds() > 0 {
-		return InProgressChar, PlexOrange
+		return inProgressChar, plexOrange
 	}
-	return UnplayedChar, PlexOrange
+	return unplayedChar, plexOrange
 }
 
 // sortTag returns a right-aligned tag string for the current sort field, or "" if
 // sorting by the default field or the value is zero/empty.
-func (c *ListColumn) sortTag(item media.ListItem) string {
-	if c.view.sortField == SortTitle || c.view.sortField == SortEpisodeNum {
+func (c *listColumn) sortTag(item media.ListItem) string {
+	if c.view.sortField == sortTitle || c.view.sortField == sortEpisodeNum {
 		return ""
 	}
 
 	switch c.view.sortField {
-	case SortDuration:
+	case sortDuration:
 		d := present(item).Duration
 		if d <= 0 {
 			return ""
@@ -290,15 +290,15 @@ func (c *ListColumn) sortTag(item media.ListItem) string {
 			return fmt.Sprintf("%dh %dm", h, m)
 		}
 		return fmt.Sprintf("%dm", m)
-	case SortRating:
+	case sortRating:
 		r := present(item).Rating
 		if r == 0 {
 			return ""
 		}
 		return fmt.Sprintf("%.1f", r)
-	case SortDateAdded, SortLastUpdated:
+	case sortDateAdded, sortLastUpdated:
 		var ts int64
-		if c.view.sortField == SortDateAdded {
+		if c.view.sortField == sortDateAdded {
 			ts = present(item).AddedAt
 		} else {
 			ts = present(item).UpdatedAt
@@ -307,7 +307,7 @@ func (c *ListColumn) sortTag(item media.ListItem) string {
 			return ""
 		}
 		return formatMonthYear(ts)
-	case SortReleased:
+	case sortReleased:
 		// Movie and show rows already include the year in the title
 		if m, ok := item.(*media.Item); !ok || m.Type != media.TypeEpisode {
 			return ""
@@ -323,7 +323,7 @@ func (c *ListColumn) sortTag(item media.ListItem) string {
 
 // appendSortTag appends a right-aligned dim gray tag to the row parts.
 // It calculates the gap needed to push the tag to the right edge within the given width.
-func appendSortTag(parts []RowPart, tag string, width int) []RowPart {
+func appendSortTag(parts []rowPart, tag string, width int) []rowPart {
 	if tag == "" {
 		return parts
 	}
@@ -335,8 +335,8 @@ func appendSortTag(parts []RowPart, tag string, width int) []RowPart {
 	if gap < 1 {
 		gap = 1
 	}
-	dimGray := DimGray
-	return append(parts, RowPart{Text: strings.Repeat(" ", gap) + tag, Foreground: &dimGray})
+	dimGray := dimGray
+	return append(parts, rowPart{Text: strings.Repeat(" ", gap) + tag, Foreground: &dimGray})
 }
 
 // formatMonthYear formats a unix timestamp as "Jan 2006"

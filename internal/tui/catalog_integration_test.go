@@ -118,7 +118,7 @@ func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 	}
 
 	view := start(m.pushColumn(r, "A"))
-	col := m.columns.Top()
+	col := m.topColumn()
 	m = pumpUntil(t, m, svc, func(*Model) bool { return col.HasContent() })
 	if col.SelectedMediaItem().Title != "Cached title" || !col.IsRefreshing() {
 		t.Fatal("cached snapshot not shown during network load")

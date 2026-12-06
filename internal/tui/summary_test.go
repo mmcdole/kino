@@ -25,9 +25,9 @@ func summaryModel(t *testing.T, items ...media.ListItem) (*Model, *summaryCatalo
 	svc := &summaryCatalog{}
 	m.catalog = svc
 	m.opts.FetchSummaries = true
-	col := NewListColumn("A", ColumnOptions{})
+	col := newListColumn("A", columnConfig{})
 	col.SetItems(items)
-	m.columns.Push(col)
+	m.columns = append(m.columns, col)
 	updateModel(m, tea.WindowSizeMsg{Width: 200, Height: 50})
 	return m, svc
 }
@@ -81,7 +81,7 @@ func TestSummarySkipsItemsScrolledPast(t *testing.T) {
 	m.handleToggleInspector()
 	updateModel(m, struct{}{})
 	stale := summaryDebounceMsg{Seq: m.summarySeq, ID: "a"}
-	m.columns.Top().SetSelectedIndex(1)
+	m.topColumn().SetSelectedIndex(1)
 	updateModel(m, struct{}{})
 	if cmd := m.startSummary(stale); cmd != nil {
 		t.Fatal("stale debounce started a request")
@@ -100,7 +100,7 @@ func TestSummaryNotFetchedWhenListed(t *testing.T) {
 		t.Fatal("asked for a summary the listing carried")
 	}
 	m.opts.FetchSummaries = false
-	m.columns.Top().SetItems([]media.ListItem{&media.Item{ID: "x", Title: "X"}})
+	m.topColumn().SetItems([]media.ListItem{&media.Item{ID: "x", Title: "X"}})
 	updateModel(m, struct{}{})
 	if m.summaryWanted != "" {
 		t.Fatal("asked a server whose listings carry summaries")

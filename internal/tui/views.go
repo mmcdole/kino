@@ -10,7 +10,7 @@ import (
 
 // renderSpinner renders a loading spinner
 func renderSpinner(frame int) string {
-	return SpinnerStyle.Render(SpinnerFrames[frame%len(SpinnerFrames)])
+	return spinnerStyle.Render(spinnerFrames[frame%len(spinnerFrames)])
 }
 
 // View renders the application
@@ -29,7 +29,7 @@ func (m *Model) View() string {
 		return m.renderDeletePlaylistConfirmation()
 	}
 
-	stackLen := m.columns.Len()
+	stackLen := len(m.columns)
 	layout := m.calculateColumnLayout(m.width)
 
 	var content string
@@ -38,32 +38,26 @@ func (m *Model) View() string {
 		content = ""
 	} else {
 		topIdx := stackLen - 1
-		currentCol := m.columns.Get(topIdx)
+		currentCol := m.columns[topIdx]
 
 		// Build columns list based on what's visible
 		var columnViews []string
 
 		// Add grandparent column if visible (3+ columns, inspector hidden)
 		if layout.grandparentWidth > 0 {
-			grandparentCol := m.columns.Get(topIdx - 2)
-
-			columnViews = append(columnViews, grandparentCol.View())
+			columnViews = append(columnViews, m.columns[topIdx-2].View(false))
 		}
 
 		// Add parent column if visible (2+ columns)
 		if layout.parentWidth > 0 {
-			parentCol := m.columns.Get(topIdx - 1)
-
-			columnViews = append(columnViews, parentCol.View())
+			columnViews = append(columnViews, m.columns[topIdx-1].View(false))
 		}
 
 		// Active column is always visible
-
-		columnViews = append(columnViews, currentCol.View())
+		columnViews = append(columnViews, currentCol.View(true))
 
 		// Add inspector if visible
 		if layout.inspectorWidth > 0 {
-
 			columnViews = append(columnViews, m.inspector.View())
 		}
 
@@ -113,13 +107,13 @@ func (m *Model) renderFooter() string {
 	if m.notice.Text != "" {
 		switch m.notice.Kind {
 		case noticeAlert:
-			left = AlertStyle.Render(m.notice.Text) + DimStyle.Render("  esc to dismiss")
+			left = alertStyle.Render(m.notice.Text) + dimStyle.Render("  esc to dismiss")
 		case noticeError:
-			left = ErrorStyle.Render(m.notice.Text)
+			left = errorStyle.Render(m.notice.Text)
 		case noticeSuccess:
-			left = SuccessStyle.Render(m.notice.Text)
+			left = successStyle.Render(m.notice.Text)
 		default:
-			left = DimStyle.Render(m.notice.Text)
+			left = dimStyle.Render(m.notice.Text)
 		}
 	}
 
@@ -128,20 +122,20 @@ func (m *Model) renderFooter() string {
 	if r, ok := m.topResource(); ok {
 		switch r.Kind {
 		case catalog.Playlists:
-			center = AccentStyle.Render("x") + DimStyle.Render(" Delete")
+			center = accentStyle.Render("x") + dimStyle.Render(" Delete")
 		case catalog.PlaylistItems:
-			center = AccentStyle.Render("x") + DimStyle.Render(" Remove")
+			center = accentStyle.Render("x") + dimStyle.Render(" Remove")
 		}
 	}
 
 	// Right side: compact background-sync segment + "? help" hint
-	right := AccentStyle.Render("?") + DimStyle.Render(" help")
+	right := accentStyle.Render("?") + dimStyle.Render(" help")
 	if n := m.activeSyncCount(); n > 0 {
-		right = renderSpinner(m.spinnerFrame) + DimStyle.Render(fmt.Sprintf(" %d syncing", n)) + "   " + right
+		right = renderSpinner(m.spinnerFrame) + dimStyle.Render(fmt.Sprintf(" %d syncing", n)) + "   " + right
 	}
 
 	if pending := m.pendingActions(); pending > 0 {
-		right = renderSpinner(m.spinnerFrame) + DimStyle.Render(fmt.Sprintf(" %d pending", pending)) + "   " + right
+		right = renderSpinner(m.spinnerFrame) + dimStyle.Render(fmt.Sprintf(" %d pending", pending)) + "   " + right
 	}
 
 	// Layout: left + centered hints + right
@@ -182,14 +176,14 @@ SEARCH & VIEW                      x      Delete / remove
   s          Sort                  R      Refresh all
   i          Toggle inspector      q      Quit
                                    L      Logout
-                                   Esc    Close / Cancel
+                                   Esc    Close / outcomeCancel
 
 Press any key to return...
 `
 
 	return lipgloss.Place(m.width, m.height,
 		lipgloss.Center, lipgloss.Center,
-		ModalStyle.Render(help))
+		modalStyle.Render(help))
 }
 
 // renderLogoutConfirmation renders the logout confirmation modal
@@ -205,12 +199,12 @@ func (m *Model) renderLogoutConfirmation() string {
 
 	return lipgloss.Place(m.width, m.height,
 		lipgloss.Center, lipgloss.Center,
-		ModalStyle.Render(modal))
+		modalStyle.Render(modal))
 }
 
 // renderDeletePlaylistConfirmation renders the playlist delete confirmation
 func (m *Model) renderDeletePlaylistConfirmation() string {
-	name := Truncate(m.confirmDelete.Title, 30)
+	name := truncate(m.confirmDelete.Title, 30)
 	modal := fmt.Sprintf(`
         Delete Playlist?
 
@@ -223,5 +217,5 @@ func (m *Model) renderDeletePlaylistConfirmation() string {
 
 	return lipgloss.Place(m.width, m.height,
 		lipgloss.Center, lipgloss.Center,
-		ModalStyle.Render(modal))
+		modalStyle.Render(modal))
 }

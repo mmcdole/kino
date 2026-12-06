@@ -18,8 +18,8 @@ type listView struct {
 	offset  int   // first visible position on screen
 	rows    int   // how many positions fit on screen
 
-	sortField SortField
-	sortDir   SortDirection
+	sortField sortField
+	sortDir   sortDirection
 	query     string
 }
 
@@ -36,7 +36,7 @@ func (v *listView) setItems(items []media.ListItem) {
 }
 
 // sortBy orders the items and moves the cursor to the top.
-func (v *listView) sortBy(field SortField, dir SortDirection) {
+func (v *listView) sortBy(field sortField, dir sortDirection) {
 	v.sortField, v.sortDir = field, dir
 	v.rebuild()
 	v.moveTo(0)
@@ -60,10 +60,10 @@ func (v *listView) rebuild() {
 	for i := range order {
 		order[i] = i
 	}
-	if v.sortField != SortDefault {
+	if v.sortField != sortDefault {
 		slices.SortStableFunc(order, func(a, b int) int {
 			c := compareBy(v.sortField, v.items[a], v.items[b], keys[a], keys[b])
-			if v.sortDir == SortDesc {
+			if v.sortDir == sortDesc {
 				return -c
 			}
 			return c
@@ -84,21 +84,21 @@ func (v *listView) rebuild() {
 	}
 }
 
-func compareBy(field SortField, a, b media.ListItem, ka, kb itemPresentation) int {
+func compareBy(field sortField, a, b media.ListItem, ka, kb itemPresentation) int {
 	switch field {
-	case SortTitle:
+	case sortTitle:
 		return cmp.Compare(strings.ToLower(ka.SortTitle), strings.ToLower(kb.SortTitle))
-	case SortDateAdded:
+	case sortDateAdded:
 		return cmp.Compare(ka.AddedAt, kb.AddedAt)
-	case SortLastUpdated:
+	case sortLastUpdated:
 		return cmp.Compare(ka.UpdatedAt, kb.UpdatedAt)
-	case SortReleased:
+	case sortReleased:
 		return cmp.Compare(ka.Year, kb.Year)
-	case SortDuration:
+	case sortDuration:
 		return cmp.Compare(ka.Duration, kb.Duration)
-	case SortRating:
+	case sortRating:
 		return cmp.Compare(ka.Rating, kb.Rating)
-	case SortEpisodeNum:
+	case sortEpisodeNum:
 		ea, okA := a.(*media.Item)
 		eb, okB := b.(*media.Item)
 		if !okA || !okB {

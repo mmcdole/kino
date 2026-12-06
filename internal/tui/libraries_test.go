@@ -15,7 +15,7 @@ func TestRemovedLibraryDetachesRequestsAndNavigation(t *testing.T) {
 	late := m.requests.active[syncOwner(r)]
 	root := catalog.Collection{Kind: catalog.Libraries}
 	m = publish(m, catalog.State{Collection: root, Known: true, Snapshot: snapshot(root, 1)})
-	if m.columns.Len() != 1 {
+	if len(m.columns) != 1 {
 		t.Fatal("removed library remains open")
 	}
 	if _, ok := m.libraryStates[r.LibraryID]; ok {

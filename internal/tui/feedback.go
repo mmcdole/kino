@@ -7,6 +7,29 @@ import (
 	"github.com/mmcdole/kino/internal/catalog"
 )
 
+// collectionSummary describes the last accepted complete snapshot.
+// Known distinguishes an empty collection from one that has not loaded.
+type collectionSummary struct {
+	Count int
+	Known bool
+	Stale bool
+}
+
+// loadActivity describes visible network activity, independently of content.
+type loadActivity struct {
+	Visible bool
+	Loaded  int
+	Total   int
+}
+
+// collectionFeedback is derived from content and all live subscribers.
+type collectionFeedback struct {
+	Pending  bool
+	Summary  collectionSummary
+	Activity loadActivity
+	Error    error
+}
+
 const loadingIndicatorDelay = 200 * time.Millisecond
 
 // showLoadingCmd reveals the activity indicator for one server attempt if it
@@ -23,20 +46,20 @@ func (m *Model) updateResourceFeedback(r catalog.Collection) {
 	st := m.collections[key]
 	pending := m.pending(r)
 
-	var activity LoadActivity
+	var activity loadActivity
 	if m.showsActivity(st) {
-		activity = LoadActivity{Visible: true, Loaded: st.Progress.Loaded, Total: st.Progress.Total}
+		activity = loadActivity{Visible: true, Loaded: st.Progress.Loaded, Total: st.Progress.Total}
 	}
-	feedback := CollectionFeedback{
+	feedback := collectionFeedback{
 		Pending: pending, Activity: activity, Error: st.Err,
-		Summary: CollectionSummary{Count: len(st.Snapshot.Items), Known: st.Known, Stale: st.Snapshot.Stale || st.Err != nil},
+		Summary: collectionSummary{Count: len(st.Snapshot.Items), Known: st.Known, Stale: st.Snapshot.Stale || st.Err != nil},
 	}
-	for i := 0; i < m.columns.Len(); i++ {
-		if col := m.columns.Get(i); col.ContentID() == key {
+	for _, col := range m.columns {
+		if col.collection.Key() == key {
 			col.SetFeedback(feedback)
 		}
 	}
-	if id := libraryStateID(r); id != "" {
+	if id := libraryStateID(r); id != "" && (id == playlistsLibraryID || m.findLibrary(id) != nil) {
 		m.libraryStates[id] = feedback
 		m.updateLibraryStates()
 	}

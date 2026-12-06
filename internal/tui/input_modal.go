@@ -6,74 +6,74 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// InputModal is a simple text input modal
-type InputModal struct {
+// inputModal is a simple text input modal
+type inputModal struct {
 	title string
 	input textinput.Model
 }
 
-// NewInputModal creates a new input modal
-func NewInputModal() InputModal {
+// newInputModal creates a new input modal
+func newInputModal() inputModal {
 	ti := textinput.New()
 	ti.Placeholder = "Enter name..."
 	ti.CharLimit = 50
 	ti.Width = 30
 	ti.Prompt = ""
-	ti.TextStyle = lipgloss.NewStyle().Foreground(White)
-	ti.PlaceholderStyle = DimStyle
+	ti.TextStyle = lipgloss.NewStyle().Foreground(whiteColor)
+	ti.PlaceholderStyle = dimStyle
 
-	return InputModal{
+	return inputModal{
 		input: ti,
 	}
 }
 
 // Show displays the modal with a title
-func (m *InputModal) Show(title string) {
+func (m *inputModal) Show(title string) {
 	m.title = title
 	m.input.SetValue("")
 	m.input.Focus()
 }
 
 // Value returns the current input value
-func (m InputModal) Value() string {
+func (m inputModal) Value() string {
 	return m.input.Value()
 }
 
-// Update handles input events. Submit means the value was entered.
-func (m InputModal) Update(msg tea.Msg) (InputModal, tea.Cmd, Outcome) {
+// Update handles input events. outcomeSubmit means the value was entered.
+func (m inputModal) Update(msg tea.Msg) (inputModal, tea.Cmd, outcome) {
 	if keyMsg, ok := msg.(tea.KeyMsg); ok {
 		switch keyMsg.String() {
 		case "enter":
 			m.input.Blur()
-			return m, nil, Submit
+			return m, nil, outcomeSubmit
 		case "esc":
 			m.input.Blur()
-			return m, nil, Cancel
+			return m, nil, outcomeCancel
 		}
 	}
 
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
-	return m, cmd, Continue
+	return m, cmd, outcomeContinue
 }
 
 // View renders the input modal
-func (m InputModal) View() string {
+func (m inputModal) View() string {
 	const modalWidth = 36
 
 	titleStyle := lipgloss.NewStyle().
-		Foreground(White).
+		Foreground(whiteColor).
 		Bold(true).
 		Width(modalWidth).
-		Background(SlateDark)
+		Background(slateDark)
 
 	inputStyle := lipgloss.NewStyle().
 		Width(modalWidth).
-		Background(SlateDark)
+		Background(slateDark)
 
 	spacer := lipgloss.NewStyle().
 		Width(modalWidth).
-		Background(SlateDark).
+		Background(slateDark).
 		Render("")
 
 	content := lipgloss.JoinVertical(lipgloss.Left,
@@ -84,8 +84,8 @@ func (m InputModal) View() string {
 
 	modal := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(PlexOrange).
-		Background(SlateDark).
+		BorderForeground(plexOrange).
+		Background(slateDark).
 		Padding(1, 2).
 		Render(content)
 

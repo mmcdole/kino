@@ -18,7 +18,7 @@ func TestFailureFromAbandonedViewCannotFailCurrentLoad(t *testing.T) {
 	m.handleBack()
 	m.pushColumn(b, "B")
 	m = updateModel(m, loadDoneMsg{Request: old, Err: errors.New("A failed")})
-	if !m.columns.Top().IsLoading() {
+	if !m.topColumn().IsLoading() {
 		t.Fatal("abandoned request failed the current view")
 	}
 	if m.notice.Text != "" {
@@ -34,7 +34,7 @@ func TestBackgroundCompletionUpdatesOpenCachedView(t *testing.T) {
 	cached := state(r, 0, "old")
 	cached.Snapshot.Validated, cached.Fetching, cached.Attempt = false, true, 1
 	m = publish(m, cached)
-	col := m.columns.Top()
+	col := m.topColumn()
 	if col.IsLoading() || !col.IsRefreshing() || col.ItemCount() != 1 {
 		t.Fatal("cached refresh hid content or lost its indicator")
 	}
@@ -63,7 +63,7 @@ func TestRefreshFailureRetainsContentAndStopsSpinner(t *testing.T) {
 	failed.Err = media.ErrServerOffline
 	m = publish(m, failed)
 	m = updateModel(m, loadDoneMsg{Request: req, Err: media.ErrServerOffline})
-	col := m.columns.Top()
+	col := m.topColumn()
 	if col.IsLoading() || col.IsRefreshing() || col.ItemCount() != 1 || !col.HasLoadFailed() {
 		t.Fatal("failed refresh discarded usable view, left spinner, or hid retry")
 	}
@@ -79,7 +79,7 @@ func TestColdStartupFailureKeepsRetryableRoot(t *testing.T) {
 	r := catalog.Collection{Kind: catalog.Libraries}
 	req := m.requests.active[viewOwner(r)]
 	m = updateModel(m, loadDoneMsg{Request: req, Err: media.ErrServerOffline})
-	if m.columns.Top() == nil || m.columns.Top().IsLoading() {
+	if m.topColumn() == nil || m.topColumn().IsLoading() {
 		t.Fatal("failed startup has no retryable root")
 	}
 	cmd := m.handleRefresh()

@@ -23,18 +23,18 @@ func TestListViewSortAndFilter(t *testing.T) {
 	}
 	tests := []struct {
 		name  string
-		field SortField
-		dir   SortDirection
+		field sortField
+		dir   sortDirection
 		query string
 		want  []string
 	}{
-		{"natural order", SortDefault, SortAsc, "", []string{"b", "a", "c"}},
-		{"title ascending", SortTitle, SortAsc, "", []string{"a", "b", "c"}},
-		{"title descending", SortTitle, SortDesc, "", []string{"c", "b", "a"}},
-		{"release year", SortReleased, SortDesc, "", []string{"c", "b", "a"}},
-		{"rating", SortRating, SortDesc, "", []string{"a", "b", "c"}},
-		{"filter ranks the best match first", SortTitle, SortDesc, "alp", []string{"a"}},
-		{"filter with no matches", SortTitle, SortAsc, "zzz", nil},
+		{"natural order", sortDefault, sortAsc, "", []string{"b", "a", "c"}},
+		{"title ascending", sortTitle, sortAsc, "", []string{"a", "b", "c"}},
+		{"title descending", sortTitle, sortDesc, "", []string{"c", "b", "a"}},
+		{"release year", sortReleased, sortDesc, "", []string{"c", "b", "a"}},
+		{"rating", sortRating, sortDesc, "", []string{"a", "b", "c"}},
+		{"filter ranks the best match first", sortTitle, sortDesc, "alp", []string{"a"}},
+		{"filter with no matches", sortTitle, sortAsc, "zzz", nil},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -51,7 +51,7 @@ func TestListViewSortAndFilter(t *testing.T) {
 }
 
 func TestListViewEpisodeOrder(t *testing.T) {
-	v := &listView{sortField: SortEpisodeNum}
+	v := &listView{sortField: sortEpisodeNum}
 	v.setItems([]media.ListItem{
 		&media.Item{ID: "s2e1", SeasonNum: 2, EpisodeNum: 1},
 		&media.Item{ID: "s1e2", SeasonNum: 1, EpisodeNum: 2},
@@ -63,7 +63,7 @@ func TestListViewEpisodeOrder(t *testing.T) {
 }
 
 func TestListViewKeepsSelectionAcrossReplacement(t *testing.T) {
-	v := &listView{sortField: SortTitle, rows: 2}
+	v := &listView{sortField: sortTitle, rows: 2}
 	v.setItems(testMovies("Alpha", "Bravo", "Charlie"))
 	v.selectID("id-Charlie")
 	if v.offset != 1 {

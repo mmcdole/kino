@@ -24,7 +24,7 @@ func TestMutationAdvancesPendingNavigation(t *testing.T) {
 	m = await(t, m, svc, start(m.pushColumn(r, "A")))
 	m.pendingSelect = &pendingSelect{key: r.Key(), id: "movie"}
 	m = await(t, m, svc, start(m.beginMutation(catalog.Mutation{Kind: catalog.MutationWatch, ItemID: "movie", LibraryID: r.LibraryID, Played: true})))
-	if !m.columns.Top().SelectedMediaItem().IsPlayed {
+	if !m.topColumn().SelectedMediaItem().IsPlayed {
 		t.Fatal("mutation did not reach the open column")
 	}
 	if m.pendingSelect != nil {
@@ -73,7 +73,7 @@ func TestWatchCompletionAfterBackUpdatesParent(t *testing.T) {
 	cmd := m.beginMutation(catalog.Mutation{Kind: catalog.MutationWatch, ItemID: "episode", ShowID: "show", SeasonID: "season", LibraryID: "a", Played: true})
 	m.handleBack()
 	m = await(t, m, svc, start(cmd))
-	if m.columns.Top().SelectedItem().(*media.Season).UnwatchedCount != 0 || m.columns.Get(1).SelectedItem().(*media.Show).UnwatchedCount != 0 {
+	if m.topColumn().SelectedItem().(*media.Season).UnwatchedCount != 0 || m.columns[1].SelectedItem().(*media.Show).UnwatchedCount != 0 {
 		t.Fatal("successful episode watch after Back leaves visible parent counts unchanged")
 	}
 }
@@ -86,7 +86,7 @@ func TestFilterKeepsInspectorOnSelectedItem(t *testing.T) {
 	m.inspector.SetSize(40, 20)
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("B")})
-	if m.columns.Top().SelectedItem().GetID() != "Beta" {
+	if m.topColumn().SelectedItem().GetID() != "Beta" {
 		t.Fatal("filter did not select Beta")
 	}
 	if !strings.Contains(m.inspector.View(), "Beta") {
@@ -103,14 +103,14 @@ func TestSameRevisionDoesNotRebuildColumn(t *testing.T) {
 	r := catalog.LibraryCollection(m.libraries[0])
 	m.pushColumn(r, "A")
 	m = publish(m, state(r, 2, "movie"))
-	selected := m.columns.Top().SelectedItem()
+	selected := m.topColumn().SelectedItem()
 	m = publish(m, state(r, 2, "movie"))
-	if m.columns.Top().SelectedItem() != selected {
+	if m.topColumn().SelectedItem() != selected {
 		t.Fatal("an unchanged revision rebuilt the column")
 	}
 	m.handleBack()
 	m.pushColumn(r, "A")
-	if !m.columns.Top().HasContent() {
+	if !m.topColumn().HasContent() {
 		t.Fatal("reopened column did not show the retained snapshot")
 	}
 }

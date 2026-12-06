@@ -24,29 +24,28 @@ type pendingSelect struct {
 }
 
 // columnOptions describes what a column of each collection kind offers.
-func columnOptions(kind catalog.Kind) ColumnOptions {
+func columnOptions(kind catalog.Kind) columnConfig {
 	switch kind {
 	case catalog.Movies:
-		return ColumnOptions{SortFields: MovieSortOptions(), DefaultSort: SortTitle}
+		return columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle}
 	case catalog.Shows:
-		return ColumnOptions{SortFields: ShowSortOptions(), DefaultSort: SortTitle}
+		return columnConfig{SortFields: showSortOptions(), DefaultSort: sortTitle}
 	case catalog.Mixed:
-		return ColumnOptions{SortFields: MixedSortOptions(), DefaultSort: SortTitle}
+		return columnConfig{SortFields: mixedSortOptions(), DefaultSort: sortTitle}
 	case catalog.Episodes:
-		return ColumnOptions{SortFields: EpisodeSortOptions(), DefaultSort: SortEpisodeNum}
+		return columnConfig{SortFields: episodeSortOptions(), DefaultSort: sortEpisodeNum}
 	case catalog.PlaylistItems:
-		return ColumnOptions{ShowParent: true}
+		return columnConfig{ShowParent: true}
 	default:
-		return ColumnOptions{}
+		return columnConfig{}
 	}
 }
 
 func (m *Model) pushColumn(r catalog.Collection, title string) tea.Cmd {
-	col := NewListColumn(title, columnOptions(r.Kind))
-	col.SetContentID(r.Key())
+	col := newListColumn(title, columnOptions(r.Kind))
+	col.collection = r
 	col.SetShowWatchStatus(m.opts.ShowWatchStatus)
-	m.columns.Push(col)
-	m.track(r)
+	m.columns = append(m.columns, col)
 	if st := m.collection(r); st.Known {
 		col.ReplaceItems(st.Snapshot.Items)
 	}
@@ -55,7 +54,7 @@ func (m *Model) pushColumn(r catalog.Collection, title string) tea.Cmd {
 }
 
 func (m *Model) drillSelected() tea.Cmd {
-	top := m.columns.Top()
+	top := m.topColumn()
 	if top == nil || !top.CanDrillInto() {
 		return nil
 	}
@@ -83,19 +82,19 @@ func (m *Model) drillSelected() tea.Cmd {
 func (m *Model) handleBack() tea.Cmd {
 	m.pendingSelect = nil
 	m.cancelPendingModal()
-	m.popTo(m.columns.Len() - 1)
+	m.popTo(len(m.columns) - 1)
 	return nil
 }
 
 // popTo closes the columns above depth, never the root, and detaches their
 // foreground loads.
 func (m *Model) popTo(depth int) {
-	for m.columns.Len() > max(depth, 1) {
-		col := m.columns.Pop()
-		if r, ok := m.resource(col.ContentID()); ok {
-			m.requests.stop(viewOwner(r))
-			m.updateResourceFeedback(r)
-		}
+	keep := max(depth, 1)
+	for len(m.columns) > keep {
+		col := m.columns[len(m.columns)-1]
+		m.columns = m.columns[:len(m.columns)-1]
+		m.requests.stop(viewOwner(col.collection))
+		m.updateResourceFeedback(col.collection)
 	}
 	m.updateLayout()
 }
@@ -104,8 +103,8 @@ func (m *Model) popTo(depth int) {
 // the load is final the item may still arrive, so a miss keeps waiting.
 func (m *Model) trySelect(key string, final bool) tea.Cmd {
 	p := m.pendingSelect
-	col := m.columns.Top()
-	if p == nil || p.key != key || col == nil || col.ContentID() != key {
+	col := m.topColumn()
+	if p == nil || p.key != key || col == nil || col.collection.Key() != key {
 		return nil
 	}
 	if !col.SetSelectedByID(p.id) {
@@ -128,17 +127,17 @@ func (m *Model) trySelect(key string, final bool) tea.Cmd {
 // Revalidate the navigation ancestry when an authoritative parent snapshot
 // changes. Retained columns cannot silently acquire a different parent.
 func (m *Model) pruneNavigation() {
-	for i := 1; i < m.columns.Len(); i++ {
-		r, exists := m.resource(m.columns.Get(i).ContentID())
+	for i := 1; i < len(m.columns); i++ {
+		r := m.columns[i].collection
 		expected := r.ID
 		if r.Kind == catalog.Playlists {
 			expected = playlistsLibraryID
 		}
-		parent := m.columns.Get(i - 1)
+		parent := m.columns[i-1]
 		if !parent.HasContent() {
 			continue
 		}
-		if exists && parent.SetSelectedByID(expected) {
+		if parent.SetSelectedByID(expected) {
 			continue
 		}
 		m.popTo(i)

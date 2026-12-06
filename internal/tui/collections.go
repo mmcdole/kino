@@ -13,19 +13,6 @@ func (m *Model) collection(r catalog.Collection) catalog.State {
 	return m.collections[r.Key()]
 }
 
-// track records a collection the model is about to request, so its feedback
-// and navigation can resolve it before the catalog publishes anything.
-func (m *Model) track(r catalog.Collection) {
-	st := m.collections[r.Key()]
-	st.Collection = r
-	m.collections[r.Key()] = st
-}
-
-func (m *Model) resource(key string) (catalog.Collection, bool) {
-	st, ok := m.collections[key]
-	return st.Collection, ok
-}
-
 // librariesKnown reports whether the model has a library list to check
 // library-scoped collections against.
 func (m *Model) librariesKnown() bool {
@@ -41,7 +28,6 @@ func (m *Model) loadResource(r catalog.Collection, policy catalog.Policy, backgr
 		return nil
 	}
 	req := m.requests.beginLoad(owner, r)
-	m.track(r)
 	m.updateResourceFeedback(r)
 	return loadCmd(m.catalog, req, policy)
 }
@@ -118,8 +104,8 @@ func (m *Model) project(r catalog.Collection, snapshot catalog.Snapshot) {
 		}
 		m.libraryColumn().ReplaceItems(media.LibraryItems(m.allLibraryEntries()))
 	} else {
-		for i := 0; i < m.columns.Len(); i++ {
-			if col := m.columns.Get(i); col.ContentID() == r.Key() {
+		for _, col := range m.columns {
+			if col.collection.Key() == r.Key() {
 				col.ReplaceItems(snapshot.Items)
 			}
 		}
@@ -146,9 +132,8 @@ func (m *Model) syncLibraries(policy catalog.Policy) tea.Cmd {
 }
 
 func (m *Model) topResource() (catalog.Collection, bool) {
-	if col := m.columns.Top(); col != nil {
-		r, ok := m.resource(col.ContentID())
-		return r, ok
+	if col := m.topColumn(); col != nil {
+		return col.collection, true
 	}
 	return catalog.Collection{}, false
 }
@@ -160,8 +145,8 @@ func (m *Model) resourceName(r catalog.Collection) string {
 	if r.Kind == catalog.Playlists {
 		return "playlists"
 	}
-	for i := 0; i < m.columns.Len(); i++ {
-		if col := m.columns.Get(i); col.ContentID() == r.Key() {
+	for _, col := range m.columns {
+		if col.collection.Key() == r.Key() {
 			return col.Title()
 		}
 	}
