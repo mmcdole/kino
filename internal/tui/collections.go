@@ -88,7 +88,7 @@ func (m *Model) applyState(st catalog.State) tea.Cmd {
 	}
 	changed := st.Known && (!prev.Known || st.Snapshot.Revision != prev.Snapshot.Revision)
 	if changed {
-		cmds = append(cmds, m.project(st.Snapshot))
+		m.project(st.Snapshot)
 	}
 	if r.Kind == catalog.Libraries && changed && (!prev.Known || st.Snapshot.Validated) {
 		if st.Snapshot.Validated {
@@ -108,7 +108,7 @@ func (m *Model) applyState(st catalog.State) tea.Cmd {
 
 // project shows a snapshot in every column displaying its collection and
 // feeds library contents to the search index.
-func (m *Model) project(snapshot catalog.Snapshot) tea.Cmd {
+func (m *Model) project(snapshot catalog.Snapshot) {
 	r := snapshot.Resource
 	if r.Kind == catalog.Libraries {
 		m.libraries = nil
@@ -126,13 +126,11 @@ func (m *Model) project(snapshot catalog.Snapshot) tea.Cmd {
 		}
 	}
 	if r.Kind == catalog.Movies || r.Kind == catalog.Shows || r.Kind == catalog.Mixed {
-		index := m.searchIndex
-		return func() tea.Msg {
-			index.ReplaceLibrary(r.LibraryID, snapshot.Revision, snapshot.Items)
-			return searchIndexChangedMsg{}
+		m.searchIndex.ReplaceLibrary(r.LibraryID, snapshot.Revision, snapshot.Items)
+		if m.overlay == overlaySearch {
+			m.refreshSearch()
 		}
 	}
-	return nil
 }
 
 // syncLibraries loads every library, and the playlists when the server has

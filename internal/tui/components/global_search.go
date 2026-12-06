@@ -16,16 +16,14 @@ import (
 
 // GlobalSearch is the fuzzy search modal component
 type GlobalSearch struct {
-	loading        bool
-	loadingVisible bool
-	resultsQuery   string
-	input          textinput.Model
-	results        []search.Result
-	cursor         int
-	offset         int
-	width          int
-	height         int
-	prevQuery      string
+	resultsQuery string
+	input        textinput.Model
+	results      []search.Result
+	cursor       int
+	offset       int
+	width        int
+	height       int
+	prevQuery    string
 }
 
 // NewGlobalSearch creates a new global search component
@@ -46,8 +44,6 @@ func NewGlobalSearch() GlobalSearch {
 
 // Reset clears the query and results and focuses the input.
 func (o *GlobalSearch) Reset() {
-	o.loading = false
-	o.loadingVisible = false
 	o.resultsQuery = ""
 	o.input.Focus()
 	o.input.SetValue("")
@@ -66,8 +62,6 @@ func (o *GlobalSearch) SetResults(results []search.Result) {
 	if o.resultsQuery == o.Query() && o.cursor < len(o.results) {
 		selected = &o.results[o.cursor].Entry
 	}
-	o.loading = false
-	o.loadingVisible = false
 	o.results = results
 	o.resultsQuery = o.Query()
 	o.cursor = 0
@@ -82,17 +76,6 @@ func (o *GlobalSearch) SetResults(results []search.Result) {
 		o.offset = 0
 	}
 	o.ensureVisible(o.layout().rows)
-}
-
-// SetLoading retains the displayed results until the pending query completes.
-func (o *GlobalSearch) SetLoading(loading bool) {
-	o.loading = loading
-	o.loadingVisible = false
-}
-
-// ShowLoading reveals activity only while a query remains pending.
-func (o *GlobalSearch) ShowLoading() {
-	o.loadingVisible = o.loading
 }
 
 // SetSize fits the input and result viewport to the terminal.
@@ -122,7 +105,7 @@ func (o *GlobalSearch) QueryChanged() bool {
 
 // Selected returns the selected result's Entry
 func (o GlobalSearch) Selected() *search.Entry {
-	if o.loading || len(o.results) == 0 || o.cursor >= len(o.results) {
+	if len(o.results) == 0 || o.cursor >= len(o.results) {
 		return nil
 	}
 	return &o.results[o.cursor].Entry
@@ -227,12 +210,10 @@ func (o GlobalSearch) View() string {
 		i := o.offset + row
 		lines[layout.header+row] = o.renderResult(o.results[i], i == o.cursor, layout.width)
 	}
-	if len(o.results) == 0 && o.Query() != "" && !o.loading && layout.rows > 0 {
+	if len(o.results) == 0 && o.Query() != "" && layout.rows > 0 {
 		lines[layout.header] = styles.DimStyle.Render("No matches found")
 	}
-	if o.loadingVisible {
-		lines[len(lines)-1] = styles.DimStyle.Render("Searching…")
-	} else if remaining := len(o.results) - (o.offset + layout.rows); remaining > 0 {
+	if remaining := len(o.results) - (o.offset + layout.rows); remaining > 0 {
 		lines[len(lines)-1] = styles.DimStyle.Render(fmt.Sprintf("... and %d more", remaining))
 	}
 	for i, line := range lines {
@@ -242,103 +223,56 @@ func (o GlobalSearch) View() string {
 	return styles.ModalStyle.Render(content)
 }
 
-// highlightMatches renders text with matched characters highlighted
-// Uses ANSI codes directly to avoid lipgloss padding issues
-func highlightMatches(text string, matchedIndexes []int, selected bool) string {
-	if len(matchedIndexes) == 0 {
-		if selected {
-			return styles.SelectedItemStyle.Render(text)
-		}
-		return styles.NormalItemStyle.Render(text)
-	}
+var (
+	searchNormalStyle         = lipgloss.NewStyle().Foreground(styles.LightGray)
+	searchMatchStyle          = lipgloss.NewStyle().Foreground(styles.PlexOrange).Bold(true)
+	searchSelectedNormalStyle = lipgloss.NewStyle().Foreground(styles.White).Background(styles.SlateLight)
+	searchSelectedMatchStyle  = lipgloss.NewStyle().Foreground(styles.PlexOrange).Background(styles.SlateLight).Bold(true)
+)
 
-	// Create a set of matched indexes for O(1) lookup
-	matchSet := make(map[int]bool)
+// highlightMatches renders text with matched characters highlighted.
+func highlightMatches(text string, matchedIndexes []int, selected bool) string {
+	normal, match := searchNormalStyle, searchMatchStyle
+	if selected {
+		normal, match = searchSelectedNormalStyle, searchSelectedMatchStyle
+	}
+	if len(matchedIndexes) == 0 {
+		return normal.Render(text)
+	}
+	matchSet := make(map[int]bool, len(matchedIndexes))
 	for _, idx := range matchedIndexes {
 		matchSet[idx] = true
 	}
 
-	// ANSI escape codes for inline styling (no padding)
-	// Orange/bold for matches, gray for normal text
-	const (
-		reset      = "\033[0m"
-		orange     = "\033[38;5;208m" // PlexOrange approximate
-		orangeBold = "\033[38;5;208;1m"
-		gray       = "\033[38;5;250m" // LightGray approximate
-		white      = "\033[38;5;255m"
-		bgSlate    = "\033[48;5;238m" // SlateLight approximate
-	)
-
-	var matchStart, matchEnd, normalStart, normalEnd string
-	if selected {
-		// Selected: white bg for normal, orange+bold+bg for match
-		normalStart = white + bgSlate
-		normalEnd = reset
-		matchStart = orangeBold + bgSlate
-		matchEnd = reset
-	} else {
-		// Not selected: gray for normal, orange+bold for match
-		normalStart = gray
-		normalEnd = reset
-		matchStart = orangeBold
-		matchEnd = reset
-	}
-
-	// Batch consecutive characters with the same style
 	var result strings.Builder
 	runes := []rune(text)
-	i := 0
-	for i < len(runes) {
+	for i := 0; i < len(runes); {
 		isMatch := matchSet[i]
-
-		// Collect consecutive characters with the same match state
-		var batch strings.Builder
+		start := i
 		for i < len(runes) && matchSet[i] == isMatch {
-			batch.WriteRune(runes[i])
 			i++
 		}
-
-		// Render the batch with ANSI codes
+		seg := string(runes[start:i])
 		if isMatch {
-			result.WriteString(matchStart)
-			result.WriteString(batch.String())
-			result.WriteString(matchEnd)
+			result.WriteString(match.Render(seg))
 		} else {
-			result.WriteString(normalStart)
-			result.WriteString(batch.String())
-			result.WriteString(normalEnd)
+			result.WriteString(normal.Render(seg))
 		}
 	}
-
 	return result.String()
 }
 
 func (o GlobalSearch) renderResult(result search.Result, selected bool, width int) string {
-	var badge string
-	switch result.Type {
-	case media.TypeMovie:
-		badge = "MOV"
-	case media.TypeShow:
+	badge := "MOV"
+	if result.Type == media.TypeShow {
 		badge = "SHOW"
-	case media.TypeEpisode:
-		badge = "EP"
 	}
 	prefix := styles.DimBadgeStyle.Render(badge) + " "
 	title := result.Title
-	matchedIndexes := result.MatchedIndexes
-	if item, ok := result.Item.(*media.Item); ok {
-		switch result.Type {
-		case media.TypeEpisode:
-			title = fmt.Sprintf("%s - %s %s", item.ShowTitle, episodeCode(*item), item.Title)
-			// Match positions refer to the indexed title, not the episode display label.
-			matchedIndexes = nil
-		case media.TypeMovie:
-			if item.Year > 0 {
-				title = fmt.Sprintf("%s (%d)", item.Title, item.Year)
-			}
-		}
+	if item, ok := result.Item.(*media.Item); ok && result.Type == media.TypeMovie && item.Year > 0 {
+		title = fmt.Sprintf("%s (%d)", item.Title, item.Year)
 	}
 	title = strings.NewReplacer("\n", " ", "\r", " ", "\t", " ").Replace(title)
 	title = styles.Truncate(title, max(1, width-lipgloss.Width(prefix)-2))
-	return prefix + highlightMatches(title, matchedIndexes, selected)
+	return prefix + highlightMatches(title, result.MatchedIndexes, selected)
 }

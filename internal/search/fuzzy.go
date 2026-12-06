@@ -1,228 +1,213 @@
 package search
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
-// fuzzyMatch represents a search match result
-type fuzzyMatch struct {
-	Index          int   // Index in source slice
-	Score          int   // Match score (lower = better)
-	MatchedIndexes []int // Character positions that matched (for highlighting)
+// Match is one title matched by MatchTitles, ordered best-first (lower Score is better).
+type Match struct {
+	Index          int
+	Score          int
+	MatchedIndexes []int // rune positions in the title for highlighting
 }
 
-// fuzzySearch performs token-based fuzzy matching optimized for media titles.
-//
-// Algorithm:
-//  1. Tokenize query into words
-//  2. For each query token, find the best match in the title
-//  3. All query tokens must match (AND semantics)
-//  4. Word order does not matter ("robot mr" matches "Mr. Robot")
-//  5. Typo tolerance based on token length
-//
-// Returns matches sorted by score (lower = better).
-func fuzzySearch(query string, titles []string) []fuzzyMatch {
-	query = strings.TrimSpace(query)
-	if query == "" {
+type token struct {
+	text  string
+	runes []rune
+	start int // rune offset in original title
+	end   int // exclusive rune offset
+}
+
+type preparedTitle struct {
+	lower  string
+	runes  []rune
+	tokens []token
+}
+
+func prepareTitle(title string) preparedTitle {
+	lower := strings.ToLower(title)
+	runes := []rune(lower)
+	return preparedTitle{
+		lower:  lower,
+		runes:  runes,
+		tokens: tokenizeRunes(runes),
+	}
+}
+
+// MatchTitles matches query against raw titles (e.g., in-column filtering),
+// returning results sorted best-first.
+func MatchTitles(query string, titles []string) []Match {
+	q := prepareQuery(query)
+	if len(q.tokens) == 0 {
 		return nil
 	}
-
-	queryTokens := tokenize(query)
-	if len(queryTokens) == 0 {
-		return nil
-	}
-
-	var matches []fuzzyMatch
-
+	var matches []Match
 	for i, title := range titles {
-		if match, ok := matchTitle(title, queryTokens, i); ok {
-			matches = append(matches, match)
+		if m, ok := matchPrepared(prepareTitle(title), q, i); ok {
+			matches = append(matches, m)
 		}
 	}
-
-	sortMatches(matches, titles)
+	sortMatches(matches, func(i int) int { return len(titles[i]) })
 	return matches
 }
 
-// token represents a word and its position in the original string
-type token struct {
-	Text  string // Lowercase text
-	Start int    // Start position in original string
-	End   int    // End position (exclusive) in original string
+// matchPreparedTitles matches query against pre-tokenized titles (used by Index).
+func matchPreparedTitles(query string, titles []preparedTitle) []Match {
+	q := prepareQuery(query)
+	if len(q.tokens) == 0 {
+		return nil
+	}
+	var matches []Match
+	for i := range titles {
+		if m, ok := matchPrepared(titles[i], q, i); ok {
+			matches = append(matches, m)
+		}
+	}
+	sortMatches(matches, func(i int) int { return len(titles[i].runes) })
+	return matches
 }
 
-// tokenize splits text into word tokens, tracking positions
-func tokenize(text string) []token {
-	var tokens []token
-	runes := []rune(strings.ToLower(text))
+type preparedQuery struct {
+	tokens   []token
+	subseq   []rune // non-space query runes for subsequence fallback
+}
 
+func prepareQuery(query string) preparedQuery {
+	query = strings.TrimSpace(strings.ToLower(query))
+	if query == "" {
+		return preparedQuery{}
+	}
+	runes := []rune(query)
+	var subseq []rune
+	for _, r := range runes {
+		if !unicode.IsSpace(r) {
+			subseq = append(subseq, r)
+		}
+	}
+	return preparedQuery{
+		tokens: tokenizeRunes(runes),
+		subseq: subseq,
+	}
+}
+
+func tokenizeRunes(runes []rune) []token {
+	var tokens []token
 	inWord := false
 	wordStart := 0
-
 	for i, r := range runes {
-		isWordChar := unicode.IsLetter(r) || unicode.IsDigit(r)
-
-		if isWordChar && !inWord {
-			// Starting a new word
-			wordStart = i
-			inWord = true
-		} else if !isWordChar && inWord {
-			// Ending a word
-			tokens = append(tokens, token{
-				Text:  string(runes[wordStart:i]),
-				Start: wordStart,
-				End:   i,
-			})
+		isWord := unicode.IsLetter(r) || unicode.IsDigit(r)
+		if isWord && !inWord {
+			wordStart, inWord = i, true
+		} else if !isWord && inWord {
+			tok := runes[wordStart:i]
+			tokens = append(tokens, token{text: string(tok), runes: tok, start: wordStart, end: i})
 			inWord = false
 		}
 	}
-
-	// Don't forget the last word if text doesn't end with separator
 	if inWord {
-		tokens = append(tokens, token{
-			Text:  string(runes[wordStart:]),
-			Start: wordStart,
-			End:   len(runes),
-		})
+		tok := runes[wordStart:]
+		tokens = append(tokens, token{text: string(tok), runes: tok, start: wordStart, end: len(runes)})
 	}
-
 	return tokens
 }
 
-// tokenMatch represents how a query token matched a title
-type tokenMatch struct {
-	Score          int   // Match quality (lower = better)
-	MatchedIndexes []int // Character positions in title that matched
+// matchPrepared tries word-level AND matching (order-independent, typo-tolerant)
+// and falls back to rune subsequence matching (e.g. "mrrbt" -> "Mr. Robot").
+func matchPrepared(pt preparedTitle, q preparedQuery, index int) (Match, bool) {
+	if m, ok := matchByTokens(pt, q.tokens, index); ok {
+		return m, true
+	}
+	if idxs, score, ok := matchSubsequence(q.subseq, pt.runes); ok {
+		return Match{Index: index, Score: score, MatchedIndexes: idxs}, true
+	}
+	return Match{}, false
 }
 
-// matchTitle attempts to match all query tokens against the title
-func matchTitle(title string, queryTokens []token, index int) (fuzzyMatch, bool) {
-	lowerTitle := strings.ToLower(title)
-	titleTokens := tokenize(title)
+func matchByTokens(pt preparedTitle, queryTokens []token, index int) (Match, bool) {
+	var usedStack [16]bool
+	var used []bool
+	if len(pt.tokens) <= len(usedStack) {
+		used = usedStack[:len(pt.tokens)]
+	} else {
+		used = make([]bool, len(pt.tokens))
+	}
 
-	// Track which title tokens have been used (each can only match one query token)
-	usedTitleTokens := make([]bool, len(titleTokens))
-
-	var allMatchedIndexes []int
+	var matched []int
 	totalScore := 0
+	for _, qt := range queryTokens {
+		bestScore, bestTok := -1, -1
+		var bestIdxs []int
 
-	// Each query token must find a match
-	for _, queryToken := range queryTokens {
-		bestMatch, bestTitleIdx := findBestTokenMatch(queryToken, titleTokens, lowerTitle, usedTitleTokens)
-
-		if bestMatch.Score < 0 {
-			// No match found for this query token
-			return fuzzyMatch{}, false
+		for i, tt := range pt.tokens {
+			if used[i] {
+				continue
+			}
+			score, idxs := matchToken(qt, tt)
+			if score >= 0 && (bestScore < 0 || score < bestScore) {
+				bestScore, bestTok, bestIdxs = score, i, idxs
+				if score == 0 {
+					break
+				}
+			}
 		}
-
-		// Mark this title token as used
-		if bestTitleIdx >= 0 {
-			usedTitleTokens[bestTitleIdx] = true
+		if bestScore < 0 {
+			if idx := strings.Index(pt.lower, qt.text); idx >= 0 {
+				runeStart := utf8.RuneCountInString(pt.lower[:idx])
+				bestScore = 150 + runeStart
+				bestIdxs = appendRange(nil, runeStart, runeStart+len(qt.runes))
+			} else {
+				return Match{}, false
+			}
 		}
-
-		totalScore += bestMatch.Score
-		allMatchedIndexes = append(allMatchedIndexes, bestMatch.MatchedIndexes...)
+		if bestTok >= 0 {
+			used[bestTok] = true
+		}
+		totalScore += bestScore
+		matched = append(matched, bestIdxs...)
 	}
 
-	// Bonus for matching more of the title (penalize titles with many extra words)
-	extraWords := len(titleTokens) - len(queryTokens)
-	if extraWords > 0 {
-		totalScore += extraWords * 5
+	if extra := len(pt.tokens) - len(queryTokens); extra > 0 {
+		totalScore += extra * 5
 	}
-
-	return fuzzyMatch{
-		Index:          index,
-		Score:          totalScore,
-		MatchedIndexes: dedupeAndSort(allMatchedIndexes),
-	}, true
+	slices.Sort(matched)
+	matched = slices.Compact(matched)
+	return Match{Index: index, Score: totalScore, MatchedIndexes: matched}, true
 }
 
-// findBestTokenMatch finds the best matching title token for a query token
-func findBestTokenMatch(queryToken token, titleTokens []token, lowerTitle string, usedTitleTokens []bool) (tokenMatch, int) {
-	bestMatch := tokenMatch{Score: -1}
-	bestTitleIdx := -1
-
-	// First, try to match against title tokens (word-level matching)
-	for i, titleToken := range titleTokens {
-		if usedTitleTokens[i] {
-			continue
-		}
-
-		match := matchTokenToToken(queryToken.Text, titleToken)
-		if match.Score >= 0 && (bestMatch.Score < 0 || match.Score < bestMatch.Score) {
-			bestMatch = match
-			bestTitleIdx = i
-		}
+func matchToken(qt, tt token) (int, []int) {
+	if qt.text == tt.text {
+		return 0, appendRange(nil, tt.start, tt.end)
 	}
-
-	// If no word-level match, try substring match anywhere in title
-	if bestMatch.Score < 0 {
-		if match := matchSubstring(queryToken.Text, lowerTitle); match.Score >= 0 {
-			bestMatch = match
-			bestTitleIdx = -1 // Not a specific token match
-		}
+	if strings.HasPrefix(tt.text, qt.text) {
+		return 10, appendRange(nil, tt.start, tt.start+len(qt.runes))
 	}
-
-	return bestMatch, bestTitleIdx
+	if strings.HasPrefix(qt.text, tt.text) {
+		return 20, appendRange(nil, tt.start, tt.end)
+	}
+	if idx := strings.Index(tt.text, qt.text); idx >= 0 {
+		runeOffset := utf8.RuneCountInString(tt.text[:idx])
+		start := tt.start + runeOffset
+		return 50 + runeOffset, appendRange(nil, start, start+len(qt.runes))
+	}
+	maxTypos := allowedTypos(len(qt.runes))
+	if maxTypos == 0 {
+		return -1, nil
+	}
+	diff := len(qt.runes) - len(tt.runes)
+	if diff < -maxTypos || diff > maxTypos {
+		return -1, nil
+	}
+	dist := levenshteinDistance(qt.runes, tt.runes, maxTypos)
+	if dist > maxTypos {
+		return -1, nil
+	}
+	return 100 + dist*20, levenshteinPositions(qt.runes, tt.runes, tt.start)
 }
 
-// matchTokenToToken matches a query token against a title token
-// Returns score < 0 if no match
-func matchTokenToToken(query string, titleToken token) tokenMatch {
-	title := titleToken.Text
-
-	// Exact match (best)
-	if query == title {
-		indexes := makeIndexRange(titleToken.Start, titleToken.End)
-		return tokenMatch{Score: 0, MatchedIndexes: indexes}
-	}
-
-	// Prefix match (very good)
-	if strings.HasPrefix(title, query) {
-		indexes := makeIndexRange(titleToken.Start, titleToken.Start+len([]rune(query)))
-		return tokenMatch{Score: 10, MatchedIndexes: indexes}
-	}
-
-	// Title token starts with query (query is prefix)
-	if strings.HasPrefix(query, title) {
-		// Query is longer than title token - partial match
-		indexes := makeIndexRange(titleToken.Start, titleToken.End)
-		return tokenMatch{Score: 20, MatchedIndexes: indexes}
-	}
-
-	// Substring match within the token
-	if idx := strings.Index(title, query); idx >= 0 {
-		start := titleToken.Start + idx
-		indexes := makeIndexRange(start, start+len([]rune(query)))
-		return tokenMatch{Score: 50 + idx, MatchedIndexes: indexes}
-	}
-
-	// Fuzzy match with typo tolerance
-	maxTypos := allowedTypos(len([]rune(query)))
-	if maxTypos > 0 {
-		dist, indexes := levenshteinWithPositions(query, title, titleToken.Start)
-		if dist <= maxTypos {
-			return tokenMatch{Score: 100 + dist*20, MatchedIndexes: indexes}
-		}
-	}
-
-	return tokenMatch{Score: -1}
-}
-
-// matchSubstring finds query as a substring anywhere in the title
-func matchSubstring(query string, lowerTitle string) tokenMatch {
-	if idx := strings.Index(lowerTitle, query); idx >= 0 {
-		// Convert byte index to rune index
-		runeIdx := len([]rune(lowerTitle[:idx]))
-		indexes := makeIndexRange(runeIdx, runeIdx+len([]rune(query)))
-		return tokenMatch{Score: 150 + runeIdx, MatchedIndexes: indexes}
-	}
-	return tokenMatch{Score: -1}
-}
-
-// allowedTypos returns the number of typos allowed based on word length
-// Industry standard: 1-3 chars = 0, 4-6 chars = 1, 7+ chars = 2
 func allowedTypos(length int) int {
 	switch {
 	case length <= 3:
@@ -234,124 +219,128 @@ func allowedTypos(length int) int {
 	}
 }
 
-// levenshteinWithPositions calculates Levenshtein distance and returns matched positions
-func levenshteinWithPositions(query, title string, titleOffset int) (int, []int) {
-	qRunes := []rune(query)
-	tRunes := []rune(title)
-
-	qLen := len(qRunes)
-	tLen := len(tRunes)
-
-	if qLen == 0 {
-		return tLen, nil
+// levenshteinDistance computes edit distance with early exit when > limit,
+// using stack storage for typical word lengths to avoid heap allocations.
+func levenshteinDistance(a, b []rune, limit int) int {
+	n, m := len(a), len(b)
+	var prevBuf, currBuf [64]int
+	var prev, curr []int
+	if m+1 <= len(prevBuf) {
+		prev, curr = prevBuf[:m+1], currBuf[:m+1]
+	} else {
+		prev, curr = make([]int, m+1), make([]int, m+1)
 	}
-	if tLen == 0 {
-		return qLen, nil
+	for j := 0; j <= m; j++ {
+		prev[j] = j
 	}
+	for i := 1; i <= n; i++ {
+		curr[0] = i
+		rowMin := i
+		for j := 1; j <= m; j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			v := min(prev[j]+1, curr[j-1]+1, prev[j-1]+cost)
+			curr[j] = v
+			if v < rowMin {
+				rowMin = v
+			}
+		}
+		if rowMin > limit {
+			return limit + 1
+		}
+		prev, curr = curr, prev
+	}
+	return prev[m]
+}
 
-	// Create distance matrix
-	matrix := make([][]int, qLen+1)
-	for i := range matrix {
-		matrix[i] = make([]int, tLen+1)
-		matrix[i][0] = i
+// levenshteinPositions backtracks matched/substituted positions for highlighting
+// (only called after levenshteinDistance confirms a match).
+func levenshteinPositions(qRunes, tRunes []rune, titleOffset int) []int {
+	qLen, tLen := len(qRunes), len(tRunes)
+	cols := tLen + 1
+	matrix := make([]int, (qLen+1)*cols)
+	for i := 0; i <= qLen; i++ {
+		matrix[i*cols] = i
 	}
 	for j := 0; j <= tLen; j++ {
-		matrix[0][j] = j
+		matrix[j] = j
 	}
-
-	// Fill the matrix
 	for i := 1; i <= qLen; i++ {
 		for j := 1; j <= tLen; j++ {
 			cost := 1
 			if qRunes[i-1] == tRunes[j-1] {
 				cost = 0
 			}
-
-			matrix[i][j] = min(
-				matrix[i-1][j]+1,      // deletion
-				matrix[i][j-1]+1,      // insertion
-				matrix[i-1][j-1]+cost, // substitution
+			matrix[i*cols+j] = min(
+				matrix[(i-1)*cols+j]+1,
+				matrix[i*cols+j-1]+1,
+				matrix[(i-1)*cols+j-1]+cost,
 			)
 		}
 	}
 
-	distance := matrix[qLen][tLen]
-
-	// Backtrack to find matched positions
-	var matched []int
+	matched := make([]int, 0, min(qLen, tLen))
 	i, j := qLen, tLen
 	for i > 0 && j > 0 {
-		if qRunes[i-1] == tRunes[j-1] {
-			matched = append([]int{titleOffset + j - 1}, matched...)
+		diag := matrix[(i-1)*cols+j-1]
+		up := matrix[(i-1)*cols+j]
+		left := matrix[i*cols+j-1]
+		if qRunes[i-1] == tRunes[j-1] || (diag <= up && diag <= left) {
+			matched = append(matched, titleOffset+j-1)
 			i--
 			j--
-		} else if matrix[i-1][j-1] <= matrix[i-1][j] && matrix[i-1][j-1] <= matrix[i][j-1] {
-			// Substitution - still mark the position as "matched" for highlighting
-			matched = append([]int{titleOffset + j - 1}, matched...)
-			i--
-			j--
-		} else if matrix[i-1][j] < matrix[i][j-1] {
-			// Deletion from query
+		} else if up < left {
 			i--
 		} else {
-			// Insertion into query
 			j--
 		}
 	}
-
-	return distance, matched
+	slices.Reverse(matched)
+	return matched
 }
 
-// makeIndexRange creates a slice of consecutive integers [start, end)
-func makeIndexRange(start, end int) []int {
-	indexes := make([]int, end-start)
-	for i := range indexes {
-		indexes[i] = start + i
+// matchSubsequence matches all query runes in order inside title runes.
+func matchSubsequence(query, title []rune) ([]int, int, bool) {
+	if len(query) == 0 || len(query) > len(title) {
+		return nil, 0, false
 	}
-	return indexes
-}
-
-// dedupeAndSort removes duplicates and sorts indexes
-func dedupeAndSort(indexes []int) []int {
-	if len(indexes) == 0 {
-		return indexes
+	var stack [32]int
+	var idxs []int
+	if len(query) <= len(stack) {
+		idxs = stack[:0]
+	} else {
+		idxs = make([]int, 0, len(query))
 	}
-
-	seen := make(map[int]bool)
-	var result []int
-	for _, idx := range indexes {
-		if !seen[idx] {
-			seen[idx] = true
-			result = append(result, idx)
+	qi := 0
+	for ti, r := range title {
+		if r == query[qi] {
+			idxs = append(idxs, ti)
+			qi++
+			if qi == len(query) {
+				out := slices.Clone(idxs)
+				spread := out[len(out)-1] - out[0] + 1 - len(query)
+				return out, 250 + spread + out[0], true
+			}
 		}
 	}
-
-	// Simple insertion sort
-	for i := 1; i < len(result); i++ {
-		j := i
-		for j > 0 && result[j] < result[j-1] {
-			result[j], result[j-1] = result[j-1], result[j]
-			j--
-		}
-	}
-
-	return result
+	return nil, 0, false
 }
 
-// sortMatches sorts by score (lower = better), then by title length
-func sortMatches(matches []fuzzyMatch, titles []string) {
-	for i := 1; i < len(matches); i++ {
-		j := i
-		for j > 0 && compareFuzzyMatches(matches[j], matches[j-1], titles) {
-			matches[j], matches[j-1] = matches[j-1], matches[j]
-			j--
-		}
+func appendRange(dst []int, start, end int) []int {
+	for i := start; i < end; i++ {
+		dst = append(dst, i)
 	}
+	return dst
 }
 
-func compareFuzzyMatches(a, b fuzzyMatch, titles []string) bool {
-	if a.Score != b.Score {
-		return a.Score < b.Score
-	}
-	return len(titles[a.Index]) < len(titles[b.Index])
+func sortMatches(matches []Match, titleLen func(int) int) {
+	slices.SortFunc(matches, func(a, b Match) int {
+		return cmp.Or(
+			cmp.Compare(a.Score, b.Score),
+			cmp.Compare(titleLen(a.Index), titleLen(b.Index)),
+			cmp.Compare(a.Index, b.Index),
+		)
+	})
 }

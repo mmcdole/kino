@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/sahilm/fuzzy"
+	"github.com/mmcdole/kino/internal/search"
 )
 
 // listView is a list's view state: which items are shown, in what order, and
@@ -75,9 +75,9 @@ func (v *listView) rebuild() {
 	}
 	titles := make([]string, len(order))
 	for i, idx := range order {
-		titles[i] = strings.ToLower(keys[idx].Title)
+		titles[i] = keys[idx].Title
 	}
-	matches := fuzzy.Find(strings.ToLower(v.query), titles)
+	matches := search.MatchTitles(v.query, titles)
 	v.visible = make([]int, len(matches))
 	for i, match := range matches {
 		v.visible[i] = order[match.Index]

@@ -370,20 +370,19 @@ func (m *Model) handleGlobalSearchInput(msg tea.KeyMsg) tea.Cmd {
 	var cmd tea.Cmd
 	var outcome components.Outcome
 	m.globalSearch, cmd, outcome = m.globalSearch.Update(msg)
-	cmds := []tea.Cmd{cmd}
 	switch outcome {
 	case components.Cancel:
-		m.closeSearch()
+		m.overlay = overlayNone
 	case components.Submit:
 		result := m.globalSearch.Selected()
-		m.closeSearch()
-		cmds = append(cmds, m.navigateToSearchResult(*result))
+		m.overlay = overlayNone
+		return tea.Batch(cmd, m.navigateToSearchResult(*result))
 	default:
 		if m.globalSearch.QueryChanged() {
-			cmds = append(cmds, m.scheduleSearch())
+			m.refreshSearch()
 		}
 	}
-	return tea.Batch(cmds...)
+	return cmd
 }
 
 // handleSortModalInput handles input while the sort modal is open

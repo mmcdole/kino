@@ -3,7 +3,6 @@ package tui
 import (
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/search"
 )
 
 // statesMsg carries collection states published by the catalog.
@@ -37,13 +36,3 @@ type showLoadingMsg struct {
 	Attempt uint64
 }
 type logoutCompleteMsg struct{ Error error }
-type searchDebounceMsg struct {
-	Seq   uint64
-	Query string
-}
-type showSearchLoadingMsg struct{ Seq uint64 }
-type searchResultsMsg struct {
-	Request request
-	Results []search.Result
-}
-type searchIndexChangedMsg struct{}

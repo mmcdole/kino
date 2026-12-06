@@ -1,0 +1,72 @@
+package search
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/mmcdole/kino/internal/media"
+)
+
+func TestMatchTitlesQualityAndUTF8(t *testing.T) {
+	titles := []string{
+		"Mr. Robot",
+		"Inception",
+		"Amélie",
+		"Breaking Bad",
+		"The Dark Knight",
+	}
+
+	t.Run("word order independent", func(t *testing.T) {
+		got := MatchTitles("robot mr", titles)
+		if len(got) == 0 || titles[got[0].Index] != "Mr. Robot" {
+			t.Fatalf("got %+v, want Mr. Robot", got)
+		}
+	})
+
+	t.Run("typo tolerance", func(t *testing.T) {
+		got := MatchTitles("incpetion", titles)
+		if len(got) == 0 || titles[got[0].Index] != "Inception" {
+			t.Fatalf("got %+v, want Inception", got)
+		}
+	})
+
+	t.Run("subsequence fallback", func(t *testing.T) {
+		got := MatchTitles("mrrbt", titles)
+		if len(got) == 0 || titles[got[0].Index] != "Mr. Robot" {
+			t.Fatalf("got %+v, want Mr. Robot", got)
+		}
+	})
+
+	t.Run("UTF-8 substring highlights use rune offsets", func(t *testing.T) {
+		// "Amélie" runes: 0:A, 1:m, 2:é (2 bytes!), 3:l, 4:i, 5:e
+		got := MatchTitles("lie", titles)
+		if len(got) != 1 || titles[got[0].Index] != "Amélie" {
+			t.Fatalf("got %+v, want Amélie", got)
+		}
+		want := []int{3, 4, 5}
+		if !slices.Equal(got[0].MatchedIndexes, want) {
+			t.Fatalf("MatchedIndexes = %v, want %v", got[0].MatchedIndexes, want)
+		}
+	})
+}
+
+func BenchmarkSearch10kTitles(b *testing.B) {
+	ix := NewIndex()
+	items := make([]media.ListItem, 10000)
+	words := []string{"The", "Dark", "Knight", "Blade", "Runner", "Star", "Wars", "Matrix", "Dune", "Alien", "Amélie", "Robot", "Inception", "Interstellar", "Severance", "Breaking", "Bad", "Solaris", "Arrival", "Drive"}
+	for i := range items {
+		title := fmt.Sprintf("%s %s %s %d", words[i%len(words)], words[(i*3+7)%len(words)], words[(i*5+11)%len(words)], i)
+		items[i] = &media.Item{ID: fmt.Sprintf("m%d", i), Title: title, Type: media.TypeMovie}
+	}
+	ix.ReplaceLibrary("movies", 1, items)
+	libs := []media.Library{{ID: "movies"}}
+
+	for _, query := range []string{"incpetion", "robot dark", "mrrbt", "a"} {
+		b.Run(query, func(b *testing.B) {
+			for b.Loop() {
+				_ = ix.Search(query, libs)
+			}
+		})
+	}
+}

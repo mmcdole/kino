@@ -15,8 +15,18 @@ import (
 	"github.com/mmcdole/kino/internal/store"
 )
 
-func TestGlobalSearchRapidTypingKeepsModalAndResultsStable(t *testing.T) {
+func TestGlobalSearchTypingUpdatesImmediatelyAndStaysAnchored(t *testing.T) {
 	m := updateModel(testModel(t), tea.WindowSizeMsg{Width: 120, Height: 40})
+	r := catalog.LibraryResource(m.libraries[0])
+	items := make([]media.ListItem, 15)
+	for i := range items {
+		title := fmt.Sprintf("Movie %02d", i)
+		items[i] = &media.Item{ID: title, Title: title, Type: media.TypeMovie}
+	}
+	st := state(r, 1)
+	st.Snapshot.Items = items
+	m = publish(m, st)
+
 	m.handleGlobalSearch()
 	position := func() int { return strings.Index(ansi.Strip(m.View()), "Global Search") }
 	anchor := position()
@@ -26,62 +36,31 @@ func TestGlobalSearchRapidTypingKeepsModalAndResultsStable(t *testing.T) {
 			t.Fatal("search modal moved as the query changed")
 		}
 	}
-	results := func(prefix string, n int) []search.Result {
-		items := make([]search.Result, n)
-		for i := range items {
-			title := fmt.Sprintf("%s %02d", prefix, i)
-			items[i] = search.Result{Entry: search.Entry{Item: &media.Item{ID: title, Title: title}, Title: title, LibraryID: "a"}}
-		}
-		return items
-	}
-	typeQuery := func(value string) {
-		m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(value)})
-		assertStable()
-	}
-	startQuery := func() request {
-		m = updateModel(m, searchDebounceMsg{Seq: m.searchSeq, Query: m.globalSearch.Query()})
-		return m.requests.active["search"]
+
+	m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("mov")})
+	assertStable()
+	if m.globalSearch.ResultCount() != 15 || !strings.Contains(ansi.Strip(m.View()), "Movie 00") {
+		t.Fatalf("expected immediate results, got count=%d", m.globalSearch.ResultCount())
 	}
 
-	typeQuery("m")
-	first := startQuery()
-	m = updateModel(m, searchResultsMsg{Request: first, Results: results("Movie", 15)})
+	// Background snapshot arrival updates an open search in place.
+	updated := state(r, 2)
+	updated.Snapshot.Items = []media.ListItem{&media.Item{ID: "mv", Title: "Movie Updated", Type: media.TypeMovie}}
+	m = publish(m, updated)
 	assertStable()
-	typeQuery("o")
-	oldSeq := m.searchSeq
-	old := startQuery()
-	typeQuery("v")
-	m = updateModel(m, showSearchLoadingMsg{Seq: oldSeq})
-	m = updateModel(m, searchResultsMsg{Request: old, Results: results("Obsolete", 1)})
-	if strings.Contains(m.View(), "Searching") || strings.Contains(m.View(), "Obsolete") || !strings.Contains(m.View(), "Movie 00") {
-		t.Fatal("stale search messages flashed or replaced retained results")
+	if !strings.Contains(ansi.Strip(m.View()), "Movie Updated") {
+		t.Fatal("open search did not refresh when library snapshot arrived")
 	}
-	m = updateModel(m, tea.KeyMsg{Type: tea.KeyEnter})
-	if m.overlay != overlaySearch {
-		t.Fatal("Enter activated a result while the query was pending")
-	}
-	current := startQuery()
-	m = updateModel(m, showSearchLoadingMsg{Seq: m.searchSeq})
-	if !strings.Contains(m.View(), "Searching") || !strings.Contains(m.View(), "Movie 00") {
-		t.Fatal("slow query did not retain results alongside activity feedback")
-	}
-	assertStable()
-	m = updateModel(m, searchResultsMsg{Request: current, Results: results("Current", 1)})
-	m = updateModel(m, showSearchLoadingMsg{Seq: m.searchSeq})
-	if strings.Contains(m.View(), "Searching") || !strings.Contains(m.View(), "Current 00") {
-		t.Fatal("completed query did not settle")
-	}
-	assertStable()
+
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyCtrlU})
 	assertStable()
 	if m.globalSearch.ResultCount() != 0 || m.globalSearch.Query() != "" {
 		t.Fatal("clearing the query left old results")
 	}
+
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyEsc})
-	m = updateModel(m, showSearchLoadingMsg{Seq: m.searchSeq - 1})
-	m = updateModel(m, searchResultsMsg{Request: current, Results: results("Late", 10)})
-	if m.overlay == overlaySearch || m.globalSearch.ResultCount() != 0 {
-		t.Fatal("late messages changed a closed search")
+	if m.overlay == overlaySearch {
+		t.Fatal("Esc did not close search")
 	}
 }
 

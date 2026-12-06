@@ -9,7 +9,6 @@ require (
 	github.com/charmbracelet/x/ansi v0.10.1
 	github.com/getkin/kin-openapi v0.147.0
 	github.com/mattn/go-runewidth v0.0.16
-	github.com/sahilm/fuzzy v0.1.1
 	go.yaml.in/yaml/v3 v3.0.4
 	golang.org/x/term v0.39.0
 )

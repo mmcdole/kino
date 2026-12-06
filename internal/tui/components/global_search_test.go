@@ -40,28 +40,10 @@ func TestSearchModalStaysAnchoredAcrossResultStates(t *testing.T) {
 	for _, count := range []int{1, 10, 15, 0} {
 		m.input.SetValue("movie")
 		m.SetResults(searchResults(count))
-		for _, pending := range []bool{false, true} {
-			m.SetLoading(pending)
-			r, c := searchTitlePosition(t, lipgloss.Place(120, 40, lipgloss.Center, lipgloss.Center, m.View()))
-			if r != row || c != col {
-				t.Errorf("%d results, pending=%v: modal moved from (%d,%d) to (%d,%d)", count, pending, row, col, r, c)
-			}
+		r, c := searchTitlePosition(t, lipgloss.Place(120, 40, lipgloss.Center, lipgloss.Center, m.View()))
+		if r != row || c != col {
+			t.Errorf("%d results: modal moved from (%d,%d) to (%d,%d)", count, row, col, r, c)
 		}
-	}
-}
-
-func TestSearchRetainsResultsWhilePendingWithoutActivatingThem(t *testing.T) {
-	m := NewGlobalSearch()
-	m.Reset()
-	m.SetSize(80, 24)
-	m.SetResults(searchResults(3))
-	m.SetLoading(true)
-	if !strings.Contains(ansi.Strip(m.View()), "Movie 00") {
-		t.Fatal("typing erased the previous results")
-	}
-	_, _, outcome := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if outcome == Submit || m.Selected() != nil {
-		t.Fatal("pending results can be activated for a different query")
 	}
 }
 
@@ -93,35 +75,13 @@ func TestSearchScrollingSurvivesResizeAndReindex(t *testing.T) {
 	if !strings.Contains(ansi.Strip(m.View()), "Movie 15") {
 		t.Fatal("resize scrolled the selection out of view")
 	}
-	m.SetLoading(true)
 	m.SetResults(append(results[10:], results[:10]...))
 	if m.Selected() == nil || m.Selected().Item.GetID() != "Movie 15" || !strings.Contains(ansi.Strip(m.View()), "Movie 15") {
 		t.Fatal("reindex changed the selection or scrolled it out of view")
 	}
 	m.input.SetValue("different")
-	m.SetLoading(true)
 	m.SetResults(results)
 	if m.Selected().Item.GetID() != "Movie 00" {
 		t.Fatal("a different query did not select its best match")
-	}
-}
-
-func TestSearchActivityDoesNotFlashForCompletedQueries(t *testing.T) {
-	m := NewGlobalSearch()
-	m.Reset()
-	m.SetSize(80, 24)
-	m.input.SetValue("movie")
-	m.SetLoading(true)
-	if strings.Contains(m.View(), "Searching") || strings.Contains(m.View(), "No matches") {
-		t.Fatal("pending query immediately displayed transient feedback")
-	}
-	m.ShowLoading()
-	if !strings.Contains(m.View(), "Searching") {
-		t.Fatal("slow query has no activity feedback")
-	}
-	m.SetResults(nil)
-	m.ShowLoading()
-	if strings.Contains(m.View(), "Searching") || !strings.Contains(m.View(), "No matches") {
-		t.Fatal("late indicator obscured a completed query")
 	}
 }

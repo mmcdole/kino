@@ -73,7 +73,6 @@ type Model struct {
 
 	notice        notice
 	noticeSeq     int
-	searchSeq     uint64
 	pendingSelect *pendingSelect
 	confirmDelete *media.Playlist // the playlist overlayConfirmDelete asks about
 
@@ -187,25 +186,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.updateResourceFeedback(st.Resource)
 		}
 		return nil
-	case searchDebounceMsg:
-		return m.runSearch(msg)
-	case showSearchLoadingMsg:
-		if m.overlay == overlaySearch && msg.Seq == m.searchSeq {
-			m.globalSearch.ShowLoading()
-		}
-		return nil
-	case searchResultsMsg:
-		m.showSearchResults(msg)
-		return nil
 	case summaryDebounceMsg:
 		return m.startSummary(msg)
 	case summaryMsg:
 		m.finishSummary(msg)
-		return nil
-	case searchIndexChangedMsg:
-		if m.overlay == overlaySearch {
-			return m.scheduleSearch()
-		}
 		return nil
 	}
 	// Bubble Tea text-input cursor messages belong to the open overlay too.

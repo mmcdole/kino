@@ -1,7 +1,6 @@
 package search
 
 import (
-	"context"
 	"testing"
 
 	"github.com/mmcdole/kino/internal/media"
@@ -13,11 +12,11 @@ func TestIndexRejectsStaleUpdates(t *testing.T) {
 	index.ReplaceLibrary("lib", 2, []media.ListItem{&media.Show{ID: "show", Title: "Duplicate"}})
 	index.ReplaceLibrary("lib", 1, []media.ListItem{&media.Show{ID: "show", Title: "Obsolete"}})
 	libs := []media.Library{{ID: "lib"}}
-	found := index.Search(context.Background(), "Current", libs)
+	found := index.Search("Current", libs)
 	if len(found) != 1 || found[0].Type != media.TypeShow || found[0].Item.GetTitle() != "Current" {
 		t.Fatal("new snapshot lost from index")
 	}
-	if removed := index.Search(context.Background(), "Current", nil); len(removed) != 0 {
+	if removed := index.Search("Current", nil); len(removed) != 0 {
 		t.Fatal("removed library remained searchable")
 	}
 }
