@@ -1,3 +1,5 @@
+// Package catalog owns collection state, freshness, shared server fetches,
+// pagination, and remote mutations reconciled with the local cache.
 package catalog
 
 import (
@@ -10,6 +12,40 @@ import (
 	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/media"
 )
+
+// Catalog owns every collection's cached snapshot, server fetch and published
+// state, and applies writes to the server and the cache.
+type Catalog struct {
+	backend        Backend
+	playlists      PlaylistBackend // nil when the server has none
+	summaryBackend SummaryBackend  // nil when listings carry summaries
+	cache          Cache
+	ctx            context.Context
+	cancel         context.CancelFunc
+	wg             sync.WaitGroup
+	mu             sync.Mutex // request ownership and revisions; never held across I/O
+	commit         sync.Mutex // orders cache writes: fetch commits and mutation reconciliation
+	mutations      chan struct{}
+	collections    map[string]*trackedCollection
+	changed        map[string]struct{} // keys published since the last Updates
+	signal         chan struct{}
+	now            func() time.Time
+}
+
+// New starts a catalog whose work ends when ctx is done or Close is called.
+func New(ctx context.Context, backend Backend, store Cache) *Catalog {
+	ctx, cancel := context.WithCancel(ctx)
+	playlists, _ := backend.(PlaylistBackend)
+	summaryBackend, _ := backend.(SummaryBackend)
+	return &Catalog{
+		backend: backend, playlists: playlists, summaryBackend: summaryBackend, cache: store, ctx: ctx, cancel: cancel,
+		mutations:   make(chan struct{}, 1),
+		collections: make(map[string]*trackedCollection),
+		changed:     make(map[string]struct{}),
+		signal:      make(chan struct{}, 1),
+		now:         time.Now,
+	}
+}
 
 // Policy says how much Load trusts cached data.
 type Policy uint8
@@ -33,136 +69,29 @@ const MaxAge = 5 * time.Minute
 // MaxAge has passed, so watch state stays current where it is shown.
 const ContentMaxAge = 24 * time.Hour
 
-// flight is one server fetch, shared by every Load waiting on it.
-type flight struct {
-	resource    Resource
-	ctx         context.Context
-	cancel      context.CancelFunc
-	done        chan struct{}
-	subscribers int
-	result      Snapshot
-	err         error
-}
-
-// Service owns every collection's cached snapshot, server fetch and
-// published state, and applies writes to the server and the cache.
-type Service struct {
-	backend        Backend
-	playlists      PlaylistBackend // nil when the server has none
-	summaryBackend SummaryBackend  // nil when listings carry summaries
-	cache          Cache
-	ctx            context.Context
-	cancel         context.CancelFunc
-	wg             sync.WaitGroup
-	mu             sync.Mutex // request ownership and revisions; never held across I/O
-	commit         sync.Mutex // orders cache writes: fetch commits and mutation reconciliation
-	mutations      chan struct{}
-	collections    map[string]*collection
-	changed        map[string]struct{} // keys published since the last Updates
-	signal         chan struct{}
-	now            func() time.Time
-}
-
-// collection is everything the catalog tracks about one collection key.
-// Entries are never removed, so a pointer stays valid; fields are guarded by
-// s.mu.
-type collection struct {
-	key       string
-	resource  Resource // as last requested, with the newest known version
-	requested bool     // Load has asked for it in this session
-	flight    *flight  // the in-flight server fetch, if any
-	revision  uint64   // advanced by every fetch commit and write fence
-	state     State    // last published
-	published bool
-}
-
-// track returns key's collection, creating it on first use. Callers hold s.mu.
-func (s *Service) track(key string) *collection {
-	c := s.collections[key]
-	if c == nil {
-		c = &collection{key: key}
-		s.collections[key] = c
-	}
-	return c
-}
-
-// cancelFlight stops the in-flight fetch, if any, and reports whether there
-// was one.
-func (c *collection) cancelFlight() bool {
-	if c.flight == nil {
-		return false
-	}
-	c.flight.cancel()
-	c.flight = nil
-	return true
-}
-
-// fence cancels the in-flight fetch and advances the revision, so a response
-// fetched before a write cannot undo it. It returns the new revision.
-func (c *collection) fence() uint64 {
-	c.cancelFlight()
-	c.revision++
-	return c.revision
-}
-
 // HasPlaylists reports whether the server has playlists.
-func (s *Service) HasPlaylists() bool { return s.playlists != nil }
-
-// NewService starts a catalog whose work ends when ctx is done or Close is
-// called.
-func NewService(ctx context.Context, backend Backend, cache Cache) *Service {
-	ctx, cancel := context.WithCancel(ctx)
-	playlists, _ := backend.(PlaylistBackend)
-	summaryBackend, _ := backend.(SummaryBackend)
-	return &Service{
-		backend: backend, playlists: playlists, summaryBackend: summaryBackend, cache: cache, ctx: ctx, cancel: cancel,
-		mutations:   make(chan struct{}, 1),
-		collections: make(map[string]*collection),
-		changed:     make(map[string]struct{}),
-		signal:      make(chan struct{}, 1),
-		now:         time.Now,
-	}
-}
+func (s *Catalog) HasPlaylists() bool { return s.playlists != nil }
 
 // Close cancels outstanding I/O before the caller closes the cache.
-func (s *Service) Close() {
+func (s *Catalog) Close() {
 	s.mu.Lock()
 	s.cancel()
 	s.mu.Unlock()
 	s.wg.Wait()
 }
 
-func (s *Service) fresh(r Resource, entry cache.Entry) bool {
-	return s.younger(r, entry, MaxAge)
-}
-
-// countCheckable reports whether revalidation may confirm a library's cached
-// item list by its count instead of downloading it again.
-func (s *Service) countCheckable(r Resource, entry cache.Entry) bool {
-	switch r.Kind {
-	case Movies, Shows, Mixed:
-		return s.younger(r, entry, ContentMaxAge)
-	}
-	return false
-}
-
-func (s *Service) younger(r Resource, entry cache.Entry, limit time.Duration) bool {
-	age := s.now().Sub(entry.FetchedAt)
-	return !entry.FetchedAt.IsZero() && age >= 0 && age < limit && (r.Version == 0 || entry.Version == r.Version)
-}
-
 // Load is the single browsing path. Cached data, foreground loads, startup
 // sync, and explicit refresh use the same ownership and persistence rules.
 // It returns when the collection settles; every intermediate state, including
 // cached data shown while the server is asked, is published through Updates.
-func (s *Service) Load(ctx context.Context, r Resource, policy Policy) (Snapshot, error) {
+func (s *Catalog) Load(ctx context.Context, col Collection, policy Policy) (Snapshot, error) {
 	ctx, finish, err := s.operation(ctx, 0)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	defer finish()
 
-	key := r.Key()
+	key := col.Key()
 	for {
 		s.mu.Lock()
 		if err := s.stopped(ctx); err != nil {
@@ -170,10 +99,10 @@ func (s *Service) Load(ctx context.Context, r Resource, policy Policy) (Snapshot
 			return Snapshot{}, err
 		}
 		c := s.track(key)
-		if c.requested && c.resource.Version > r.Version {
-			r.Version = c.resource.Version
+		if c.requested && c.collection.Version > col.Version {
+			col.Version = c.collection.Version
 		}
-		c.resource, c.requested = r, true
+		c.collection, c.requested = col, true
 		if !c.state.Known {
 			// Cold read from disk outside s.mu; fence against concurrent writes.
 			revision := c.revision
@@ -189,17 +118,16 @@ func (s *Service) Load(ctx context.Context, r Resource, policy Policy) (Snapshot
 				return Snapshot{}, err
 			}
 			if ok {
-				s.accept(Snapshot{Resource: r, Entry: entry, Revision: c.revision, Stale: !s.fresh(r, entry)})
+				s.accept(col, Snapshot{Entry: entry, Revision: c.revision, Stale: !s.fresh(col, entry)})
 			}
 		}
 		ok := c.state.Known
 		var cached Snapshot
 		if ok {
 			cached = c.state.Snapshot
-			cached.Resource = r
-			cached.Stale = cached.Stale || !s.fresh(r, cached.Entry)
+			cached.Stale = cached.Stale || !s.fresh(col, cached.Entry)
 		}
-		if old := c.flight; old != nil && (policy == Refresh || old.resource.Version != r.Version) {
+		if old := c.flight; old != nil && (policy == Refresh || old.collection.Version != col.Version) {
 			c.cancelFlight()
 		}
 		current := c.flight
@@ -208,12 +136,12 @@ func (s *Service) Load(ctx context.Context, r Resource, policy Policy) (Snapshot
 			return cached, nil
 		}
 		if current == nil {
-			workCtx, cancel := context.WithTimeout(s.ctx, r.Timeout())
-			current = &flight{resource: r, ctx: workCtx, cancel: cancel, done: make(chan struct{})}
+			workCtx, cancel := context.WithTimeout(s.ctx, col.Timeout())
+			current = &flight{collection: col, ctx: workCtx, cancel: cancel, done: make(chan struct{})}
 			c.flight = current
 			s.startAttempt(c)
 			s.wg.Add(1)
-			go s.run(c, r, current, cached, policy == Revalidate && ok && s.countCheckable(r, cached.Entry))
+			go s.run(c, col, current, cached, policy == Revalidate && ok && s.countCheckable(col, cached.Entry))
 		}
 		current.subscribers++
 		s.mu.Unlock()
@@ -241,10 +169,82 @@ func (s *Service) Load(ctx context.Context, r Resource, policy Policy) (Snapshot
 	}
 }
 
-// stopped reports why work under ctx must end: the service closed or the
-// caller gave up. The service context is checked first because ctx learns of
+// flight is one server fetch, shared by every Load waiting on it.
+type flight struct {
+	collection  Collection
+	ctx         context.Context
+	cancel      context.CancelFunc
+	done        chan struct{}
+	subscribers int
+	result      Snapshot
+	err         error
+}
+
+// trackedCollection is everything the catalog tracks about one collection key.
+// Entries are never removed, so a pointer stays valid; fields are guarded by
+// s.mu.
+type trackedCollection struct {
+	key        string
+	collection Collection // as last requested, with the newest known version
+	requested  bool       // Load has asked for it in this session
+	flight     *flight    // the in-flight server fetch, if any
+	revision   uint64     // advanced by every fetch commit and write fence
+	state      State      // last published
+	published  bool
+}
+
+// track returns key's collection, creating it on first use. Callers hold s.mu.
+func (s *Catalog) track(key string) *trackedCollection {
+	c := s.collections[key]
+	if c == nil {
+		c = &trackedCollection{key: key}
+		s.collections[key] = c
+	}
+	return c
+}
+
+// cancelFlight stops the in-flight fetch, if any, and reports whether there
+// was one.
+func (c *trackedCollection) cancelFlight() bool {
+	if c.flight == nil {
+		return false
+	}
+	c.flight.cancel()
+	c.flight = nil
+	return true
+}
+
+// fence cancels the in-flight fetch and advances the revision, so a response
+// fetched before a write cannot undo it. It returns the new revision.
+func (c *trackedCollection) fence() uint64 {
+	c.cancelFlight()
+	c.revision++
+	return c.revision
+}
+
+func (s *Catalog) fresh(col Collection, entry cache.Entry) bool {
+	return s.younger(col, entry, MaxAge)
+}
+
+// countCheckable reports whether revalidation may confirm a library's cached
+// item list by its count instead of downloading it again.
+func (s *Catalog) countCheckable(col Collection, entry cache.Entry) bool {
+	switch col.Kind {
+	case Movies, Shows, Mixed:
+		return s.younger(col, entry, ContentMaxAge)
+	}
+	return false
+}
+
+func (s *Catalog) younger(col Collection, entry cache.Entry, limit time.Duration) bool {
+	age := s.now().Sub(entry.FetchedAt)
+	return !entry.FetchedAt.IsZero() && age >= 0 && age < limit && (col.Version == 0 || entry.Version == col.Version)
+}
+
+// stopped reports why work under ctx must end: the catalog closed or the
+// caller gave up. The catalog context is checked first because ctx learns of
 // Close asynchronously.
-func (s *Service) stopped(ctx context.Context) error {
+func (s *Catalog) stopped(ctx context.Context) error {
 	if err := s.ctx.Err(); err != nil {
 		return err
 	}
@@ -252,7 +252,7 @@ func (s *Service) stopped(ctx context.Context) error {
 }
 
 // release drops one subscriber. The last one leaving cancels the fetch.
-func (s *Service) release(c *collection, f *flight) {
+func (s *Catalog) release(c *trackedCollection, f *flight) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f.subscribers--
@@ -263,7 +263,7 @@ func (s *Service) release(c *collection, f *flight) {
 }
 
 // run performs flight f for collection c and commits its result.
-func (s *Service) run(c *collection, r Resource, f *flight, cached Snapshot, canCheckCount bool) {
+func (s *Catalog) run(c *trackedCollection, col Collection, f *flight, cached Snapshot, canCheckCount bool) {
 	defer s.wg.Done()
 	defer f.cancel()
 	progress := func(loaded, total int) {
@@ -281,17 +281,16 @@ func (s *Service) run(c *collection, r Resource, f *flight, cached Snapshot, can
 	countMatched := false
 	if canCheckCount {
 		var count int
-		count, err = s.backend.GetLibraryItemCount(f.ctx, r.LibraryID, libraryType(r.Kind))
+		count, err = s.backend.GetLibraryItemCount(f.ctx, col.LibraryID, libraryType(col.Kind))
 		if err == nil && count == len(entry.Items) {
-			result = Snapshot{Resource: r, Entry: entry}
+			result = Snapshot{Entry: entry}
 			countMatched = true
 		}
 	}
 	if err == nil && !countMatched {
-		result.Items, err = s.fetch(f.ctx, r, progress)
-		result.Resource = r
+		result.Items, err = s.fetch(f.ctx, col, progress)
 		result.FetchedAt = s.now()
-		result.Version = r.Version
+		result.Version = col.Version
 	}
 	// Writes are ordered by the commit lock, so the disk write happens without
 	// holding s.mu and cache hits for other collections never wait on it.
@@ -302,7 +301,7 @@ func (s *Service) run(c *collection, r Resource, f *flight, cached Snapshot, can
 	s.mu.Unlock()
 	var saveErr error
 	if owned && err == nil && !countMatched {
-		saveErr = s.cache.Save(r.Key(), result.Entry)
+		saveErr = s.cache.Save(col.Key(), result.Entry)
 	}
 
 	s.mu.Lock()
@@ -323,7 +322,7 @@ func (s *Service) run(c *collection, r Resource, f *flight, cached Snapshot, can
 	if c.flight == f {
 		c.flight = nil
 		if err == nil {
-			s.accept(result)
+			s.accept(col, result)
 		}
 		s.refreshState(c, func(st *State) {
 			if err != nil && !errors.Is(err, context.Canceled) {
@@ -345,9 +344,9 @@ func libraryType(kind Kind) string {
 	}
 }
 
-// operation makes every public operation part of the service lifetime, including
+// operation makes every public operation part of the catalog lifetime, including
 // cache reconciliation after a canceled remote write. Close waits for all of it.
-func (s *Service) operation(parent context.Context, timeout time.Duration) (context.Context, func(), error) {
+func (s *Catalog) operation(parent context.Context, timeout time.Duration) (context.Context, func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.ctx.Err(); err != nil {

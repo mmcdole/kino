@@ -11,7 +11,7 @@ import (
 )
 
 // latest reads updates until pred holds for r's state or the deadline passes.
-func latest(t *testing.T, svc *Service, r Resource, pred func(State) bool) State {
+func latest(t *testing.T, svc *Catalog, r Collection, pred func(State) bool) State {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -22,23 +22,23 @@ func latest(t *testing.T, svc *Service, r Resource, pred func(State) bool) State
 			t.Fatalf("no matching state for %s; last %+v", r.Key(), last)
 		}
 		for _, st := range states {
-			if st.Resource.Key() == r.Key() {
+			if st.Collection.Key() == r.Key() {
 				last = st
 			}
 		}
-		if last.Resource.Key() == r.Key() && pred(last) {
+		if last.Collection.Key() == r.Key() && pred(last) {
 			return last
 		}
 	}
 }
 
 func TestSlowConsumerStillSeesFinalState(t *testing.T) {
-	r := Resource{Kind: Movies, ID: "a", LibraryID: "a"}
+	r := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
 	backend := fakeBackend{}
 	backend.movies = func(context.Context) ([]*media.Item, int, error) {
 		return []*media.Item{{ID: "m"}}, 1, nil
 	}
-	svc, _ := testService(t, backend)
+	svc, _ := testCatalog(t, backend)
 	for range 50 {
 		if _, err := svc.Load(context.Background(), r, Refresh); err != nil {
 			t.Fatal(err)
@@ -51,7 +51,7 @@ func TestSlowConsumerStillSeesFinalState(t *testing.T) {
 }
 
 func TestCacheHitDoesNotClearErrorButValidatedResultDoes(t *testing.T) {
-	r := Resource{Kind: Movies, ID: "a", LibraryID: "a"}
+	r := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
 	fail := true
 	backend := fakeBackend{movies: func(context.Context) ([]*media.Item, int, error) {
 		if fail {
@@ -59,7 +59,7 @@ func TestCacheHitDoesNotClearErrorButValidatedResultDoes(t *testing.T) {
 		}
 		return []*media.Item{{ID: "m"}}, 1, nil
 	}}
-	svc, mem := testService(t, backend)
+	svc, mem := testCatalog(t, backend)
 	if err := mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "old"}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -82,8 +82,8 @@ func TestCacheHitDoesNotClearErrorButValidatedResultDoes(t *testing.T) {
 }
 
 func TestWatchPublishesPatchedSnapshot(t *testing.T) {
-	svc, mem := testService(t, watchBackend{watch: func(context.Context) error { return nil }})
-	r := Resource{Kind: Movies, ID: "a", LibraryID: "a"}
+	svc, mem := testCatalog(t, watchBackend{watch: func(context.Context) error { return nil }})
+	r := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
 	if err := mem.Save(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
 		t.Fatal(err)
 	}

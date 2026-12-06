@@ -29,15 +29,15 @@ func (c *gatedCache) Load(key string) (cache.Entry, bool) {
 func TestCacheDecodeDoesNotBlockUnrelatedLoads(t *testing.T) {
 	mem := cache.NewMemory()
 	defer mem.Close()
-	a := Resource{Kind: Movies, ID: "a", LibraryID: "a"}
-	b := Resource{Kind: Movies, ID: "b", LibraryID: "b"}
-	for _, r := range []Resource{a, b} {
+	a := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
+	b := Collection{Kind: Movies, ID: "b", LibraryID: "b"}
+	for _, r := range []Collection{a, b} {
 		if err := mem.Save(r.Key(), cache.Entry{FetchedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	gate := &gatedCache{Cache: mem, key: a.Key(), started: make(chan struct{}), release: make(chan struct{})}
-	svc := NewService(context.Background(), fakeBackend{}, gate)
+	svc := New(context.Background(), fakeBackend{}, gate)
 	defer svc.Close()
 	defer close(gate.release)
 	go func() { _, _ = svc.Load(context.Background(), a, Browse) }()
@@ -57,12 +57,12 @@ func TestCacheDecodeDoesNotBlockUnrelatedLoads(t *testing.T) {
 func TestMutationDuringCacheDecodeRejectsOldPayload(t *testing.T) {
 	mem := cache.NewMemory()
 	defer mem.Close()
-	r := Resource{Kind: Movies, ID: "a", LibraryID: "a"}
+	r := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
 	if err := mem.Save(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
 		t.Fatal(err)
 	}
 	gate := &gatedCache{Cache: mem, key: r.Key(), started: make(chan struct{}), release: make(chan struct{})}
-	svc := NewService(context.Background(), watchBackend{watch: func(context.Context) error { return nil }}, gate)
+	svc := New(context.Background(), watchBackend{watch: func(context.Context) error { return nil }}, gate)
 	defer svc.Close()
 	done := make(chan Snapshot, 1)
 	go func() { snapshot, _ := svc.Load(context.Background(), r, Browse); done <- snapshot }()
@@ -91,8 +91,8 @@ func (c *slowSaveCache) Save(key string, l cache.Entry) error {
 
 func TestSlowCacheWriteDoesNotBlockCacheHits(t *testing.T) {
 	mem := cache.NewMemory()
-	a := Resource{Kind: Movies, ID: "a", LibraryID: "a"}
-	b := Resource{Kind: Movies, ID: "b", LibraryID: "b"}
+	a := Collection{Kind: Movies, ID: "a", LibraryID: "a"}
+	b := Collection{Kind: Movies, ID: "b", LibraryID: "b"}
 	if err := mem.Save(b.Key(), cache.Entry{FetchedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestSlowCacheWriteDoesNotBlockCacheHits(t *testing.T) {
 	backend := fakeBackend{movies: func(context.Context) ([]*media.Item, int, error) {
 		return []*media.Item{{ID: "m"}}, 1, nil
 	}}
-	svc := NewService(context.Background(), backend, slow)
+	svc := New(context.Background(), backend, slow)
 	defer svc.Close()
 	defer close(slow.release)
 	go func() { _, _ = svc.Load(context.Background(), a, Refresh) }()

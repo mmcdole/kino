@@ -21,14 +21,14 @@ const membershipFetches = 4
 
 // PlaylistMembership fetches the same playlist snapshot that the modal will
 // display. Every membership is verified; unknown never means absent.
-func (s *Service) PlaylistMembership(ctx context.Context, itemID string) (Membership, error) {
+func (s *Catalog) PlaylistMembership(ctx context.Context, itemID string) (Membership, error) {
 	ctx, finish, startErr := s.operation(ctx, requestTimeout)
 	if startErr != nil {
 		return Membership{}, startErr
 	}
 	defer finish()
 
-	snapshot, err := s.Load(ctx, Resource{Kind: Playlists}, Revalidate)
+	snapshot, err := s.Load(ctx, Collection{Kind: Playlists}, Revalidate)
 	if err != nil {
 		return Membership{}, err
 	}
@@ -55,7 +55,7 @@ func (s *Service) PlaylistMembership(ctx context.Context, itemID string) (Member
 		}
 		wg.Go(func() {
 			defer func() { <-slots }()
-			items, err := s.Load(ctx, Resource{Kind: PlaylistItems, ID: playlist.ID}, Revalidate)
+			items, err := s.Load(ctx, Collection{Kind: PlaylistItems, ID: playlist.ID}, Revalidate)
 			present := slices.ContainsFunc(items.Items, func(item media.ListItem) bool { return item.GetID() == itemID })
 			mu.Lock()
 			defer mu.Unlock()

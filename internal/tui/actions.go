@@ -55,7 +55,7 @@ func (m *Model) handleAction(msg actionMsg) tea.Cmd {
 	}
 	change := msg.Change
 	var cmds []tea.Cmd
-	for _, r := range change.Resources {
+	for _, r := range change.Collections {
 		if _, tracked := m.collections[r.Key()]; !tracked && r.Kind != catalog.Playlists {
 			continue
 		}

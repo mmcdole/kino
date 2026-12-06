@@ -9,19 +9,18 @@ import (
 // State is the catalog's current view of one collection. Published snapshots
 // are never modified afterwards, so consumers may keep them without copying.
 type State struct {
-	Resource Resource
-	Snapshot Snapshot
-	Known    bool // Snapshot holds data, from the cache or the server
-	Fetching bool // a server request for this collection is in flight
-	Attempt  uint64
-	Progress Progress
-	Err      error // the last attempt's failure; only a validated result clears it
+	Collection Collection
+	Snapshot   Snapshot
+	Known      bool // Snapshot holds data, from the cache or the server
+	Fetching   bool // a server request for this collection is in flight
+	Attempt    uint64
+	Progress   Progress
+	Err        error // the last attempt's failure; only a validated result clears it
 }
 
 // Snapshot is one complete item list for a collection, with where it came
 // from and how far it can be trusted.
 type Snapshot struct {
-	Resource Resource
 	cache.Entry
 	Revision uint64
 	// Validated is true only when this result was checked against the server.
@@ -39,7 +38,7 @@ type Progress struct{ Loaded, Total int }
 // call, then returns the latest state of each changed collection. States are
 // complete, so a consumer that only keeps the latest never needs the ones in
 // between.
-func (s *Service) Updates(ctx context.Context) ([]State, error) {
+func (s *Catalog) Updates(ctx context.Context) ([]State, error) {
 	select {
 	case <-s.signal:
 	case <-ctx.Done():
@@ -57,7 +56,7 @@ func (s *Service) Updates(ctx context.Context) ([]State, error) {
 
 // publish records st as c's state, marks it changed and wakes Updates. It
 // never blocks. Callers hold s.mu.
-func (s *Service) publish(c *collection, st State) {
+func (s *Catalog) publish(c *trackedCollection, st State) {
 	st.Fetching = c.flight != nil
 	c.state, c.published = st, true
 	s.changed[c.key] = struct{}{}
@@ -69,14 +68,14 @@ func (s *Service) publish(c *collection, st State) {
 
 // accept records snapshot if it is newer than the published one. A validated
 // snapshot clears the collection's error. Callers hold s.mu.
-func (s *Service) accept(snapshot Snapshot) {
-	c := s.track(snapshot.Resource.Key())
+func (s *Catalog) accept(col Collection, snapshot Snapshot) {
+	c := s.track(col.Key())
 	st := c.state
 	if st.Known && (snapshot.Revision < st.Snapshot.Revision ||
 		snapshot.Revision == st.Snapshot.Revision && snapshot.Stale == st.Snapshot.Stale && !snapshot.Validated) {
 		return
 	}
-	st.Resource, st.Snapshot, st.Known = snapshot.Resource, snapshot, true
+	st.Collection, st.Snapshot, st.Known = col, snapshot, true
 	if snapshot.Validated {
 		st.Err = nil
 	}
@@ -84,9 +83,9 @@ func (s *Service) accept(snapshot Snapshot) {
 }
 
 // startAttempt records a new server request for c. Callers hold s.mu.
-func (s *Service) startAttempt(c *collection) {
+func (s *Catalog) startAttempt(c *trackedCollection) {
 	st := c.state
-	st.Resource = c.resource
+	st.Collection = c.collection
 	st.Attempt++
 	st.Progress = Progress{}
 	s.publish(c, st)
@@ -94,13 +93,13 @@ func (s *Service) startAttempt(c *collection) {
 
 // refreshState republishes c after its flight or freshness changed.
 // Callers hold s.mu.
-func (s *Service) refreshState(c *collection, update func(*State)) {
+func (s *Catalog) refreshState(c *trackedCollection, update func(*State)) {
 	st := c.state
 	if !c.published {
 		if !c.requested {
 			return // nothing has asked for this collection
 		}
-		st.Resource = c.resource
+		st.Collection = c.collection
 	}
 	if update != nil {
 		update(&st)

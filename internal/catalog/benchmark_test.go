@@ -19,13 +19,13 @@ func BenchmarkCachedLibraries(b *testing.B) {
 				b.Fatal(err)
 			}
 			defer disk.Close()
-			svc := NewService(context.Background(), fakeBackend{}, disk)
+			svc := New(context.Background(), fakeBackend{}, disk)
 			defer svc.Close()
 			items := make([]media.ListItem, size)
 			for i := range items {
 				items[i] = &media.Item{ID: fmt.Sprint(i), Title: "Movie title"}
 			}
-			r := Resource{Kind: Movies, ID: "lib", LibraryID: "lib"}
+			r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
 			if err := disk.Save(r.Key(), cache.Entry{Items: items, FetchedAt: time.Now()}); err != nil {
 				b.Fatal(err)
 			}

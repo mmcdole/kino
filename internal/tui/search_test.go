@@ -17,7 +17,7 @@ import (
 
 func TestGlobalSearchTypingUpdatesImmediatelyAndStaysAnchored(t *testing.T) {
 	m := updateModel(testModel(t), tea.WindowSizeMsg{Width: 120, Height: 40})
-	r := catalog.LibraryResource(m.libraries[0])
+	r := catalog.LibraryCollection(m.libraries[0])
 	items := make([]media.ListItem, 15)
 	for i := range items {
 		title := fmt.Sprintf("Movie %02d", i)
@@ -70,10 +70,10 @@ func TestSearchNavigationCompletesFromFreshCache(t *testing.T) {
 	m := testModel(t)
 	mem := cache.NewMemory()
 	backend := &browsingBackend{gate: make(chan struct{})} // any fetch would block
-	svc := catalog.NewService(context.Background(), backend, mem)
+	svc := catalog.New(context.Background(), backend, mem)
 	defer svc.Close()
 	m.catalog = svc
-	r := catalog.LibraryResource(m.libraries[0])
+	r := catalog.LibraryCollection(m.libraries[0])
 	if err := mem.Save(r.Key(), cache.Entry{
 		Items: []media.ListItem{
 			&media.Item{ID: "first", Title: "First"},
@@ -99,7 +99,7 @@ func TestSearchNavigationCompletesFromFreshCache(t *testing.T) {
 // A show search result is selected in its library and then opened.
 func TestSearchNavigationOpensShow(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryResource(m.libraries[0])
+	r := catalog.LibraryCollection(m.libraries[0])
 	entry := search.Entry{Item: &media.Show{ID: "show", Title: "Show"}, LibraryID: r.LibraryID, Type: media.TypeShow}
 	m.navigateToSearchResult(entry)
 

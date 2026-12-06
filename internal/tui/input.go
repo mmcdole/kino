@@ -198,9 +198,9 @@ func (m *Model) handleRefresh() tea.Cmd {
 			return m.loadResource(r, catalog.Refresh, false)
 		}
 		if lib.ID == playlistsLibraryID {
-			r = catalog.Resource{Kind: catalog.Playlists}
+			r = catalog.Collection{Kind: catalog.Playlists}
 		} else {
-			r = catalog.LibraryResource(*lib)
+			r = catalog.LibraryCollection(*lib)
 		}
 		return m.loadResource(r, catalog.Refresh, true)
 	}
@@ -210,7 +210,7 @@ func (m *Model) handleRefresh() tea.Cmd {
 func (m *Model) handleRefreshAll() tea.Cmd {
 	m.pendingSelect = nil
 	cmds := []tea.Cmd{
-		m.loadResource(catalog.Resource{Kind: catalog.Libraries}, catalog.Refresh, false),
+		m.loadResource(catalog.Collection{Kind: catalog.Libraries}, catalog.Refresh, false),
 		m.syncLibraries(catalog.Refresh),
 	}
 	for i := 1; i < m.columns.Len(); i++ {

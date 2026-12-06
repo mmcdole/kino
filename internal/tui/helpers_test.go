@@ -21,8 +21,8 @@ func testModel(t *testing.T) *Model {
 	return m
 }
 
-func snapshot(r catalog.Resource, revision uint64, ids ...string) catalog.Snapshot {
-	result := catalog.Snapshot{Resource: r, Revision: revision, Validated: true, Entry: cache.Entry{FetchedAt: time.Now()}}
+func snapshot(r catalog.Collection, revision uint64, ids ...string) catalog.Snapshot {
+	result := catalog.Snapshot{Revision: revision, Validated: true, Entry: cache.Entry{FetchedAt: time.Now()}}
 	for _, id := range ids {
 		result.Items = append(result.Items, &media.Item{ID: id, Title: id})
 	}
@@ -30,8 +30,8 @@ func snapshot(r catalog.Resource, revision uint64, ids ...string) catalog.Snapsh
 }
 
 // state is a published collection state holding a validated snapshot.
-func state(r catalog.Resource, revision uint64, ids ...string) catalog.State {
-	return catalog.State{Resource: r, Known: true, Snapshot: snapshot(r, revision, ids...)}
+func state(r catalog.Collection, revision uint64, ids ...string) catalog.State {
+	return catalog.State{Collection: r, Known: true, Snapshot: snapshot(r, revision, ids...)}
 }
 
 func updateModel(m *Model, msg tea.Msg) *Model { m.Update(msg); return m }

@@ -12,7 +12,7 @@ import (
 
 func TestFailureFromAbandonedViewCannotFailCurrentLoad(t *testing.T) {
 	m := testModel(t)
-	a, b := catalog.LibraryResource(m.libraries[0]), catalog.LibraryResource(m.libraries[1])
+	a, b := catalog.LibraryCollection(m.libraries[0]), catalog.LibraryCollection(m.libraries[1])
 	m.pushColumn(a, "A")
 	old := m.requests.active[viewOwner(a)]
 	m.handleBack()
@@ -28,7 +28,7 @@ func TestFailureFromAbandonedViewCannotFailCurrentLoad(t *testing.T) {
 
 func TestBackgroundCompletionUpdatesOpenCachedView(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryResource(m.libraries[0])
+	r := catalog.LibraryCollection(m.libraries[0])
 	m.pushColumn(r, "A")
 	view := m.requests.active[viewOwner(r)]
 	cached := state(r, 0, "old")
@@ -56,7 +56,7 @@ func TestBackgroundCompletionUpdatesOpenCachedView(t *testing.T) {
 
 func TestRefreshFailureRetainsContentAndStopsSpinner(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryResource(m.libraries[0])
+	r := catalog.LibraryCollection(m.libraries[0])
 	m.pushColumn(r, "A")
 	req := m.requests.active[viewOwner(r)]
 	failed := state(r, 1, "old")
@@ -75,8 +75,8 @@ func TestRefreshFailureRetainsContentAndStopsSpinner(t *testing.T) {
 func TestColdStartupFailureKeepsRetryableRoot(t *testing.T) {
 	m := NewModel(context.Background(), nil, nil, nil, search.NewIndex(), Options{})
 	t.Cleanup(m.requests.cancel)
-	m.loadResource(catalog.Resource{Kind: catalog.Libraries}, catalog.Revalidate, false)
-	r := catalog.Resource{Kind: catalog.Libraries}
+	m.loadResource(catalog.Collection{Kind: catalog.Libraries}, catalog.Revalidate, false)
+	r := catalog.Collection{Kind: catalog.Libraries}
 	req := m.requests.active[viewOwner(r)]
 	m = updateModel(m, loadDoneMsg{Request: req, Err: media.ErrServerOffline})
 	if m.columns.Top() == nil || m.columns.Top().IsLoading() {

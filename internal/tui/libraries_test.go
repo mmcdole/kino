@@ -9,12 +9,12 @@ import (
 
 func TestRemovedLibraryDetachesRequestsAndNavigation(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryResource(m.libraries[0])
+	r := catalog.LibraryCollection(m.libraries[0])
 	m.pushColumn(r, "A")
 	m.loadResource(r, catalog.Revalidate, true)
 	late := m.requests.active[syncOwner(r)]
-	root := catalog.Resource{Kind: catalog.Libraries}
-	m = publish(m, catalog.State{Resource: root, Known: true, Snapshot: snapshot(root, 1)})
+	root := catalog.Collection{Kind: catalog.Libraries}
+	m = publish(m, catalog.State{Collection: root, Known: true, Snapshot: snapshot(root, 1)})
 	if m.columns.Len() != 1 {
 		t.Fatal("removed library remains open")
 	}

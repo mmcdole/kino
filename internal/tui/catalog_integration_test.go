@@ -52,7 +52,7 @@ func start(cmd tea.Cmd) <-chan tea.Msg {
 }
 
 // pumpOnce applies the states the catalog publishes within a short wait.
-func pumpOnce(m *Model, svc *catalog.Service) (*Model, bool) {
+func pumpOnce(m *Model, svc *catalog.Catalog) (*Model, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	states, err := svc.Updates(ctx)
@@ -63,7 +63,7 @@ func pumpOnce(m *Model, svc *catalog.Service) (*Model, bool) {
 }
 
 // pumpUntil applies published states until cond holds.
-func pumpUntil(t *testing.T, m *Model, svc *catalog.Service, cond func(*Model) bool) *Model {
+func pumpUntil(t *testing.T, m *Model, svc *catalog.Catalog, cond func(*Model) bool) *Model {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for !cond(m) {
@@ -77,7 +77,7 @@ func pumpUntil(t *testing.T, m *Model, svc *catalog.Service, cond func(*Model) b
 
 // await applies published states until the command's result arrives, then
 // applies its result and any states that follow.
-func await(t *testing.T, m *Model, svc *catalog.Service, done <-chan tea.Msg) *Model {
+func await(t *testing.T, m *Model, svc *catalog.Catalog, done <-chan tea.Msg) *Model {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for {
@@ -105,11 +105,11 @@ func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 	}
 	defer disk.Close()
 	backend := &browsingBackend{gate: make(chan struct{})}
-	svc := catalog.NewService(context.Background(), backend, disk)
+	svc := catalog.New(context.Background(), backend, disk)
 	defer svc.Close()
 	m := testModel(t)
 	m.catalog = svc
-	r := catalog.LibraryResource(m.libraries[0])
+	r := catalog.LibraryCollection(m.libraries[0])
 	if err := disk.Save(r.Key(), cache.Entry{
 		Items:     []media.ListItem{&media.Item{ID: "movie", Title: "Cached title"}},
 		FetchedAt: time.Now().Add(-time.Hour),

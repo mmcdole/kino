@@ -18,7 +18,7 @@ func fetching(st catalog.State, attempt uint64) catalog.State {
 // showSpinner publishes st and lets its indicator delay elapse.
 func showSpinner(m *Model, st catalog.State) *Model {
 	m = publish(m, st)
-	return updateModel(m, showLoadingMsg{Key: st.Resource.Key(), Attempt: st.Attempt})
+	return updateModel(m, showLoadingMsg{Key: st.Collection.Key(), Attempt: st.Attempt})
 }
 
 func TestCachedNavigationIsQuietAndHonorsCountPreference(t *testing.T) {
@@ -26,7 +26,7 @@ func TestCachedNavigationIsQuietAndHonorsCountPreference(t *testing.T) {
 		m := testModel(t)
 		m.libraryColumn().SetSize(40, 20)
 		m.libraryColumn().SetShowLibraryCounts(showCounts)
-		r := catalog.LibraryResource(m.libraries[0])
+		r := catalog.LibraryCollection(m.libraries[0])
 		m.pushColumn(r, "A")
 		req := m.requests.active[viewOwner(r)]
 		cached := state(r, 1, "one", "two")
@@ -48,9 +48,9 @@ func TestCachedNavigationIsQuietAndHonorsCountPreference(t *testing.T) {
 
 func TestNetworkIndicatorIsDelayedAndLateTimerCannotReviveIt(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryResource(m.libraries[0])
+	r := catalog.LibraryCollection(m.libraries[0])
 	m.pushColumn(r, "A")
-	m = publish(m, fetching(catalog.State{Resource: r}, 1))
+	m = publish(m, fetching(catalog.State{Collection: r}, 1))
 	if m.activeSyncCount() != 0 {
 		t.Fatal("spinner shown before delay")
 	}
@@ -73,7 +73,7 @@ func TestNetworkIndicatorIsDelayedAndLateTimerCannotReviveIt(t *testing.T) {
 
 func TestProgressDoesNotReplaceCompleteCount(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryResource(m.libraries[0])
+	r := catalog.LibraryCollection(m.libraries[0])
 	m.pushColumn(r, "A")
 	st := fetching(state(r, 4, "one", "two"), 1)
 	m = showSpinner(m, st)
@@ -92,7 +92,7 @@ func TestProgressDoesNotReplaceCompleteCount(t *testing.T) {
 
 func TestErrorShowsRetryUntilValidatedResult(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryResource(m.libraries[0])
+	r := catalog.LibraryCollection(m.libraries[0])
 	m.pushColumn(r, "A")
 	m = updateModel(m, loadDoneMsg{Request: m.requests.active[viewOwner(r)], Err: media.ErrItemNotFound})
 	failed := state(r, 4, "one", "two")
@@ -109,11 +109,11 @@ func TestErrorShowsRetryUntilValidatedResult(t *testing.T) {
 
 func TestNetworkIndicatorTracksAllSubscribersAndNavigation(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryResource(m.libraries[0])
+	r := catalog.LibraryCollection(m.libraries[0])
 	m.pushColumn(r, "A")
 	m.loadResource(r, catalog.Revalidate, true)
 	sync := m.requests.active[syncOwner(r)]
-	m = showSpinner(m, fetching(catalog.State{Resource: r}, 1))
+	m = showSpinner(m, fetching(catalog.State{Collection: r}, 1))
 	m = updateModel(m, loadDoneMsg{Request: sync})
 	if m.activeSyncCount() != 1 {
 		t.Fatal("one subscriber stopped another's indicator")
@@ -129,9 +129,9 @@ func TestSpinnerTicksOnlyWhileSomethingAnimates(t *testing.T) {
 	if _, cmd := m.Update(tickMsg{}); cmd != nil || m.ticking {
 		t.Fatal("idle model scheduled another tick")
 	}
-	r := catalog.Resource{Kind: catalog.Seasons, ID: "show", ShowID: "show", LibraryID: "a"}
+	r := catalog.Collection{Kind: catalog.Seasons, ID: "show", ShowID: "show", LibraryID: "a"}
 	m.pushColumn(r, "Show")
-	m = showSpinner(m, fetching(catalog.State{Resource: r}, 1))
+	m = showSpinner(m, fetching(catalog.State{Collection: r}, 1))
 	if !m.ticking {
 		t.Fatal("a visible spinner did not start ticking")
 	}

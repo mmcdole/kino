@@ -33,7 +33,7 @@ func (m *Model) allLibraryEntries() []media.Library {
 
 // libraryStateID returns the library row that shows a resource's load state,
 // or "" when the resource is not shown in the library column.
-func libraryStateID(r catalog.Resource) string {
+func libraryStateID(r catalog.Collection) string {
 	switch r.Kind {
 	case catalog.Movies, catalog.Shows, catalog.Mixed:
 		return r.LibraryID
@@ -80,7 +80,7 @@ func (m *Model) pruneLibraryRequests() {
 		allowed[lib.ID] = true
 	}
 	for key, st := range m.collections {
-		r := st.Resource
+		r := st.Collection
 		if r.LibraryID == "" || allowed[r.LibraryID] {
 			continue
 		}

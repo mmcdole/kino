@@ -16,10 +16,10 @@ type SummaryBackend interface {
 var ErrNoSummaries = errors.New("this server lists summaries with items")
 
 // FetchesSummaries reports whether the inspector must ask for synopses.
-func (s *Service) FetchesSummaries() bool { return s.summaryBackend != nil }
+func (s *Catalog) FetchesSummaries() bool { return s.summaryBackend != nil }
 
 // Summary returns an item's synopsis, empty when it has none.
-func (s *Service) Summary(ctx context.Context, itemID string) (string, error) {
+func (s *Catalog) Summary(ctx context.Context, itemID string) (string, error) {
 	if s.summaryBackend == nil {
 		return "", ErrNoSummaries
 	}

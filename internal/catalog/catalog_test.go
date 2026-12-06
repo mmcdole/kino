@@ -34,16 +34,16 @@ func (f fakeBackend) GetLibraryItemCount(ctx context.Context, _, _ string) (int,
 	return f.count(ctx)
 }
 
-func testService(t *testing.T, backend Backend) (*Service, *cache.Memory) {
+func testCatalog(t *testing.T, backend Backend) (*Catalog, *cache.Memory) {
 	t.Helper()
 	mem := cache.NewMemory()
-	service := NewService(context.Background(), backend, mem)
+	service := New(context.Background(), backend, mem)
 	t.Cleanup(service.Close)
 	return service, mem
 }
 
 // state returns the published state of r.
-func (s *Service) state(r Resource) State {
+func (s *Catalog) state(r Collection) State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if c := s.collections[r.Key()]; c != nil {
@@ -53,7 +53,7 @@ func (s *Service) state(r Resource) State {
 }
 
 // waitSubscribers blocks until n callers share r's in-flight fetch.
-func waitSubscribers(t *testing.T, s *Service, r Resource, n int) {
+func waitSubscribers(t *testing.T, s *Catalog, r Collection, n int) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -72,7 +72,7 @@ func waitSubscribers(t *testing.T, s *Service, r Resource, n int) {
 func TestRefreshFencesOlderFetchAndSharesReplacement(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
-	svc, mem := testService(t, fakeBackend{movies: func(ctx context.Context) ([]*media.Item, int, error) {
+	svc, mem := testCatalog(t, fakeBackend{movies: func(ctx context.Context) ([]*media.Item, int, error) {
 		if calls.Add(1) == 1 {
 			close(started)
 			<-release
@@ -80,7 +80,7 @@ func TestRefreshFencesOlderFetchAndSharesReplacement(t *testing.T) {
 		}
 		return []*media.Item{{ID: "new"}}, 1, nil
 	}})
-	r := Resource{Kind: Movies, ID: "lib", LibraryID: "lib"}
+	r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
 	oldDone := make(chan Snapshot, 1)
 	go func() { snap, _ := svc.Load(context.Background(), r, Browse); oldDone <- snap }()
 	<-started
@@ -102,12 +102,12 @@ func TestRefreshFencesOlderFetchAndSharesReplacement(t *testing.T) {
 func TestConcurrentBrowseSharesFetch(t *testing.T) {
 	release := make(chan struct{})
 	var calls atomic.Int32
-	svc, mem := testService(t, fakeBackend{movies: func(ctx context.Context) ([]*media.Item, int, error) {
+	svc, mem := testCatalog(t, fakeBackend{movies: func(ctx context.Context) ([]*media.Item, int, error) {
 		calls.Add(1)
 		<-release
 		return []*media.Item{{ID: "new"}}, 1, nil
 	}})
-	r := Resource{Kind: Movies, ID: "lib", LibraryID: "lib"}
+	r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
 	mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "cached"}}})
 	result := make(chan Snapshot, 2)
 	for range 2 {
@@ -146,14 +146,14 @@ func TestLibraryContentAndWatchStateAgeSeparately(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			var fetches atomic.Int32
-			svc, mem := testService(t, fakeBackend{
+			svc, mem := testCatalog(t, fakeBackend{
 				count: func(context.Context) (int, error) { return 1, nil },
 				movies: func(context.Context) ([]*media.Item, int, error) {
 					fetches.Add(1)
 					return []*media.Item{{ID: "movie", IsPlayed: true}}, 1, nil
 				},
 			})
-			r := Resource{Kind: Movies, ID: "lib", LibraryID: "lib", Version: test.version}
+			r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib", Version: test.version}
 			fetched := time.Now().Add(-test.age)
 			mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, Version: 100, FetchedAt: fetched})
 			result, err := svc.Load(context.Background(), r, test.policy)
@@ -176,8 +176,8 @@ func TestLibraryContentAndWatchStateAgeSeparately(t *testing.T) {
 func TestFailedStartupAndRefreshPreserveCacheAndError(t *testing.T) {
 	for _, failure := range []error{media.ErrServerOffline, media.ErrAuthFailed, context.DeadlineExceeded} {
 		t.Run(failure.Error(), func(t *testing.T) {
-			svc, mem := testService(t, fakeBackend{libraries: func(context.Context) ([]media.Library, error) { return nil, failure }})
-			r := Resource{Kind: Libraries}
+			svc, mem := testCatalog(t, fakeBackend{libraries: func(context.Context) ([]media.Library, error) { return nil, failure }})
+			r := Collection{Kind: Libraries}
 			mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Library{ID: "lib"}}})
 			result, err := svc.Load(context.Background(), r, Refresh)
 			st := svc.state(r)
@@ -193,14 +193,14 @@ func TestFailedStartupAndRefreshPreserveCacheAndError(t *testing.T) {
 
 func TestCountValidationDoesNotExtendFreshness(t *testing.T) {
 	var fetches atomic.Int32
-	svc, mem := testService(t, fakeBackend{
+	svc, mem := testCatalog(t, fakeBackend{
 		count: func(context.Context) (int, error) { return 1, nil },
 		movies: func(context.Context) ([]*media.Item, int, error) {
 			fetches.Add(1)
 			return []*media.Item{{ID: "movie"}}, 1, nil
 		},
 	})
-	r := Resource{Kind: Movies, ID: "lib", LibraryID: "lib"}
+	r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
 	fetched := time.Now().Add(-time.Minute)
 	mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: fetched})
 	result, err := svc.Load(context.Background(), r, Revalidate)
@@ -214,7 +214,7 @@ func TestCountValidationDoesNotExtendFreshness(t *testing.T) {
 
 func TestLastSubscriberCancellationStopsNetworkWork(t *testing.T) {
 	started, stopped := make(chan struct{}), make(chan struct{})
-	svc, _ := testService(t, fakeBackend{movies: func(ctx context.Context) ([]*media.Item, int, error) {
+	svc, _ := testCatalog(t, fakeBackend{movies: func(ctx context.Context) ([]*media.Item, int, error) {
 		close(started)
 		<-ctx.Done()
 		close(stopped)
@@ -222,7 +222,7 @@ func TestLastSubscriberCancellationStopsNetworkWork(t *testing.T) {
 	}})
 	ctx, cancel := context.WithCancel(context.Background())
 	result := make(chan error, 1)
-	go func() { _, err := svc.Load(ctx, Resource{Kind: Movies}, Browse); result <- err }()
+	go func() { _, err := svc.Load(ctx, Collection{Kind: Movies}, Browse); result <- err }()
 	<-started
 	cancel()
 	if err := <-result; !errors.Is(err, context.Canceled) {
@@ -249,14 +249,14 @@ func (c *failingCache) Save(key string, entry cache.Entry) error {
 
 func TestFailedPersistenceKeepsInMemoryResultWithoutResurrectingOldDisk(t *testing.T) {
 	var calls atomic.Int32
-	svc, mem := testService(t, fakeBackend{
+	svc, mem := testCatalog(t, fakeBackend{
 		movies: func(context.Context) ([]*media.Item, int, error) {
 			calls.Add(1)
 			return []*media.Item{{ID: "new"}, {ID: "second"}}, 2, nil
 		},
 		count: func(context.Context) (int, error) { return 2, nil },
 	})
-	r := Resource{Kind: Movies, ID: "lib", LibraryID: "lib"}
+	r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
 	mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "old"}}, FetchedAt: time.Now()})
 	svc.cache = &failingCache{Cache: mem, fail: true}
 	result, err := svc.Load(context.Background(), r, Revalidate)
@@ -280,8 +280,8 @@ func (c *countingCache) Load(key string) (cache.Entry, bool) {
 }
 
 func TestHotBrowseServesFromMemoryWithoutDiskRead(t *testing.T) {
-	svc, mem := testService(t, fakeBackend{})
-	r := Resource{Kind: Movies, ID: "lib", LibraryID: "lib"}
+	svc, mem := testCatalog(t, fakeBackend{})
+	r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
 	_ = mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now()})
 	counted := &countingCache{Cache: mem}
 	svc.cache = counted
@@ -301,14 +301,14 @@ func TestLoadReportsNetworkWorkSeparatelyFromPayloadSource(t *testing.T) {
 	for _, policy := range []Policy{Browse, Revalidate, Refresh} {
 		t.Run(map[Policy]string{Browse: "cache", Revalidate: "count check", Refresh: "full fetch"}[policy], func(t *testing.T) {
 			var fullFetches atomic.Int32
-			svc, mem := testService(t, fakeBackend{
+			svc, mem := testCatalog(t, fakeBackend{
 				count: func(context.Context) (int, error) { return 1, nil },
 				movies: func(context.Context) ([]*media.Item, int, error) {
 					fullFetches.Add(1)
 					return []*media.Item{{ID: "movie"}}, 1, nil
 				},
 			})
-			r := Resource{Kind: Movies, ID: "lib", LibraryID: "lib"}
+			r := Collection{Kind: Movies, ID: "lib", LibraryID: "lib"}
 			if err := mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now()}); err != nil {
 				t.Fatal(err)
 			}

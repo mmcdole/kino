@@ -19,7 +19,7 @@ func showLoadingCmd(key string, attempt uint64) tea.Cmd {
 // updateResourceFeedback derives one feedback value from the collection's
 // state and this model's subscriptions, and hands it to every place that
 // shows the collection.
-func (m *Model) updateResourceFeedback(r catalog.Resource) {
+func (m *Model) updateResourceFeedback(r catalog.Collection) {
 	key := r.Key()
 	st := m.collections[key]
 	pending := m.pending(r)
@@ -44,7 +44,7 @@ func (m *Model) updateResourceFeedback(r catalog.Resource) {
 }
 
 // pending reports whether this model is waiting on a load of r.
-func (m *Model) pending(r catalog.Resource) bool {
+func (m *Model) pending(r catalog.Collection) bool {
 	_, view := m.requests.active[viewOwner(r)]
 	_, sync := m.requests.active[syncOwner(r)]
 	return view || sync
@@ -53,5 +53,5 @@ func (m *Model) pending(r catalog.Resource) bool {
 // showsActivity reports whether a collection's spinner is on screen: this
 // model is waiting on it, and its server attempt has outlasted the delay.
 func (m *Model) showsActivity(st catalog.State) bool {
-	return st.Fetching && st.Attempt != 0 && m.indicators[st.Resource.Key()] == st.Attempt && m.pending(st.Resource)
+	return st.Fetching && st.Attempt != 0 && m.indicators[st.Collection.Key()] == st.Attempt && m.pending(st.Collection)
 }

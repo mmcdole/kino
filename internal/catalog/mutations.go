@@ -43,18 +43,18 @@ func (m Mutation) itemIDs() []string {
 }
 
 // Change reports a write. Reconciled snapshots are published through Updates;
-// Resources lists collections that must be revalidated against the server.
+// Collections lists collections that must be revalidated against the server.
 type Change struct {
-	Mutation  Mutation
-	Applied   bool
-	Resources []Resource
-	Warning   error
+	Mutation    Mutation
+	Applied     bool
+	Collections []Collection
+	Warning     error
 }
 
 // Mutate serializes remote writes and reconciles the cache before publishing
 // success. The change remains explicit when a server may have partly applied a
 // multi-item request: affected views revalidate even when an error is returned.
-func (s *Service) Mutate(ctx context.Context, m Mutation) (Change, error) {
+func (s *Catalog) Mutate(ctx context.Context, m Mutation) (Change, error) {
 	ctx, finish, startErr := s.operation(ctx, requestTimeout)
 	if startErr != nil {
 		return Change{}, startErr
@@ -102,20 +102,20 @@ func (s *Service) Mutate(ctx context.Context, m Mutation) (Change, error) {
 }
 
 // expire republishes c as needing revalidation. Callers hold s.mu.
-func (s *Service) expire(c *collection) {
+func (s *Catalog) expire(c *trackedCollection) {
 	s.refreshState(c, func(st *State) { st.Snapshot.Stale = true })
 }
 
 // watchScope returns the collections an item's watch state can appear in:
 // its library's collections and every playlist. Callers hold s.mu.
-func (s *Service) watchScope(m Mutation) []*collection {
-	var scope []*collection
+func (s *Catalog) watchScope(m Mutation) []*trackedCollection {
+	var scope []*trackedCollection
 	for _, c := range s.collections {
-		r := c.resource
-		if !c.requested || r.Kind == Libraries || r.Kind == Playlists {
+		col := c.collection
+		if !c.requested || col.Kind == Libraries || col.Kind == Playlists {
 			continue
 		}
-		if m.LibraryID != "" && r.Kind != PlaylistItems && r.LibraryID != m.LibraryID {
+		if m.LibraryID != "" && col.Kind != PlaylistItems && col.LibraryID != m.LibraryID {
 			continue
 		}
 		scope = append(scope, c)
@@ -128,10 +128,10 @@ func (s *Service) watchScope(m Mutation) []*collection {
 // carry the old state. If the write failed or the cache could not be
 // patched, everything in scope revalidates. Callers hold s.commit; s.mu is
 // only taken for bookkeeping around the cache I/O.
-func (s *Service) reconcileWatch(m Mutation, change Change, err error) (Change, error) {
+func (s *Catalog) reconcileWatch(m Mutation, change Change, err error) (Change, error) {
 	s.mu.Lock()
 	scope := s.watchScope(m)
-	var interrupted []*collection
+	var interrupted []*trackedCollection
 	for _, c := range scope {
 		if c.cancelFlight() {
 			interrupted = append(interrupted, c)
@@ -145,7 +145,7 @@ func (s *Service) reconcileWatch(m Mutation, change Change, err error) (Change, 
 		for _, c := range scope {
 			c.fence()
 			s.expire(c)
-			change.Resources = append(change.Resources, c.resource)
+			change.Collections = append(change.Collections, c.collection)
 		}
 		return change, err
 	}
@@ -166,12 +166,12 @@ func (s *Service) reconcileWatch(m Mutation, change Change, err error) (Change, 
 	}
 	patched := patchLists(inMem, watch.Apply)
 
-	fenced := make(map[*collection]bool)
+	fenced := make(map[*trackedCollection]bool)
 	for key, entry := range patched {
 		c := s.collections[key]
 		revision := c.fence()
 		fenced[c] = true
-		s.accept(Snapshot{Resource: c.resource, Entry: entry, Revision: revision, Stale: !s.fresh(c.resource, entry)})
+		s.accept(c.collection, Snapshot{Entry: entry, Revision: revision, Stale: !s.fresh(c.collection, entry)})
 	}
 	// Fence any requested-but-not-yet-warmed collection whose disk snapshot was
 	// updated so an in-flight cold cache read retries against the patched file.
@@ -185,7 +185,7 @@ func (s *Service) reconcileWatch(m Mutation, change Change, err error) (Change, 
 		if !fenced[c] {
 			c.fence()
 			s.expire(c)
-			change.Resources = append(change.Resources, c.resource)
+			change.Collections = append(change.Collections, c.collection)
 		}
 	}
 	return change, nil
@@ -194,23 +194,23 @@ func (s *Service) reconcileWatch(m Mutation, change Change, err error) (Change, 
 // reconcilePlaylists expires the affected playlist snapshots. Usable data is
 // kept for offline browsing, but a known or uncertain remote change forces
 // revalidation. A local change never renews a snapshot's age.
-func (s *Service) reconcilePlaylists(m Mutation, change Change, err error) (Change, error) {
-	change.Resources = []Resource{{Kind: Playlists}}
+func (s *Catalog) reconcilePlaylists(m Mutation, change Change, err error) (Change, error) {
+	change.Collections = []Collection{{Kind: Playlists}}
 	if m.PlaylistID != "" {
-		change.Resources = append(change.Resources, Resource{Kind: PlaylistItems, ID: m.PlaylistID})
+		change.Collections = append(change.Collections, Collection{Kind: PlaylistItems, ID: m.PlaylistID})
 	}
 	s.mu.Lock()
-	for _, r := range change.Resources {
-		c := s.track(r.Key())
+	for _, col := range change.Collections {
+		c := s.track(col.Key())
 		c.fence()
 		s.expire(c)
 	}
 	s.mu.Unlock()
 
-	for _, r := range change.Resources {
-		if entry, ok := s.cache.Load(r.Key()); ok {
+	for _, col := range change.Collections {
+		if entry, ok := s.cache.Load(col.Key()); ok {
 			entry.FetchedAt = time.Time{}
-			if saveErr := s.cache.Save(r.Key(), entry); saveErr != nil {
+			if saveErr := s.cache.Save(col.Key(), entry); saveErr != nil {
 				change.Warning = errors.Join(change.Warning, saveErr)
 			}
 		}

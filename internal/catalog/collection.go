@@ -7,7 +7,7 @@ import (
 	"github.com/mmcdole/kino/internal/media"
 )
 
-// Kind is the type of collection a Resource names.
+// Kind is the type of collection a Collection names.
 type Kind uint8
 
 const (
@@ -21,9 +21,9 @@ const (
 	PlaylistItems
 )
 
-// Resource identifies a collection and its ancestry. Version is an optional
+// Collection identifies a collection and its ancestry. Version is an optional
 // server revision, not part of the collection's identity.
-type Resource struct {
+type Collection struct {
 	Kind      Kind
 	ID        string
 	LibraryID string
@@ -31,14 +31,14 @@ type Resource struct {
 	Version   int64
 }
 
-// Key identifies r's collection in the cache and in published states. It
+// Key identifies c's collection in the cache and in published states. It
 // leaves out Version, which is not part of the identity.
-func (r Resource) Key() string {
-	return fmt.Sprintf("%d/%q/%q/%q", r.Kind, r.LibraryID, r.ShowID, r.ID)
+func (c Collection) Key() string {
+	return fmt.Sprintf("%d/%q/%q/%q", c.Kind, c.LibraryID, c.ShowID, c.ID)
 }
 
-// LibraryResource names a library's contents, picking the kind from its type.
-func LibraryResource(lib media.Library) Resource {
+// LibraryCollection names a library's contents, picking the kind from its type.
+func LibraryCollection(lib media.Library) Collection {
 	kind := Mixed
 	switch lib.Type {
 	case "movie":
@@ -46,7 +46,7 @@ func LibraryResource(lib media.Library) Resource {
 	case "show":
 		kind = Shows
 	}
-	return Resource{Kind: kind, ID: lib.ID, LibraryID: lib.ID, Version: lib.UpdatedAt}
+	return Collection{Kind: kind, ID: lib.ID, LibraryID: lib.ID, Version: lib.UpdatedAt}
 }
 
 // Operation deadlines. Library contents paginate, so they get longer.
@@ -55,9 +55,9 @@ const (
 	contentTimeout = 10 * time.Minute
 )
 
-// Timeout bounds one server fetch of r.
-func (r Resource) Timeout() time.Duration {
-	switch r.Kind {
+// Timeout bounds one server fetch of c.
+func (c Collection) Timeout() time.Duration {
+	switch c.Kind {
 	case Movies, Shows, Mixed:
 		return contentTimeout
 	default:

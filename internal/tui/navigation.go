@@ -42,7 +42,7 @@ func columnOptions(kind catalog.Kind) components.ColumnOptions {
 	}
 }
 
-func (m *Model) pushColumn(r catalog.Resource, title string) tea.Cmd {
+func (m *Model) pushColumn(r catalog.Collection, title string) tea.Cmd {
 	col := components.NewListColumn(title, columnOptions(r.Kind))
 	col.SetContentID(r.Key())
 	col.SetShowWatchStatus(m.opts.ShowWatchStatus)
@@ -64,19 +64,19 @@ func (m *Model) drillSelected() tea.Cmd {
 	switch item := top.SelectedItem().(type) {
 	case *media.Library:
 		if item.ID == playlistsLibraryID {
-			return m.pushColumn(catalog.Resource{Kind: catalog.Playlists}, "Playlists")
+			return m.pushColumn(catalog.Collection{Kind: catalog.Playlists}, "Playlists")
 		}
-		return m.pushColumn(catalog.LibraryResource(*item), item.Name)
+		return m.pushColumn(catalog.LibraryCollection(*item), item.Name)
 	case *media.Show:
-		return m.pushColumn(catalog.Resource{Kind: catalog.Seasons, ID: item.ID, LibraryID: parent.LibraryID, ShowID: item.ID}, item.Title)
+		return m.pushColumn(catalog.Collection{Kind: catalog.Seasons, ID: item.ID, LibraryID: parent.LibraryID, ShowID: item.ID}, item.Title)
 	case *media.Season:
 		title := fmt.Sprintf("%s - S%02d", item.ShowTitle, item.SeasonNum)
 		if item.SeasonNum == 0 {
 			title = item.ShowTitle + " - Specials"
 		}
-		return m.pushColumn(catalog.Resource{Kind: catalog.Episodes, ID: item.ID, LibraryID: parent.LibraryID, ShowID: parent.ShowID}, title)
+		return m.pushColumn(catalog.Collection{Kind: catalog.Episodes, ID: item.ID, LibraryID: parent.LibraryID, ShowID: parent.ShowID}, title)
 	case *media.Playlist:
-		return m.pushColumn(catalog.Resource{Kind: catalog.PlaylistItems, ID: item.ID}, item.Title)
+		return m.pushColumn(catalog.Collection{Kind: catalog.PlaylistItems, ID: item.ID}, item.Title)
 	}
 	return nil
 }

@@ -13,7 +13,7 @@ import (
 // Catalog is the collection data the TUI browses and changes. The TUI has no
 // cache or backend access: all data reaches the model through a scoped result.
 type Catalog interface {
-	Load(context.Context, catalog.Resource, catalog.Policy) (catalog.Snapshot, error)
+	Load(context.Context, catalog.Collection, catalog.Policy) (catalog.Snapshot, error)
 	Updates(context.Context) ([]catalog.State, error)
 	Mutate(context.Context, catalog.Mutation) (catalog.Change, error)
 	PlaylistMembership(context.Context, string) (catalog.Membership, error)
@@ -94,7 +94,7 @@ func NewModel(ctx context.Context, svc Catalog, playback Playback, session Sessi
 		indicators:    make(map[string]uint64),
 		summaries:     make(map[string]string),
 	}
-	root := catalog.Resource{Kind: catalog.Libraries}
+	root := catalog.Collection{Kind: catalog.Libraries}
 	col := components.NewListColumn("Libraries", components.ColumnOptions{})
 	col.SetContentID(root.Key())
 	col.SetFeedback(components.CollectionFeedback{Pending: true})
@@ -108,7 +108,7 @@ func NewModel(ctx context.Context, svc Catalog, playback Playback, session Sessi
 func (m *Model) Init() tea.Cmd {
 	return tea.Batch(
 		listen(m.catalog, m.requests.ctx),
-		m.loadResource(catalog.Resource{Kind: catalog.Libraries}, catalog.Revalidate, false),
+		m.loadResource(catalog.Collection{Kind: catalog.Libraries}, catalog.Revalidate, false),
 	)
 }
 
@@ -182,7 +182,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case showLoadingMsg:
 		if st := m.collections[msg.Key]; st.Fetching && st.Attempt == msg.Attempt {
 			m.indicators[msg.Key] = msg.Attempt
-			m.updateResourceFeedback(st.Resource)
+			m.updateResourceFeedback(st.Collection)
 		}
 		return nil
 	case summaryDebounceMsg:

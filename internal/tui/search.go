@@ -27,7 +27,7 @@ func (m *Model) navigateToSearchResult(item search.Entry) tea.Cmd {
 		return m.notify(noticeError, "Library no longer available")
 	}
 	m.libraryColumn().SetSelectedByID(lib.ID)
-	r := catalog.LibraryResource(*lib)
+	r := catalog.LibraryCollection(*lib)
 	m.pendingSelect = &pendingSelect{key: r.Key(), id: item.Item.GetID(), open: item.Type == media.TypeShow}
 	return tea.Batch(m.pushColumn(r, lib.Name), m.trySelect(r.Key(), false))
 }

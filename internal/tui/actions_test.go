@@ -9,7 +9,7 @@ import (
 
 func TestUnrelatedActionErrorLeavesColumnLoading(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryResource(m.libraries[0])
+	r := catalog.LibraryCollection(m.libraries[0])
 	m.pushColumn(r, "A")
 	req := m.requests.beginAction("playback:x")
 	m = updateModel(m, actionMsg{Request: req, Playback: true, Err: errors.New("player unavailable")})

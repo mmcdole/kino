@@ -9,7 +9,7 @@ import (
 type request struct {
 	ID       uint64
 	Owner    string
-	resource catalog.Resource // set for collection loads
+	resource catalog.Collection // set for collection loads
 	action   bool             // mutation or playback awaiting a result
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -30,18 +30,18 @@ func newRequests(ctx context.Context) *requests {
 }
 
 func (rs *requests) begin(owner string) request {
-	return rs.start(owner, catalog.Resource{}, false)
+	return rs.start(owner, catalog.Collection{}, false)
 }
 
-func (rs *requests) beginLoad(owner string, r catalog.Resource) request {
+func (rs *requests) beginLoad(owner string, r catalog.Collection) request {
 	return rs.start(owner, r, false)
 }
 
 func (rs *requests) beginAction(owner string) request {
-	return rs.start(owner, catalog.Resource{}, true)
+	return rs.start(owner, catalog.Collection{}, true)
 }
 
-func (rs *requests) start(owner string, r catalog.Resource, action bool) request {
+func (rs *requests) start(owner string, r catalog.Collection, action bool) request {
 	rs.stop(owner)
 	rs.next++
 	ctx, cancel := context.WithCancel(rs.ctx)
@@ -68,6 +68,6 @@ func (rs *requests) finish(req request) {
 	}
 }
 
-func viewOwner(r catalog.Resource) string { return "view:" + r.Key() }
+func viewOwner(r catalog.Collection) string { return "view:" + r.Key() }
 
-func syncOwner(r catalog.Resource) string { return "sync:" + r.Key() }
+func syncOwner(r catalog.Collection) string { return "sync:" + r.Key() }

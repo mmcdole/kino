@@ -24,7 +24,7 @@ func (s *summaryServer) GetSummary(_ context.Context, id string) (string, error)
 
 func TestSummaryForwardsToSummaryBackend(t *testing.T) {
 	backend := &summaryServer{}
-	svc, _ := testService(t, backend)
+	svc, _ := testCatalog(t, backend)
 	if !svc.FetchesSummaries() {
 		t.Fatal("summary backend not detected")
 	}
@@ -41,7 +41,7 @@ func TestSummaryForwardsToSummaryBackend(t *testing.T) {
 }
 
 func TestSummaryWithoutBackend(t *testing.T) {
-	svc, _ := testService(t, fakeBackend{})
+	svc, _ := testCatalog(t, fakeBackend{})
 	if svc.FetchesSummaries() {
 		t.Fatal("listing backend asks for summaries")
 	}

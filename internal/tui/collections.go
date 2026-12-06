@@ -9,30 +9,30 @@ import (
 // Collections hold the catalog's latest published state. The catalog decides
 // ordering and freshness; the model only displays the newest state it has.
 
-func (m *Model) collection(r catalog.Resource) catalog.State {
+func (m *Model) collection(r catalog.Collection) catalog.State {
 	return m.collections[r.Key()]
 }
 
 // track records a collection the model is about to request, so its feedback
 // and navigation can resolve it before the catalog publishes anything.
-func (m *Model) track(r catalog.Resource) {
+func (m *Model) track(r catalog.Collection) {
 	st := m.collections[r.Key()]
-	st.Resource = r
+	st.Collection = r
 	m.collections[r.Key()] = st
 }
 
-func (m *Model) resource(key string) (catalog.Resource, bool) {
+func (m *Model) resource(key string) (catalog.Collection, bool) {
 	st, ok := m.collections[key]
-	return st.Resource, ok
+	return st.Collection, ok
 }
 
 // librariesKnown reports whether the model has a library list to check
 // library-scoped collections against.
 func (m *Model) librariesKnown() bool {
-	return m.collection(catalog.Resource{Kind: catalog.Libraries}).Known
+	return m.collection(catalog.Collection{Kind: catalog.Libraries}).Known
 }
 
-func (m *Model) loadResource(r catalog.Resource, policy catalog.Policy, background bool) tea.Cmd {
+func (m *Model) loadResource(r catalog.Collection, policy catalog.Policy, background bool) tea.Cmd {
 	owner := viewOwner(r)
 	if background {
 		owner = syncOwner(r)
@@ -74,7 +74,7 @@ func (m *Model) handleLoadDone(msg loadDoneMsg) tea.Cmd {
 
 // applyState records a published state and projects content that changed.
 func (m *Model) applyState(st catalog.State) tea.Cmd {
-	r := st.Resource
+	r := st.Collection
 	key := r.Key()
 	if r.LibraryID != "" && m.librariesKnown() && m.findLibrary(r.LibraryID) == nil {
 		return nil // the library was removed; late states cannot recreate it
@@ -88,7 +88,7 @@ func (m *Model) applyState(st catalog.State) tea.Cmd {
 	}
 	changed := st.Known && (!prev.Known || st.Snapshot.Revision != prev.Snapshot.Revision)
 	if changed {
-		m.project(st.Snapshot)
+		m.project(r, st.Snapshot)
 	}
 	if r.Kind == catalog.Libraries && changed && (!prev.Known || st.Snapshot.Validated) {
 		if st.Snapshot.Validated {
@@ -108,8 +108,7 @@ func (m *Model) applyState(st catalog.State) tea.Cmd {
 
 // project shows a snapshot in every column displaying its collection and
 // feeds library contents to the search index.
-func (m *Model) project(snapshot catalog.Snapshot) {
-	r := snapshot.Resource
+func (m *Model) project(r catalog.Collection, snapshot catalog.Snapshot) {
 	if r.Kind == catalog.Libraries {
 		m.libraries = nil
 		for _, item := range snapshot.Items {
@@ -138,23 +137,23 @@ func (m *Model) project(snapshot catalog.Snapshot) {
 func (m *Model) syncLibraries(policy catalog.Policy) tea.Cmd {
 	var cmds []tea.Cmd
 	for _, lib := range m.libraries {
-		cmds = append(cmds, m.loadResource(catalog.LibraryResource(lib), policy, true))
+		cmds = append(cmds, m.loadResource(catalog.LibraryCollection(lib), policy, true))
 	}
 	if !m.opts.NoPlaylists {
-		cmds = append(cmds, m.loadResource(catalog.Resource{Kind: catalog.Playlists}, policy, true))
+		cmds = append(cmds, m.loadResource(catalog.Collection{Kind: catalog.Playlists}, policy, true))
 	}
 	return tea.Batch(cmds...)
 }
 
-func (m *Model) topResource() (catalog.Resource, bool) {
+func (m *Model) topResource() (catalog.Collection, bool) {
 	if col := m.columns.Top(); col != nil {
 		r, ok := m.resource(col.ContentID())
 		return r, ok
 	}
-	return catalog.Resource{}, false
+	return catalog.Collection{}, false
 }
 
-func (m *Model) resourceName(r catalog.Resource) string {
+func (m *Model) resourceName(r catalog.Collection) string {
 	if r.Kind == catalog.Libraries {
 		return "libraries"
 	}

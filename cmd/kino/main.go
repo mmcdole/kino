@@ -104,16 +104,16 @@ func run() error {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	catalogSvc := catalog.NewService(ctx, client, snapCache)
-	defer catalogSvc.Close()
+	cat := catalog.New(ctx, client, snapCache)
+	defer cat.Close()
 	playback := player.New(cfg.Player.Command, cfg.Player.Args, cfg.Player.StartFlag, client, logger)
 	opts := tui.Options{
 		ShowWatchStatus:   cfg.UI.ShowWatchStatus,
 		ShowLibraryCounts: cfg.UI.ShowLibraryCounts,
-		NoPlaylists:       !catalogSvc.HasPlaylists(),
-		FetchSummaries:    catalogSvc.FetchesSummaries(),
+		NoPlaylists:       !cat.HasPlaylists(),
+		FetchSummaries:    cat.FetchesSummaries(),
 	}
-	model := tui.NewModel(ctx, catalogSvc, playback, session{cfg}, search.NewIndex(), opts)
+	model := tui.NewModel(ctx, cat, playback, session{cfg}, search.NewIndex(), opts)
 
 	// Run the TUI
 	p := tea.NewProgram(
@@ -130,7 +130,7 @@ func run() error {
 	}
 
 	cancel()
-	catalogSvc.Close()
+	cat.Close()
 	if final, ok := result.(*tui.Model); ok && final.LoggedOut {
 		if err := snapCache.Close(); err != nil {
 			return err

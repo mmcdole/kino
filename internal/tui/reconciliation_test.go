@@ -17,10 +17,10 @@ func TestMutationAdvancesPendingNavigation(t *testing.T) {
 	mem := cache.NewMemory()
 	backend := &browsingBackend{gate: make(chan struct{})}
 	close(backend.gate)
-	svc := catalog.NewService(context.Background(), backend, mem)
+	svc := catalog.New(context.Background(), backend, mem)
 	defer svc.Close()
 	m.catalog = svc
-	r := catalog.LibraryResource(m.libraries[0])
+	r := catalog.LibraryCollection(m.libraries[0])
 	m = await(t, m, svc, start(m.pushColumn(r, "A")))
 	m.pendingSelect = &pendingSelect{key: r.Key(), id: "movie"}
 	m = await(t, m, svc, start(m.beginMutation(catalog.Mutation{Kind: catalog.MutationWatch, ItemID: "movie", LibraryID: r.LibraryID, Played: true})))
@@ -34,12 +34,12 @@ func TestMutationAdvancesPendingNavigation(t *testing.T) {
 
 func TestUncertainMutationDoesNotRestoreRemovedLibrary(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryResource(m.libraries[0])
+	r := catalog.LibraryCollection(m.libraries[0])
 	m.pushColumn(r, "A")
 	write := m.requests.beginAction("mutation:watch:movie")
-	root := catalog.Resource{Kind: catalog.Libraries}
-	m = publish(m, catalog.State{Resource: root, Known: true, Snapshot: snapshot(root, 1)})
-	m = updateModel(m, actionMsg{Request: write, Change: catalog.Change{Resources: []catalog.Resource{r}}, Err: media.ErrServerOffline})
+	root := catalog.Collection{Kind: catalog.Libraries}
+	m = publish(m, catalog.State{Collection: root, Known: true, Snapshot: snapshot(root, 1)})
+	m = updateModel(m, actionMsg{Request: write, Change: catalog.Change{Collections: []catalog.Collection{r}}, Err: media.ErrServerOffline})
 	if _, ok := m.collections[r.Key()]; ok {
 		t.Fatal("mutation recovery recreated a removed collection")
 	}
@@ -51,14 +51,14 @@ func TestUncertainMutationDoesNotRestoreRemovedLibrary(t *testing.T) {
 func TestWatchCompletionAfterBackUpdatesParent(t *testing.T) {
 	m := testModel(t)
 	mem := cache.NewMemory()
-	svc := catalog.NewService(context.Background(), &browsingBackend{}, mem)
+	svc := catalog.New(context.Background(), &browsingBackend{}, mem)
 	defer svc.Close()
 	m.catalog = svc
-	shows := catalog.Resource{Kind: catalog.Shows, ID: "a", LibraryID: "a"}
-	seasons := catalog.Resource{Kind: catalog.Seasons, ID: "show", ShowID: "show", LibraryID: "a"}
-	episodes := catalog.Resource{Kind: catalog.Episodes, ID: "season", ShowID: "show", LibraryID: "a"}
+	shows := catalog.Collection{Kind: catalog.Shows, ID: "a", LibraryID: "a"}
+	seasons := catalog.Collection{Kind: catalog.Seasons, ID: "show", ShowID: "show", LibraryID: "a"}
+	episodes := catalog.Collection{Kind: catalog.Episodes, ID: "season", ShowID: "show", LibraryID: "a"}
 	for _, entry := range []struct {
-		r    catalog.Resource
+		r    catalog.Collection
 		item media.ListItem
 	}{
 		{shows, &media.Show{ID: "show", Title: "Show", EpisodeCount: 1, UnwatchedCount: 1}},
@@ -80,7 +80,7 @@ func TestWatchCompletionAfterBackUpdatesParent(t *testing.T) {
 
 func TestFilterKeepsInspectorOnSelectedItem(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryResource(m.libraries[0])
+	r := catalog.LibraryCollection(m.libraries[0])
 	m.pushColumn(r, "A")
 	m = publish(m, state(r, 1, "Alpha", "Beta"))
 	m.inspector.SetSize(40, 20)
@@ -100,7 +100,7 @@ func TestFilterKeepsInspectorOnSelectedItem(t *testing.T) {
 
 func TestSameRevisionDoesNotRebuildColumn(t *testing.T) {
 	m := testModel(t)
-	r := catalog.LibraryResource(m.libraries[0])
+	r := catalog.LibraryCollection(m.libraries[0])
 	m.pushColumn(r, "A")
 	m = publish(m, state(r, 2, "movie"))
 	selected := m.columns.Top().SelectedItem()
