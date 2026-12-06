@@ -1,18 +1,17 @@
 # Application architecture
 
-Kino uses one path for collection data: TUI command → catalog → backend and
-snapshot cache → scoped TUI result. Libraries, movies, shows, mixed collections,
-seasons, episodes, playlists, and playlist items follow this path.
+Kino uses one path for collection data: TUI command → catalog → backend →
+scoped TUI result. Libraries, movies, shows, mixed collections, seasons,
+episodes, playlists, and playlist items follow this path.
 
 ```mermaid
 flowchart LR
     UI["Bubble Tea model"] -->|request + context| Cmd["Asynchronous command"]
-    Cmd --> Catalog["Catalog"]
+    Cmd --> Catalog["Catalog (+ disk cache)"]
     Catalog --> Backend["Plex / Jellyfin / Kivo adapter"]
-    Catalog --> Cache["Snapshot cache"]
     Catalog -->|cached / progress / final| Cmd
     Cmd -->|scoped message| UI
-    UI -->|accepted library snapshot| Search["In-memory search index"]
+    UI -->|accepted library state| Search["In-memory search index"]
 ```
 
 ## Responsibilities
@@ -27,20 +26,23 @@ flowchart LR
 - **Media (`internal/media`):** entity identity, metadata, and watch-state
   semantics. Collection consumers require only identity and title. TUI
   presenters supply formatting, navigation affordances, and sort metadata.
-- **Catalog (`internal/catalog`):** collection identity, cache freshness,
-  shared fetches, pagination, deadlines, remote mutations, and cache
-  reconciliation. A `Collection` identifies a collection and its ancestry; the
-  optional server version is separate from identity.
+- **Catalog (`internal/catalog`):** collection identity (`Collection`
+  constructors), unified `State` returned by `Load` and pushed through
+  `Updates`, local `Cached` reads, cache freshness, shared fetches, pagination,
+  deadlines, direct remote writes (`SetWatched`, `CreatePlaylist`,
+  `AddToPlaylist`, `RemoveFromPlaylist`, `DeletePlaylist`), `CheckPlaylists`,
+  and internal disk persistence. A `Collection` identifies a collection and its
+  ancestry; the optional server version is separate from identity. Persistence
+  stores one atomically-replaced JSON file per collection key (with `0600`
+  permissions) under `catalog.CacheDir` so multiple kino instances can share
+  the directory without file locks; memory-only mode (`cacheDir == ""` or
+  unwritable directory) is the fallback. Hot reads are served from memory after
+  the initial cold disk decode, and fetch commits write through to disk with
+  payload, fetch time, and server version written together.
 - **Backend adapters (`internal/mediaserver/...`):** protocol details, DTO
-  conversion, headers, retries (`httpx`), and error classification. Mutations
+  conversion, headers, retries (`httpx`), and error classification. Writes
   are not automatically retried. Plex identity discovery happens lazily within
   the playlist write that needs it.
-- **Cache (`internal/cache`):** immutable snapshots and atomic persistence as
-  one JSON file per collection key (with `0600` permissions). Multiple kino
-  instances can share the cache directory without file locks; memory-only mode
-  is the fallback. Hot reads are served from catalog memory after the initial
-  cold disk decode; fetch commits write through to disk. Payload, fetch time,
-  and server version are written together.
 - **Search index (`internal/search`):** pre-tokenized library titles ordered by
   revision. Queries run synchronously against the currently available library
   list using the same word-level fuzzy + subsequence matcher as in-column `/`
@@ -107,9 +109,9 @@ previous network error.
 
 | Policy | Behavior |
 | --- | --- |
-| Browse | Return a fresh snapshot, or show retained data while fetching; join existing work. |
-| Revalidate | Check the server even with fresh data. Library item lists younger than a day may use a count check. |
-| Refresh | Supersede active work and fetch a complete replacement. Retain the old snapshot until success. |
+| `UseCache` | Return a fresh cached entry, or show stale cached data while fetching; join existing work. |
+| `Revalidate` | Check the server even with fresh data. Library item lists younger than a day may use a count check. |
+| `Refresh` | Supersede active work and fetch a complete replacement. Retain the old items until success. |
 
 Every collection has a five-minute maximum cache age for browsing, checked on
 access, so opening a view after that refreshes its watch state. Background
@@ -163,27 +165,29 @@ Authoritative parent changes preserve selection by identity where possible and
 close orphaned navigation branches. Removed libraries lose their subscriptions
 and sync status, so late responses cannot recreate them.
 
-## Mutations and shutdown
+## Writes and shutdown
 
-Catalog serializes remote writes and reconciles before returning their result.
-Watch updates patch every cached snapshot on disk and in memory that contains
-the item or its show and season, and adjust parent counters once; the rollup
-rules live in `media.WatchChange`. Only the patched collections are revised and
-published, including show and season parents, so the TUI never infers watch
-changes from open columns. If the remote write failed, everything in scope
-revalidates; if only the write-through disk update failed, in-memory snapshots
-are still patched and the cache error is returned as `Warning`. Playlist
-changes expire affected snapshots while retaining offline fallbacks. Uncertain
-or partial remote writes return errors and affected collections for
-revalidation. Persistence failures remain explicit.
+Catalog serializes remote writes (`SetWatched`, `CreatePlaylist`,
+`AddToPlaylist`, `RemoveFromPlaylist`, `DeletePlaylist`) and reconciles before
+returning `WriteResult`. Watch updates patch every cached entry on disk and in
+memory that contains the item or its show and season, and adjust parent counters
+once; the rollup rules live in `media.WatchChange`. Only the patched collections
+are revised and published, including show and season parents, so the TUI never
+infers watch changes from open columns. If the remote write failed, everything
+in scope (and any matching persisted disk entries) is expired and scheduled for
+revalidation; if only the write-through disk update failed, in-memory entries
+are still patched and the cache error is returned as `Warning`. Playlist writes
+expire affected entries while retaining offline fallbacks. Uncertain or partial
+remote writes return errors and affected collections for revalidation.
+Persistence failures remain explicit.
 
-Playlist membership uses up to four workers and verifies every displayed checkbox.
-If any membership is unknown, the modal receives an error instead of an editable
+`CheckPlaylists` uses up to four workers and verifies every displayed checkbox.
+If any playlist check fails, the modal receives an error instead of an editable
 map that would mistake unknown for absent.
 
 On shutdown, contexts are canceled and catalog operations are drained, including
-reconciliation after canceled writes. Logout clears the cache directory only
-after that drain completes.
+reconciliation after canceled writes. Logout clears the cache (`catalog.ClearCache`)
+only after that drain completes.
 
 ## Storage and backend constraints
 

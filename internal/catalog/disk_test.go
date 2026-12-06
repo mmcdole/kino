@@ -952,3 +952,58 @@ func TestWarmExpiryPublishesStaleBeforeFetching(t *testing.T) {
 		t.Fatalf("canceled warm-expiry fetch left bad state: %+v", st)
 	}
 }
+
+func TestSetWatchedClearsFetchingForInterruptedUncachedCollectionOnSharedDisk(t *testing.T) {
+	dir := t.TempDir()
+	diskA, err := openDiskCache(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diskB, err := openDiskCache(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
+	fetchStarted, flightExit := make(chan struct{}), make(chan struct{})
+	svc := newCatalog(context.Background(), fakeBackend{
+		playlistServer: watchBackend{watch: func(context.Context) error { return nil }},
+		movies: func(ctx context.Context) ([]*media.Item, int, error) {
+			close(fetchStarted)
+			<-flightExit
+			return nil, 0, ctx.Err()
+		},
+	}, diskA)
+	defer svc.Close()
+
+	// Instance A starts a Load on an empty cache (Known == false, Fetching == true).
+	ctx, cancel := context.WithCancel(context.Background())
+	loadDone := make(chan error, 1)
+	go func() {
+		_, err := svc.Load(ctx, r, UseCache)
+		loadDone <- err
+	}()
+	<-fetchStarted
+
+	// Instance B writes r containing "movie" to the shared cache directory.
+	if err := diskB.put(r.Key(), cachedEntry{
+		Items:     []media.ListItem{&media.Item{ID: "movie", IsPlayed: false}},
+		FetchedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// SetWatched cancels Instance A's flight and patches the shared disk file.
+	res, err := svc.SetWatched(context.Background(), media.Item{ID: "movie"}, "lib", true)
+	cancel()
+	close(flightExit)
+	<-loadDone
+	if err != nil {
+		t.Fatal(err)
+	}
+	if svc.state(r).Fetching {
+		t.Fatalf("State.Fetching stuck true after SetWatched interrupted uncached flight: %+v", svc.state(r))
+	}
+	if len(res.Revalidate) != 1 || res.Revalidate[0].Key() != r.Key() {
+		t.Fatalf("interrupted uncached collection missing from Revalidate: %+v", res)
+	}
+}

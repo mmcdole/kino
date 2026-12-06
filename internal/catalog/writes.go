@@ -225,10 +225,15 @@ func (c *Catalog) reconcileWatch(item media.Item, libraryID string, played bool,
 		// without resurrecting potentially older disk items).
 		for _, key := range saved {
 			if tc := c.collections[key]; tc != nil && tc.requested && !fenced[tc] {
+				canceled := tc.cancelFlight()
 				tc.fence()
-				fenced[tc] = true
 				if tc.state.Known {
+					fenced[tc] = true
 					c.expire(tc)
+					res.Revalidate = append(res.Revalidate, tc.collection)
+				} else if canceled {
+					fenced[tc] = true
+					c.refreshState(tc, nil)
 					res.Revalidate = append(res.Revalidate, tc.collection)
 				}
 			}
