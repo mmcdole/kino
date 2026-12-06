@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/store"
 )
 
 // playlistServer is a backend with playlists, for fakes to embed.
@@ -34,12 +34,12 @@ func (f fakeBackend) GetLibraryItemCount(ctx context.Context, _, _ string) (int,
 	return f.count(ctx)
 }
 
-func testService(t *testing.T, backend Backend) (*Service, *store.Memory) {
+func testService(t *testing.T, backend Backend) (*Service, *cache.Memory) {
 	t.Helper()
-	cache := store.NewMemory()
-	service := NewService(context.Background(), backend, cache)
+	mem := cache.NewMemory()
+	service := NewService(context.Background(), backend, mem)
 	t.Cleanup(service.Close)
-	return service, cache
+	return service, mem
 }
 
 // state returns the published state of r.
@@ -72,7 +72,7 @@ func waitSubscribers(t *testing.T, s *Service, r Resource, n int) {
 func TestRefreshFencesOlderFetchAndSharesReplacement(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
-	svc, cache := testService(t, fakeBackend{movies: func(ctx context.Context) ([]*media.Item, int, error) {
+	svc, mem := testService(t, fakeBackend{movies: func(ctx context.Context) ([]*media.Item, int, error) {
 		if calls.Add(1) == 1 {
 			close(started)
 			<-release
@@ -90,7 +90,7 @@ func TestRefreshFencesOlderFetchAndSharesReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cached, _ := cache.Load(r.Key())
+	cached, _ := mem.Load(r.Key())
 	if fresh.Items[0].GetID() != "new" || cached.Items[0].GetID() != "new" || old.Items[0].GetID() != "new" {
 		t.Fatal("superseded work escaped its commit fence")
 	}
@@ -102,13 +102,13 @@ func TestRefreshFencesOlderFetchAndSharesReplacement(t *testing.T) {
 func TestConcurrentBrowseSharesFetch(t *testing.T) {
 	release := make(chan struct{})
 	var calls atomic.Int32
-	svc, cache := testService(t, fakeBackend{movies: func(ctx context.Context) ([]*media.Item, int, error) {
+	svc, mem := testService(t, fakeBackend{movies: func(ctx context.Context) ([]*media.Item, int, error) {
 		calls.Add(1)
 		<-release
 		return []*media.Item{{ID: "new"}}, 1, nil
 	}})
 	r := Resource{Kind: Movies, ID: "lib", LibraryID: "lib"}
-	cache.Save(r.Key(), media.CachedList{Items: []media.ListItem{&media.Item{ID: "cached"}}})
+	mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "cached"}}})
 	result := make(chan Snapshot, 2)
 	for range 2 {
 		go func() {
@@ -146,7 +146,7 @@ func TestLibraryContentAndWatchStateAgeSeparately(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			var fetches atomic.Int32
-			svc, cache := testService(t, fakeBackend{
+			svc, mem := testService(t, fakeBackend{
 				count: func(context.Context) (int, error) { return 1, nil },
 				movies: func(context.Context) ([]*media.Item, int, error) {
 					fetches.Add(1)
@@ -155,7 +155,7 @@ func TestLibraryContentAndWatchStateAgeSeparately(t *testing.T) {
 			})
 			r := Resource{Kind: Movies, ID: "lib", LibraryID: "lib", Version: test.version}
 			fetched := time.Now().Add(-test.age)
-			cache.Save(r.Key(), media.CachedList{Items: []media.ListItem{&media.Item{ID: "movie"}}, Version: 100, FetchedAt: fetched})
+			mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, Version: 100, FetchedAt: fetched})
 			result, err := svc.Load(context.Background(), r, test.policy)
 			if err != nil {
 				t.Fatal(err)
@@ -176,15 +176,15 @@ func TestLibraryContentAndWatchStateAgeSeparately(t *testing.T) {
 func TestFailedStartupAndRefreshPreserveCacheAndError(t *testing.T) {
 	for _, failure := range []error{media.ErrServerOffline, media.ErrAuthFailed, context.DeadlineExceeded} {
 		t.Run(failure.Error(), func(t *testing.T) {
-			svc, cache := testService(t, fakeBackend{libraries: func(context.Context) ([]media.Library, error) { return nil, failure }})
+			svc, mem := testService(t, fakeBackend{libraries: func(context.Context) ([]media.Library, error) { return nil, failure }})
 			r := Resource{Kind: Libraries}
-			cache.Save(r.Key(), media.CachedList{Items: []media.ListItem{&media.Library{ID: "lib"}}})
+			mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Library{ID: "lib"}}})
 			result, err := svc.Load(context.Background(), r, Refresh)
 			st := svc.state(r)
 			if !errors.Is(err, failure) || !st.Known || !errors.Is(st.Err, failure) || !result.Stale || len(result.Items) != 1 {
 				t.Fatalf("fallback lost context: %+v, %v", result, err)
 			}
-			if data, ok := cache.Load(r.Key()); !ok || len(data.Items) != 1 {
+			if data, ok := mem.Load(r.Key()); !ok || len(data.Items) != 1 {
 				t.Fatal("failed refresh deleted cache")
 			}
 		})
@@ -193,7 +193,7 @@ func TestFailedStartupAndRefreshPreserveCacheAndError(t *testing.T) {
 
 func TestCountValidationDoesNotExtendFreshness(t *testing.T) {
 	var fetches atomic.Int32
-	svc, cache := testService(t, fakeBackend{
+	svc, mem := testService(t, fakeBackend{
 		count: func(context.Context) (int, error) { return 1, nil },
 		movies: func(context.Context) ([]*media.Item, int, error) {
 			fetches.Add(1)
@@ -202,7 +202,7 @@ func TestCountValidationDoesNotExtendFreshness(t *testing.T) {
 	})
 	r := Resource{Kind: Movies, ID: "lib", LibraryID: "lib"}
 	fetched := time.Now().Add(-time.Minute)
-	cache.Save(r.Key(), media.CachedList{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: fetched})
+	mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: fetched})
 	result, err := svc.Load(context.Background(), r, Revalidate)
 	if err != nil {
 		t.Fatal(err)
@@ -240,7 +240,7 @@ type failingCache struct {
 	fail bool
 }
 
-func (c *failingCache) Save(key string, entry media.CachedList) error {
+func (c *failingCache) Save(key string, entry cache.Entry) error {
 	if c.fail {
 		return errors.New("disk full")
 	}
@@ -249,7 +249,7 @@ func (c *failingCache) Save(key string, entry media.CachedList) error {
 
 func TestFailedPersistenceKeepsInMemoryResultWithoutResurrectingOldDisk(t *testing.T) {
 	var calls atomic.Int32
-	svc, cache := testService(t, fakeBackend{
+	svc, mem := testService(t, fakeBackend{
 		movies: func(context.Context) ([]*media.Item, int, error) {
 			calls.Add(1)
 			return []*media.Item{{ID: "new"}, {ID: "second"}}, 2, nil
@@ -257,8 +257,8 @@ func TestFailedPersistenceKeepsInMemoryResultWithoutResurrectingOldDisk(t *testi
 		count: func(context.Context) (int, error) { return 2, nil },
 	})
 	r := Resource{Kind: Movies, ID: "lib", LibraryID: "lib"}
-	cache.Save(r.Key(), media.CachedList{Items: []media.ListItem{&media.Item{ID: "old"}}, FetchedAt: time.Now()})
-	svc.cache = &failingCache{Cache: cache, fail: true}
+	mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "old"}}, FetchedAt: time.Now()})
+	svc.cache = &failingCache{Cache: mem, fail: true}
 	result, err := svc.Load(context.Background(), r, Revalidate)
 	if err != nil || result.Warning == nil || result.Items[0].GetID() != "new" {
 		t.Fatalf("usable network result or persistence warning lost: %+v %v", result, err)
@@ -274,7 +274,7 @@ type countingCache struct {
 	loads atomic.Int32
 }
 
-func (c *countingCache) Load(key string) (media.CachedList, bool) {
+func (c *countingCache) Load(key string) (cache.Entry, bool) {
 	c.loads.Add(1)
 	return c.Cache.Load(key)
 }
@@ -282,7 +282,7 @@ func (c *countingCache) Load(key string) (media.CachedList, bool) {
 func TestHotBrowseServesFromMemoryWithoutDiskRead(t *testing.T) {
 	svc, mem := testService(t, fakeBackend{})
 	r := Resource{Kind: Movies, ID: "lib", LibraryID: "lib"}
-	_ = mem.Save(r.Key(), media.CachedList{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now()})
+	_ = mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now()})
 	counted := &countingCache{Cache: mem}
 	svc.cache = counted
 
@@ -301,7 +301,7 @@ func TestLoadReportsNetworkWorkSeparatelyFromPayloadSource(t *testing.T) {
 	for _, policy := range []Policy{Browse, Revalidate, Refresh} {
 		t.Run(map[Policy]string{Browse: "cache", Revalidate: "count check", Refresh: "full fetch"}[policy], func(t *testing.T) {
 			var fullFetches atomic.Int32
-			svc, cache := testService(t, fakeBackend{
+			svc, mem := testService(t, fakeBackend{
 				count: func(context.Context) (int, error) { return 1, nil },
 				movies: func(context.Context) ([]*media.Item, int, error) {
 					fullFetches.Add(1)
@@ -309,7 +309,7 @@ func TestLoadReportsNetworkWorkSeparatelyFromPayloadSource(t *testing.T) {
 				},
 			})
 			r := Resource{Kind: Movies, ID: "lib", LibraryID: "lib"}
-			if err := cache.Save(r.Key(), media.CachedList{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now()}); err != nil {
+			if err := mem.Save(r.Key(), cache.Entry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now()}); err != nil {
 				t.Fatal(err)
 			}
 			result, err := svc.Load(context.Background(), r, policy)

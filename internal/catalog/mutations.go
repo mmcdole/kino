@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/media"
 )
 
@@ -150,17 +151,17 @@ func (s *Service) reconcileWatch(m Mutation, change Change, err error) (Change, 
 	}
 
 	watch := media.WatchChange{ItemID: m.ItemID, ShowID: m.ShowID, SeasonID: m.SeasonID, Played: m.Played}
-	saved, warn := s.cache.Update(watch.IDs(), func(lists map[string]media.CachedList) map[string]media.CachedList {
+	saved, warn := s.cache.Update(watch.IDs(), func(lists map[string]cache.Entry) map[string]cache.Entry {
 		return patchLists(lists, watch.Apply)
 	})
 	change.Warning = warn
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	inMem := make(map[string]media.CachedList, len(scope))
+	inMem := make(map[string]cache.Entry, len(scope))
 	for _, c := range scope {
 		if c.state.Known {
-			inMem[c.key] = c.state.Snapshot.CachedList
+			inMem[c.key] = c.state.Snapshot.Entry
 		}
 	}
 	patched := patchLists(inMem, watch.Apply)
@@ -170,7 +171,7 @@ func (s *Service) reconcileWatch(m Mutation, change Change, err error) (Change, 
 		c := s.collections[key]
 		revision := c.fence()
 		fenced[c] = true
-		s.accept(Snapshot{Resource: c.resource, CachedList: entry, Revision: revision, Stale: !s.fresh(c.resource, entry)})
+		s.accept(Snapshot{Resource: c.resource, Entry: entry, Revision: revision, Stale: !s.fresh(c.resource, entry)})
 	}
 	// Fence any requested-but-not-yet-warmed collection whose disk snapshot was
 	// updated so an in-flight cold cache read retries against the patched file.
@@ -219,12 +220,12 @@ func (s *Service) reconcilePlaylists(m Mutation, change Change, err error) (Chan
 
 // patchLists adapts a media rule over item lists to cached snapshots,
 // keeping each snapshot's fetch time and server version.
-func patchLists(lists map[string]media.CachedList, apply func(map[string][]media.ListItem) map[string][]media.ListItem) map[string]media.CachedList {
+func patchLists(lists map[string]cache.Entry, apply func(map[string][]media.ListItem) map[string][]media.ListItem) map[string]cache.Entry {
 	items := make(map[string][]media.ListItem, len(lists))
 	for key, l := range lists {
 		items[key] = l.Items
 	}
-	changed := make(map[string]media.CachedList)
+	changed := make(map[string]cache.Entry)
 	for key, patched := range apply(items) {
 		l := lists[key]
 		l.Items = patched

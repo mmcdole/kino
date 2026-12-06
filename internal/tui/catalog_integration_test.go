@@ -7,9 +7,9 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/store"
 )
 
 // Embed the unused backend contract; unexpected calls fail the test immediately.
@@ -99,18 +99,18 @@ func await(t *testing.T, m *Model, svc *catalog.Service, done <-chan tea.Msg) *M
 
 func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 	dir := t.TempDir()
-	cache, err := store.OpenDisk(dir)
+	disk, err := cache.OpenDisk(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cache.Close()
+	defer disk.Close()
 	backend := &browsingBackend{gate: make(chan struct{})}
-	svc := catalog.NewService(context.Background(), backend, cache)
+	svc := catalog.NewService(context.Background(), backend, disk)
 	defer svc.Close()
 	m := testModel(t)
 	m.catalog = svc
 	r := catalog.LibraryResource(m.libraries[0])
-	if err := cache.Save(r.Key(), media.CachedList{
+	if err := disk.Save(r.Key(), cache.Entry{
 		Items:     []media.ListItem{&media.Item{ID: "movie", Title: "Cached title"}},
 		FetchedAt: time.Now().Add(-time.Hour),
 	}); err != nil {
@@ -136,7 +136,7 @@ func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 	mutation := catalog.Mutation{Kind: catalog.MutationWatch, ItemID: "movie", LibraryID: r.LibraryID, Played: true}
 	req := m.requests.beginAction("mutation:watch:movie")
 	m = await(t, m, svc, start(mutateCmd(svc, req, mutation)))
-	persisted, ok := cache.Load(r.Key())
+	persisted, ok := disk.Load(r.Key())
 	if !ok || !persisted.Items[0].(*media.Item).IsPlayed || !col.SelectedMediaItem().IsPlayed {
 		t.Fatal("watch change did not reconcile persistence and view")
 	}
@@ -150,10 +150,10 @@ func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 	}
 	// Offline fallback must survive closing and reopening the actual database.
 	svc.Close()
-	if err := cache.Close(); err != nil {
+	if err := disk.Close(); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := store.OpenDisk(dir)
+	reopened, err := cache.OpenDisk(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

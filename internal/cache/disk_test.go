@@ -1,4 +1,4 @@
-package store
+package cache
 
 import (
 	"fmt"
@@ -12,9 +12,9 @@ import (
 
 // snapshotStore is what the catalog needs from both cache implementations.
 type snapshotStore interface {
-	Load(string) (media.CachedList, bool)
-	Save(string, media.CachedList) error
-	Update([]string, func(map[string]media.CachedList) map[string]media.CachedList) ([]string, error)
+	Load(string) (Entry, bool)
+	Save(string, Entry) error
+	Update([]string, func(map[string]Entry) map[string]Entry) ([]string, error)
 	Close() error
 }
 
@@ -38,7 +38,7 @@ func seedStore[S snapshotStore](t *testing.T, s S) S {
 		"playlist": {&media.Item{ID: "episode", Type: media.TypeEpisode, ShowID: "show", ParentID: "season"}},
 	}
 	for key, items := range entries {
-		if err := s.Save(key, media.CachedList{Items: items, Version: 100, FetchedAt: time.Now().Add(-time.Minute)}); err != nil {
+		if err := s.Save(key, Entry{Items: items, Version: 100, FetchedAt: time.Now().Add(-time.Minute)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -48,12 +48,12 @@ func seedStore[S snapshotStore](t *testing.T, s S) S {
 // watch applies a watch change the way the catalog does.
 func watch(s snapshotStore, played bool) ([]string, error) {
 	change := media.WatchChange{ItemID: "episode", ShowID: "show", SeasonID: "season", Played: played}
-	return s.Update(change.IDs(), func(lists map[string]media.CachedList) map[string]media.CachedList {
+	return s.Update(change.IDs(), func(lists map[string]Entry) map[string]Entry {
 		items := make(map[string][]media.ListItem)
 		for key, l := range lists {
 			items[key] = l.Items
 		}
-		out := make(map[string]media.CachedList)
+		out := make(map[string]Entry)
 		for key, patched := range change.Apply(items) {
 			l := lists[key]
 			l.Items = patched
@@ -118,7 +118,7 @@ func TestWatchStateSnapshotsAreAtomicAndIdempotent(t *testing.T) {
 
 func TestSnapshotRoundTripPreservesExpiryAndDetachedEntities(t *testing.T) {
 	s := seedStore(t, openStore(t))
-	stale := media.CachedList{Items: []media.ListItem{&media.Playlist{ID: "p"}}, FetchedAt: time.Now().Add(-24 * time.Hour), Version: 12}
+	stale := Entry{Items: []media.ListItem{&media.Playlist{ID: "p"}}, FetchedAt: time.Now().Add(-24 * time.Hour), Version: 12}
 	if err := s.Save("stale", stale); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestFailedWritesDoNotCorruptExistingSnapshot(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 
-	if err := s.Save("movies", media.CachedList{Items: []media.ListItem{&media.Item{ID: "new"}}}); err == nil {
+	if err := s.Save("movies", Entry{Items: []media.ListItem{&media.Item{ID: "new"}}}); err == nil {
 		t.Fatal("write to read-only cache dir succeeded")
 	}
 	got, ok := s.Load("movies")
@@ -175,7 +175,7 @@ func TestMultipleInstancesShareDiskDir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second OpenDisk failed: %v", err)
 	}
-	if err := a.Save("k", media.CachedList{Items: []media.ListItem{&media.Library{ID: "1", Name: "Movies"}}}); err != nil {
+	if err := a.Save("k", Entry{Items: []media.ListItem{&media.Library{ID: "1", Name: "Movies"}}}); err != nil {
 		t.Fatal(err)
 	}
 	got, ok := b.Load("k")

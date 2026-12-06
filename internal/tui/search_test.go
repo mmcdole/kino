@@ -9,10 +9,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
 	"github.com/mmcdole/kino/internal/search"
-	"github.com/mmcdole/kino/internal/store"
 )
 
 func TestGlobalSearchTypingUpdatesImmediatelyAndStaysAnchored(t *testing.T) {
@@ -68,13 +68,13 @@ func TestGlobalSearchTypingUpdatesImmediatelyAndStaysAnchored(t *testing.T) {
 // be selected: the catalog answers from cache without publishing a new state.
 func TestSearchNavigationCompletesFromFreshCache(t *testing.T) {
 	m := testModel(t)
-	cache := store.NewMemory()
+	mem := cache.NewMemory()
 	backend := &browsingBackend{gate: make(chan struct{})} // any fetch would block
-	svc := catalog.NewService(context.Background(), backend, cache)
+	svc := catalog.NewService(context.Background(), backend, mem)
 	defer svc.Close()
 	m.catalog = svc
 	r := catalog.LibraryResource(m.libraries[0])
-	if err := cache.Save(r.Key(), media.CachedList{
+	if err := mem.Save(r.Key(), cache.Entry{
 		Items: []media.ListItem{
 			&media.Item{ID: "first", Title: "First"},
 			&media.Item{ID: "target", Title: "Prince of Darkness"},

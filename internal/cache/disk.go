@@ -1,4 +1,4 @@
-package store
+package cache
 
 import (
 	"bytes"
@@ -11,8 +11,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-
-	"github.com/mmcdole/kino/internal/media"
 )
 
 // Disk is the persistent snapshot cache, stored as one atomically-replaced
@@ -42,20 +40,20 @@ func (d *Disk) path(key string) string {
 }
 
 // Load returns the snapshot stored under key.
-func (d *Disk) Load(key string) (media.CachedList, bool) {
+func (d *Disk) Load(key string) (Entry, bool) {
 	d.mu.RLock()
 	data, err := os.ReadFile(d.path(key))
 	d.mu.RUnlock()
 	if err != nil {
-		return media.CachedList{}, false
+		return Entry{}, false
 	}
-	_, l, ok := decodeSnapshot(data)
-	return l, ok
+	_, e, ok := decodeSnapshot(data)
+	return e, ok
 }
 
 // Save atomically replaces the snapshot stored under key.
-func (d *Disk) Save(key string, l media.CachedList) error {
-	data, err := encodeSnapshot(key, l)
+func (d *Disk) Save(key string, e Entry) error {
+	data, err := encodeSnapshot(key, e)
 	if err != nil {
 		return err
 	}
@@ -66,7 +64,7 @@ func (d *Disk) Save(key string, l media.CachedList) error {
 
 // Update hands every snapshot that mentions one of ids to fn and atomically
 // writes the snapshots fn returns. It returns the saved keys.
-func (d *Disk) Update(ids []string, fn func(map[string]media.CachedList) map[string]media.CachedList) ([]string, error) {
+func (d *Disk) Update(ids []string, fn func(map[string]Entry) map[string]Entry) ([]string, error) {
 	needles := make([][]byte, len(ids))
 	for i, id := range ids {
 		needles[i], _ = json.Marshal(id)
@@ -80,7 +78,7 @@ func (d *Disk) Update(ids []string, fn func(map[string]media.CachedList) map[str
 		return nil, err
 	}
 
-	lists := make(map[string]media.CachedList)
+	lists := make(map[string]Entry)
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
 			continue
@@ -92,14 +90,14 @@ func (d *Disk) Update(ids []string, fn func(map[string]media.CachedList) map[str
 		if !slices.ContainsFunc(needles, func(n []byte) bool { return bytes.Contains(data, n) }) {
 			continue
 		}
-		if key, l, ok := decodeSnapshot(data); ok && key != "" {
-			lists[key] = l
+		if key, e, ok := decodeSnapshot(data); ok && key != "" {
+			lists[key] = e
 		}
 	}
 
 	var saved []string
-	for key, l := range fn(lists) {
-		data, err := encodeSnapshot(key, l)
+	for key, e := range fn(lists) {
+		data, err := encodeSnapshot(key, e)
 		if err != nil {
 			return nil, err
 		}

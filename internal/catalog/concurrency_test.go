@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/store"
 )
 
 type gatedCache struct {
@@ -17,7 +17,7 @@ type gatedCache struct {
 	blocked          atomic.Bool
 }
 
-func (c *gatedCache) Load(key string) (media.CachedList, bool) {
+func (c *gatedCache) Load(key string) (cache.Entry, bool) {
 	entry, ok := c.Cache.Load(key)
 	if key == c.key && c.blocked.CompareAndSwap(false, true) {
 		close(c.started)
@@ -27,16 +27,16 @@ func (c *gatedCache) Load(key string) (media.CachedList, bool) {
 }
 
 func TestCacheDecodeDoesNotBlockUnrelatedLoads(t *testing.T) {
-	cache := store.NewMemory()
-	defer cache.Close()
+	mem := cache.NewMemory()
+	defer mem.Close()
 	a := Resource{Kind: Movies, ID: "a", LibraryID: "a"}
 	b := Resource{Kind: Movies, ID: "b", LibraryID: "b"}
 	for _, r := range []Resource{a, b} {
-		if err := cache.Save(r.Key(), media.CachedList{FetchedAt: time.Now()}); err != nil {
+		if err := mem.Save(r.Key(), cache.Entry{FetchedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	gate := &gatedCache{Cache: cache, key: a.Key(), started: make(chan struct{}), release: make(chan struct{})}
+	gate := &gatedCache{Cache: mem, key: a.Key(), started: make(chan struct{}), release: make(chan struct{})}
 	svc := NewService(context.Background(), fakeBackend{}, gate)
 	defer svc.Close()
 	defer close(gate.release)
@@ -55,13 +55,13 @@ func TestCacheDecodeDoesNotBlockUnrelatedLoads(t *testing.T) {
 }
 
 func TestMutationDuringCacheDecodeRejectsOldPayload(t *testing.T) {
-	cache := store.NewMemory()
-	defer cache.Close()
+	mem := cache.NewMemory()
+	defer mem.Close()
 	r := Resource{Kind: Movies, ID: "a", LibraryID: "a"}
-	if err := cache.Save(r.Key(), media.CachedList{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
+	if err := mem.Save(r.Key(), cache.Entry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
 		t.Fatal(err)
 	}
-	gate := &gatedCache{Cache: cache, key: r.Key(), started: make(chan struct{}), release: make(chan struct{})}
+	gate := &gatedCache{Cache: mem, key: r.Key(), started: make(chan struct{}), release: make(chan struct{})}
 	svc := NewService(context.Background(), watchBackend{watch: func(context.Context) error { return nil }}, gate)
 	defer svc.Close()
 	done := make(chan Snapshot, 1)
@@ -83,20 +83,20 @@ type slowSaveCache struct {
 	started, release chan struct{}
 }
 
-func (c *slowSaveCache) Save(key string, l media.CachedList) error {
+func (c *slowSaveCache) Save(key string, l cache.Entry) error {
 	close(c.started)
 	<-c.release
 	return c.Cache.Save(key, l)
 }
 
 func TestSlowCacheWriteDoesNotBlockCacheHits(t *testing.T) {
-	cache := store.NewMemory()
+	mem := cache.NewMemory()
 	a := Resource{Kind: Movies, ID: "a", LibraryID: "a"}
 	b := Resource{Kind: Movies, ID: "b", LibraryID: "b"}
-	if err := cache.Save(b.Key(), media.CachedList{FetchedAt: time.Now()}); err != nil {
+	if err := mem.Save(b.Key(), cache.Entry{FetchedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	slow := &slowSaveCache{Cache: cache, started: make(chan struct{}), release: make(chan struct{})}
+	slow := &slowSaveCache{Cache: mem, started: make(chan struct{}), release: make(chan struct{})}
 	backend := fakeBackend{movies: func(context.Context) ([]*media.Item, int, error) {
 		return []*media.Item{{ID: "m"}}, 1, nil
 	}}

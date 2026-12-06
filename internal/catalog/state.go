@@ -3,7 +3,7 @@ package catalog
 import (
 	"context"
 
-	"github.com/mmcdole/kino/internal/media"
+	"github.com/mmcdole/kino/internal/cache"
 )
 
 // State is the catalog's current view of one collection. Published snapshots
@@ -22,7 +22,7 @@ type State struct {
 // from and how far it can be trusted.
 type Snapshot struct {
 	Resource Resource
-	media.CachedList
+	cache.Entry
 	Revision uint64
 	// Validated is true only when this result was checked against the server.
 	// A count check can validate a payload that still comes from cache.

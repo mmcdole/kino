@@ -11,12 +11,12 @@ import (
 	"syscall"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/config"
 	"github.com/mmcdole/kino/internal/mediaserver"
 	"github.com/mmcdole/kino/internal/player"
 	"github.com/mmcdole/kino/internal/search"
-	"github.com/mmcdole/kino/internal/store"
 	"github.com/mmcdole/kino/internal/tui"
 )
 
@@ -93,18 +93,18 @@ func run() error {
 	}
 
 	// The disk cache enables offline browsing; without it, cache in memory.
-	var cache snapshotCache
-	if disk, err := store.OpenDisk(store.Dir(cfg.Server.URL, cfg.Server.UserID)); err == nil {
-		cache = disk
+	var snapCache snapshotCache
+	if disk, err := cache.OpenDisk(cache.Dir(cfg.Server.URL, cfg.Server.UserID)); err == nil {
+		snapCache = disk
 	} else {
-		logger.Warn("store unavailable, continuing memory-only", "error", err)
-		cache = store.NewMemory()
+		logger.Warn("cache unavailable, continuing memory-only", "error", err)
+		snapCache = cache.NewMemory()
 	}
-	defer cache.Close()
+	defer snapCache.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	catalogSvc := catalog.NewService(ctx, client, cache)
+	catalogSvc := catalog.NewService(ctx, client, snapCache)
 	defer catalogSvc.Close()
 	playback := player.New(cfg.Player.Command, cfg.Player.Args, cfg.Player.StartFlag, client, logger)
 	opts := tui.Options{
@@ -132,10 +132,10 @@ func run() error {
 	cancel()
 	catalogSvc.Close()
 	if final, ok := result.(*tui.Model); ok && final.LoggedOut {
-		if err := cache.Close(); err != nil {
+		if err := snapCache.Close(); err != nil {
 			return err
 		}
-		if err := store.Clear(); err != nil {
+		if err := cache.Clear(); err != nil {
 			return err
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
 	"github.com/mmcdole/kino/internal/search"
@@ -21,7 +22,7 @@ func testModel(t *testing.T) *Model {
 }
 
 func snapshot(r catalog.Resource, revision uint64, ids ...string) catalog.Snapshot {
-	result := catalog.Snapshot{Resource: r, Revision: revision, Validated: true, CachedList: media.CachedList{FetchedAt: time.Now()}}
+	result := catalog.Snapshot{Resource: r, Revision: revision, Validated: true, Entry: cache.Entry{FetchedAt: time.Now()}}
 	for _, id := range ids {
 		result.Items = append(result.Items, &media.Item{ID: id, Title: id})
 	}

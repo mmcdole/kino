@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/media"
 )
 
@@ -44,10 +45,10 @@ type PlaylistBackend interface {
 // ErrNoPlaylists is a playlist load or write on a server without playlists.
 var ErrNoPlaylists = errors.New("this server has no playlists")
 
-// Cache supports concurrent reads and returns detached entity values. Update
-// changes every snapshot mentioning one of the IDs in a single transaction.
+// Cache supports concurrent reads and stores immutable snapshots. Update
+// changes every snapshot mentioning one of the IDs.
 type Cache interface {
-	Load(string) (media.CachedList, bool)
-	Save(string, media.CachedList) error
-	Update(ids []string, fn func(map[string]media.CachedList) map[string]media.CachedList) ([]string, error)
+	Load(string) (cache.Entry, bool)
+	Save(string, cache.Entry) error
+	Update(ids []string, fn func(map[string]cache.Entry) map[string]cache.Entry) ([]string, error)
 }

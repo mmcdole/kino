@@ -1,4 +1,4 @@
-package store
+package cache
 
 import (
 	"encoding/json"
@@ -24,24 +24,24 @@ type storedSnapshot struct {
 	Version   int64             `json:"version"`
 }
 
-func decodeSnapshot(data []byte) (string, media.CachedList, bool) {
+func decodeSnapshot(data []byte) (string, Entry, bool) {
 	var snapshot storedSnapshot
 	if data == nil || json.Unmarshal(data, &snapshot) != nil {
-		return "", media.CachedList{}, false
+		return "", Entry{}, false
 	}
-	return snapshot.Key, media.CachedList{
+	return snapshot.Key, Entry{
 		Items:     unwrapListItems(snapshot.Items),
 		FetchedAt: snapshot.FetchedAt,
 		Version:   snapshot.Version,
 	}, true
 }
 
-func encodeSnapshot(key string, l media.CachedList) ([]byte, error) {
+func encodeSnapshot(key string, e Entry) ([]byte, error) {
 	return json.Marshal(storedSnapshot{
 		Key:       key,
-		Items:     wrapListItems(l.Items),
-		FetchedAt: l.FetchedAt,
-		Version:   l.Version,
+		Items:     wrapListItems(e.Items),
+		FetchedAt: e.FetchedAt,
+		Version:   e.Version,
 	})
 }
 

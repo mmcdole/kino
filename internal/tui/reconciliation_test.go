@@ -7,17 +7,17 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/store"
 )
 
 func TestMutationAdvancesPendingNavigation(t *testing.T) {
 	m := testModel(t)
-	cache := store.NewMemory()
+	mem := cache.NewMemory()
 	backend := &browsingBackend{gate: make(chan struct{})}
 	close(backend.gate)
-	svc := catalog.NewService(context.Background(), backend, cache)
+	svc := catalog.NewService(context.Background(), backend, mem)
 	defer svc.Close()
 	m.catalog = svc
 	r := catalog.LibraryResource(m.libraries[0])
@@ -50,8 +50,8 @@ func TestUncertainMutationDoesNotRestoreRemovedLibrary(t *testing.T) {
 
 func TestWatchCompletionAfterBackUpdatesParent(t *testing.T) {
 	m := testModel(t)
-	cache := store.NewMemory()
-	svc := catalog.NewService(context.Background(), &browsingBackend{}, cache)
+	mem := cache.NewMemory()
+	svc := catalog.NewService(context.Background(), &browsingBackend{}, mem)
 	defer svc.Close()
 	m.catalog = svc
 	shows := catalog.Resource{Kind: catalog.Shows, ID: "a", LibraryID: "a"}
@@ -65,7 +65,7 @@ func TestWatchCompletionAfterBackUpdatesParent(t *testing.T) {
 		{seasons, &media.Season{ID: "season", ShowID: "show", EpisodeCount: 1, UnwatchedCount: 1}},
 		{episodes, &media.Item{ID: "episode", ShowID: "show", ParentID: "season"}},
 	} {
-		if err := cache.Save(entry.r.Key(), media.CachedList{Items: []media.ListItem{entry.item}, FetchedAt: time.Now()}); err != nil {
+		if err := mem.Save(entry.r.Key(), cache.Entry{Items: []media.ListItem{entry.item}, FetchedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 		m = await(t, m, svc, start(m.pushColumn(entry.r, "Content")))

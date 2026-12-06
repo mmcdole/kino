@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mmcdole/kino/internal/cache"
 	"github.com/mmcdole/kino/internal/media"
 )
 
@@ -131,13 +132,13 @@ func (s *Service) Close() {
 	s.wg.Wait()
 }
 
-func (s *Service) fresh(r Resource, entry media.CachedList) bool {
+func (s *Service) fresh(r Resource, entry cache.Entry) bool {
 	return s.younger(r, entry, MaxAge)
 }
 
 // countCheckable reports whether revalidation may confirm a library's cached
 // item list by its count instead of downloading it again.
-func (s *Service) countCheckable(r Resource, entry media.CachedList) bool {
+func (s *Service) countCheckable(r Resource, entry cache.Entry) bool {
 	switch r.Kind {
 	case Movies, Shows, Mixed:
 		return s.younger(r, entry, ContentMaxAge)
@@ -145,7 +146,7 @@ func (s *Service) countCheckable(r Resource, entry media.CachedList) bool {
 	return false
 }
 
-func (s *Service) younger(r Resource, entry media.CachedList, limit time.Duration) bool {
+func (s *Service) younger(r Resource, entry cache.Entry, limit time.Duration) bool {
 	age := s.now().Sub(entry.FetchedAt)
 	return !entry.FetchedAt.IsZero() && age >= 0 && age < limit && (r.Version == 0 || entry.Version == r.Version)
 }
@@ -188,7 +189,7 @@ func (s *Service) Load(ctx context.Context, r Resource, policy Policy) (Snapshot
 				return Snapshot{}, err
 			}
 			if ok {
-				s.accept(Snapshot{Resource: r, CachedList: entry, Revision: c.revision, Stale: !s.fresh(r, entry)})
+				s.accept(Snapshot{Resource: r, Entry: entry, Revision: c.revision, Stale: !s.fresh(r, entry)})
 			}
 		}
 		ok := c.state.Known
@@ -196,7 +197,7 @@ func (s *Service) Load(ctx context.Context, r Resource, policy Policy) (Snapshot
 		if ok {
 			cached = c.state.Snapshot
 			cached.Resource = r
-			cached.Stale = cached.Stale || !s.fresh(r, cached.CachedList)
+			cached.Stale = cached.Stale || !s.fresh(r, cached.Entry)
 		}
 		if old := c.flight; old != nil && (policy == Refresh || old.resource.Version != r.Version) {
 			c.cancelFlight()
@@ -212,7 +213,7 @@ func (s *Service) Load(ctx context.Context, r Resource, policy Policy) (Snapshot
 			c.flight = current
 			s.startAttempt(c)
 			s.wg.Add(1)
-			go s.run(c, r, current, cached, policy == Revalidate && ok && s.countCheckable(r, cached.CachedList))
+			go s.run(c, r, current, cached, policy == Revalidate && ok && s.countCheckable(r, cached.Entry))
 		}
 		current.subscribers++
 		s.mu.Unlock()
@@ -276,13 +277,13 @@ func (s *Service) run(c *collection, r Resource, f *flight, cached Snapshot, can
 	// A successful count check must not advance its fetched-at timestamp.
 	var result Snapshot
 	var err error
-	entry := cached.CachedList
+	entry := cached.Entry
 	countMatched := false
 	if canCheckCount {
 		var count int
 		count, err = s.backend.GetLibraryItemCount(f.ctx, r.LibraryID, libraryType(r.Kind))
 		if err == nil && count == len(entry.Items) {
-			result = Snapshot{Resource: r, CachedList: entry}
+			result = Snapshot{Resource: r, Entry: entry}
 			countMatched = true
 		}
 	}
@@ -301,7 +302,7 @@ func (s *Service) run(c *collection, r Resource, f *flight, cached Snapshot, can
 	s.mu.Unlock()
 	var saveErr error
 	if owned && err == nil && !countMatched {
-		saveErr = s.cache.Save(r.Key(), result.CachedList)
+		saveErr = s.cache.Save(r.Key(), result.Entry)
 	}
 
 	s.mu.Lock()
