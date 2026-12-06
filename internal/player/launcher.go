@@ -161,8 +161,11 @@ func (l *launcher) execPlayer(player resolvedPlayer, spec launchSpec, offsetSecs
 
 	l.logger.Debug("executing player", "binary", player.Definition.Binary,
 		"executable", player.Executable, "args", redactTokens(args))
-	cmd, err := startCommand(exec.Command(player.Executable, args...))
-	return running{cmd: cmd, ipc: ipc}, err
+	cmd := exec.Command(player.Executable, args...)
+	if err := cmd.Start(); err != nil {
+		return running{}, err
+	}
+	return running{cmd: cmd, ipc: ipc}, nil
 }
 
 // mediaArgs returns the arguments that open spec's URLs, and whether they
@@ -199,11 +202,15 @@ func playerArgs(player playerDef, media []string, offsetSecs int, parts int) []s
 	if offsetSecs > 0 {
 		defaultArgs = player.ResumeArgs
 	}
-	if player.URLBeforeSeek {
-		args := append(append([]string{}, media...), defaultArgs...)
+	return assembleArgs(defaultArgs, player.URLBeforeSeek, media, seekArgs)
+}
+
+func assembleArgs(extraArgs []string, urlBeforeSeek bool, media []string, seekArgs []string) []string {
+	if urlBeforeSeek {
+		args := append(append([]string{}, media...), extraArgs...)
 		return append(args, seekArgs...)
 	}
-	args := append([]string{}, defaultArgs...)
+	args := append([]string{}, extraArgs...)
 	args = append(args, seekArgs...)
 	return append(args, media...)
 }
@@ -229,8 +236,18 @@ func formatSeekArgs(flag string, offsetSecs int) []string {
 
 // launchConfigured launches the media using the user-configured player
 func (l *launcher) launchConfigured(spec launchSpec, offsetSecs int) (running, error) {
-	args := append([]string{}, l.args...)
 	definition, knownPlayer := l.lookupPlayerDef(l.command)
+	// On macOS, fall back to 'open -a' when command is an app bundle name not
+	// on PATH. open exits immediately and does not expose a child process or
+	// reliable IPC lifetime, so leave IPC off for that path.
+	useMacOSOpen := false
+	if runtime.GOOS == "darwin" {
+		if _, err := exec.LookPath(l.command); err != nil {
+			useMacOSOpen = true
+			spec.ipc = ""
+		}
+	}
+
 	media, ipc := mediaArgs(definition, spec, l.command)
 	if perFileStart(definition, spec) {
 		offsetSecs = 0
@@ -241,7 +258,6 @@ func (l *launcher) launchConfigured(spec launchSpec, offsetSecs int) (running, e
 	if offsetSecs > 0 {
 		seekFlag := l.seekFlag
 		if seekFlag == "" {
-			// Fall back to table lookup for known players
 			seekFlag = definition.SeekFlag
 		}
 
@@ -253,34 +269,37 @@ func (l *launcher) launchConfigured(spec launchSpec, offsetSecs int) (running, e
 		}
 	}
 
-	args = configuredPlayerArgs(args, definition, knownPlayer, media, seekArgs)
+	args := assembleArgs(l.args, knownPlayer && definition.URLBeforeSeek, media, seekArgs)
 
 	l.logger.Debug("launching configured player", "command", l.command, "args", redactTokens(args))
 
-	// On macOS, try 'open -a' if command not in PATH (for GUI apps)
-	if runtime.GOOS == "darwin" {
-		if _, err := exec.LookPath(l.command); err != nil {
-			return running{ipc: ipc}, l.launchMacOSApp(l.command, args)
-		}
+	if useMacOSOpen {
+		return running{}, l.launchMacOSApp(l.command, args)
 	}
 
-	cmd, err := startCommand(exec.Command(l.command, args...))
-	return running{cmd: cmd, ipc: ipc}, err
-}
-
-func configuredPlayerArgs(configuredArgs []string, definition playerDef, knownPlayer bool, media []string, seekArgs []string) []string {
-	if knownPlayer && definition.URLBeforeSeek {
-		args := append(append([]string{}, media...), configuredArgs...)
-		return append(args, seekArgs...)
+	cmd := exec.Command(l.command, args...)
+	if err := cmd.Start(); err != nil {
+		return running{}, err
 	}
-	args := append([]string{}, configuredArgs...)
-	args = append(args, seekArgs...)
-	return append(args, media...)
+	return running{cmd: cmd, ipc: ipc}, nil
 }
 
 func (l *launcher) lookupPlayerDef(binary string) (playerDef, bool) {
+	return lookupPlayerDefForOS(binary, runtime.GOOS)
+}
+
+func lookupPlayerDefForOS(binary, goos string) (playerDef, bool) {
 	wanted := executableName(binary)
-	for _, table := range [][]playerDef{linuxPlayers, darwinPlayers, windowsPlayers} {
+	var tables [][]playerDef
+	switch goos {
+	case "darwin":
+		tables = [][]playerDef{darwinPlayers, linuxPlayers, windowsPlayers}
+	case "windows":
+		tables = [][]playerDef{windowsPlayers, linuxPlayers, darwinPlayers}
+	default:
+		tables = [][]playerDef{linuxPlayers, darwinPlayers, windowsPlayers}
+	}
+	for _, table := range tables {
 		for _, p := range table {
 			if strings.EqualFold(executableName(p.Binary), wanted) {
 				return p, true
@@ -308,11 +327,12 @@ func (l *launcher) launchMacOSApp(appName string, playerArgs []string) error {
 	}
 
 	l.logger.Debug("using macOS 'open -a'", "app", appName, "args", redactTokens(cmdArgs))
-	cmd, err := startCommand(exec.Command("open", cmdArgs...))
-	if err == nil {
-		running{cmd: cmd}.release() // open exits at once; the app is not its child
+	cmd := exec.Command("open", cmdArgs...)
+	if err := cmd.Start(); err != nil {
+		return err
 	}
-	return err
+	running{cmd: cmd}.release() // open exits at once; the app is not its child
+	return nil
 }
 
 // launchDefault opens the URL using the system default handler
@@ -358,18 +378,9 @@ func (l *launcher) launchDefault(url string) error {
 	}
 
 	l.logger.Debug("launching with system default", "os", runtime.GOOS, "command", cmd.Path)
-	if _, err := startCommand(cmd); err != nil {
+	if err := cmd.Start(); err != nil {
 		return err
 	}
 	running{cmd: cmd}.release()
 	return nil
-}
-
-// startCommand starts cmd. The caller reaps it: a player may live for a long
-// time, so only a play session waits on it, and everyone else releases it.
-func startCommand(cmd *exec.Cmd) (*exec.Cmd, error) {
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	return cmd, nil
 }

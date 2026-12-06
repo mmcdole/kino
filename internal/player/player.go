@@ -83,11 +83,17 @@ func (s *Player) playItem(ctx context.Context, item media.Item, offset time.Dura
 	if stream.PlayID == "" {
 		return s.launcher.Launch(ctx, stream.Parts[0].URL, stream.Start)
 	}
-	if err := spawnSession(ctx, stream); err != nil {
-		if tracker, ok := s.starter.(Tracker); ok {
-			stopCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), trackerTimeout)
-			defer stop()
-			_ = tracker.StopPlay(stopCtx, stream.PlayID, stream.Start)
+	started, err := spawnSession(ctx, stream)
+	if err != nil {
+		// Only stop the play here if the session process never started; once
+		// started, play-session owns StopPlay so a slow start or canceled wait
+		// never kills a running player's server session.
+		if !started {
+			if tracker, ok := s.starter.(Tracker); ok {
+				stopCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), trackerTimeout)
+				defer stop()
+				_ = tracker.StopPlay(stopCtx, stream.PlayID, stream.Start)
+			}
 		}
 		return err
 	}
@@ -95,24 +101,25 @@ func (s *Player) playItem(ctx context.Context, item media.Item, offset time.Dura
 }
 
 // spawnSession starts `kino play-session` with stream on its stdin and waits
-// for it to report the play playing.
-func spawnSession(ctx context.Context, stream media.Stream) error {
+// for it to report the play playing. started is true once the child process
+// has been spawned.
+func spawnSession(ctx context.Context, stream media.Stream) (started bool, err error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return fmt.Errorf("finding kino to run the play session: %w", err)
+		return false, fmt.Errorf("finding kino to run the play session: %w", err)
 	}
 	data, err := json.Marshal(stream)
 	if err != nil {
-		return err
+		return false, err
 	}
 	cmd := exec.Command(exe, SessionCommand)
 	cmd.Stdin = strings.NewReader(string(data))
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("starting the play session: %w", err)
+		return false, fmt.Errorf("starting the play session: %w", err)
 	}
 	go func() { _ = cmd.Wait() }()
 
@@ -126,18 +133,24 @@ func spawnSession(ctx context.Context, stream media.Stream) error {
 	// on. It is never killed: that would orphan a running player.
 	select {
 	case <-ctx.Done():
-		return ctx.Err()
+		return true, ctx.Err()
 	case <-time.After(readyWait):
-		return nil
+		return true, nil
 	case l := <-line:
-		switch {
-		case l == "ok":
-			return nil
-		case strings.HasPrefix(l, "error "):
-			return errors.New(strings.TrimPrefix(l, "error "))
-		default:
-			return fmt.Errorf("the play session exited before the player started")
-		}
+		return true, parseSessionStatus(l)
+	}
+}
+
+func parseSessionStatus(line string) error {
+	switch {
+	case line == "ok":
+		return nil
+	case strings.HasPrefix(line, "auth-error "):
+		return fmt.Errorf("%w: %s", media.ErrAuthFailed, strings.TrimPrefix(line, "auth-error "))
+	case strings.HasPrefix(line, "error "):
+		return errors.New(strings.TrimPrefix(line, "error "))
+	default:
+		return fmt.Errorf("the play session exited before the player started")
 	}
 }
 
@@ -158,7 +171,11 @@ func (s *Player) RunSession(ctx context.Context, in io.Reader, out io.Writer) er
 	}
 	ready := func(err error) {
 		if err != nil {
-			fmt.Fprintln(out, "error "+strings.ReplaceAll(err.Error(), "\n", " "))
+			prefix := "error "
+			if errors.Is(err, media.ErrAuthFailed) {
+				prefix = "auth-error "
+			}
+			fmt.Fprintln(out, prefix+strings.ReplaceAll(err.Error(), "\n", " "))
 			return
 		}
 		fmt.Fprintln(out, "ok")

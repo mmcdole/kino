@@ -19,10 +19,9 @@ type StreamPart struct {
 type PlayState string
 
 const (
-	PlayPlaying   PlayState = "playing"
-	PlayPaused    PlayState = "paused"
-	PlayBuffering PlayState = "buffering"
-	PlayEnded     PlayState = "ended"
+	PlayPlaying PlayState = "playing"
+	PlayPaused  PlayState = "paused"
+	PlayEnded   PlayState = "ended"
 )
 
 // Progress is one report of where a play is.

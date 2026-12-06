@@ -154,7 +154,7 @@ func TestPlayerArgs(t *testing.T) {
 	})
 
 	t.Run("configured PotPlayer keeps all switches after URL", func(t *testing.T) {
-		got := configuredPlayerArgs([]string{"/new"}, windowsPlayers[0], true, []string{"http://media"}, []string{"/seek=42"})
+		got := assembleArgs([]string{"/new"}, windowsPlayers[0].URLBeforeSeek, []string{"http://media"}, []string{"/seek=42"})
 		want := []string{"http://media", "/new", "/seek=42"}
 		if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
 			t.Fatalf("args = %#v, want %#v", got, want)
@@ -250,6 +250,30 @@ func TestLookupSeekFlagForAbsoluteWindowsPath(t *testing.T) {
 	player, _ := l.lookupPlayerDef(`/mnt/c/Program Files/VideoLAN/VLC/vlc.exe`)
 	if got := player.SeekFlag; got != "--start-time=%d" {
 		t.Fatalf("seek flag = %q, want --start-time=%%d", got)
+	}
+}
+
+func TestLookupPlayerDefPrefersCurrentOS(t *testing.T) {
+	darwinVLC, ok := lookupPlayerDefForOS("vlc", "darwin")
+	if !ok || len(darwinVLC.ResumeArgs) != 0 {
+		t.Fatalf("darwin vlc = %+v (ok=%t), expected no Linux --no-one-instance", darwinVLC, ok)
+	}
+	linuxVLC, ok := lookupPlayerDefForOS("vlc", "linux")
+	if !ok || len(linuxVLC.ResumeArgs) == 0 {
+		t.Fatalf("linux vlc = %+v (ok=%t), expected --no-one-instance", linuxVLC, ok)
+	}
+}
+
+func TestParseSessionStatusPreservesAuthFailure(t *testing.T) {
+	if err := parseSessionStatus("ok"); err != nil {
+		t.Fatalf("ok: %v", err)
+	}
+	err := parseSessionStatus("auth-error session expired")
+	if !strings.Contains(err.Error(), "session expired") {
+		t.Fatalf("auth-error message lost: %v", err)
+	}
+	if err := parseSessionStatus("error boom"); err == nil || err.Error() != "boom" {
+		t.Fatalf("error: %v", err)
 	}
 }
 
