@@ -40,11 +40,17 @@ func (m *memDisk) put(key string, e cachedEntry) error {
 	return nil
 }
 
-func (m *memDisk) patchWatch(change media.WatchChange, after func(saved []string, err error)) {
+func (m *memDisk) updateMatching(ids []string, fn func(map[string]cachedEntry) map[string]cachedEntry, after func(saved []string, err error)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	matched := make(map[string]cachedEntry)
+	for key, e := range m.entries {
+		if slices.ContainsFunc(e.Items, func(it media.ListItem) bool { return slices.Contains(ids, it.GetID()) }) {
+			matched[key] = e
+		}
+	}
 	var saved []string
-	for key, e := range patchEntries(m.entries, change.Apply) {
+	for key, e := range fn(matched) {
 		m.entries[key] = e
 		saved = append(saved, key)
 	}
@@ -92,7 +98,10 @@ func TestDiskWatchPatchIsAtomicAndIdempotent(t *testing.T) {
 			watch := func(played bool) ([]string, error) {
 				var saved []string
 				var err error
-				s.patchWatch(media.WatchChange{ItemID: "episode", ShowID: "show", SeasonID: "season", Played: played}, func(keys []string, patchErr error) {
+				change := media.WatchChange{ItemID: "episode", ShowID: "show", SeasonID: "season", Played: played}
+				s.updateMatching(change.IDs(), func(lists map[string]cachedEntry) map[string]cachedEntry {
+					return patchEntries(lists, change.Apply)
+				}, func(keys []string, patchErr error) {
 					saved, err = keys, patchErr
 				})
 				return saved, err
@@ -319,11 +328,11 @@ type hookPatchDisk struct {
 	onPatch func()
 }
 
-func (d *hookPatchDisk) patchWatch(change media.WatchChange, after func(saved []string, err error)) {
+func (d *hookPatchDisk) updateMatching(ids []string, fn func(map[string]cachedEntry) map[string]cachedEntry, after func(saved []string, err error)) {
 	if d.onPatch != nil {
 		d.onPatch()
 	}
-	d.diskStore.patchWatch(change, after)
+	d.diskStore.updateMatching(ids, fn, after)
 }
 
 func TestReconcileWatchPatchesConcurrentlyWarmedCollection(t *testing.T) {
@@ -568,14 +577,14 @@ func TestSupersededRefreshAndCheckPlaylistsStillValidateAgainstServer(t *testing
 	})
 
 	t.Run("Refresh superseded by abandoned Refresh still fetches", func(t *testing.T) {
-		f1Started, f2Started := make(chan struct{}), make(chan struct{})
+		f1Started, f1Release, f2Started := make(chan struct{}), make(chan struct{}), make(chan struct{})
 		var calls atomic.Int32
 		svc, mem := testCatalog(t, fakeBackend{
 			movies: func(ctx context.Context) ([]*media.Item, int, error) {
 				switch calls.Add(1) {
 				case 1:
 					close(f1Started)
-					<-ctx.Done()
+					<-f1Release
 					return nil, 0, ctx.Err()
 				case 2:
 					close(f2Started)
@@ -608,6 +617,7 @@ func TestSupersededRefreshAndCheckPlaylistsStillValidateAgainstServer(t *testing
 		<-f2Started
 		cancel2()
 		<-done2
+		close(f1Release)
 
 		st1 := <-done1
 		if len(st1.Items) != 1 || st1.Items[0].GetID() != "fresh" || !st1.Validated {
@@ -753,5 +763,192 @@ func TestMemoryOnlyModeWorksAcrossReadsAndWrites(t *testing.T) {
 	}
 	if !svc.state(r).Items[0].(*media.Item).IsPlayed {
 		t.Fatal("SetWatched did not update memory-only state")
+	}
+}
+
+func TestRefreshDoesNotAcceptCountCheckAsFullFetch(t *testing.T) {
+	mem := newMemDisk()
+	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
+	_ = mem.put(r.Key(), cachedEntry{Items: []media.ListItem{&media.Item{ID: "old"}}, FetchedAt: time.Now()})
+	gate := &gatedCache{diskStore: mem, key: r.Key(), started: make(chan struct{}), release: make(chan struct{})}
+	var fullFetches atomic.Int32
+	svc := newCatalog(context.Background(), fakeBackend{
+		count: func(context.Context) (int, error) { return 1, nil },
+		movies: func(context.Context) ([]*media.Item, int, error) {
+			fullFetches.Add(1)
+			return []*media.Item{{ID: "fresh"}}, 1, nil
+		},
+	}, gate)
+	defer svc.Close()
+
+	done := make(chan State, 1)
+	go func() {
+		st, err := svc.Load(context.Background(), r, Refresh)
+		if err != nil {
+			t.Errorf("Refresh error: %v", err)
+		}
+		done <- st
+	}()
+	<-gate.started
+
+	// Concurrent Revalidate completes a count check without doing a full fetch.
+	if _, err := svc.Load(context.Background(), r, Revalidate); err != nil {
+		t.Fatal(err)
+	}
+	close(gate.release)
+
+	st := <-done
+	if fullFetches.Load() != 1 || st.Items[0].GetID() != "fresh" {
+		t.Fatalf("Refresh accepted count-check instead of full fetch: full=%d st=%+v", fullFetches.Load(), st)
+	}
+}
+
+func TestSatisfiedLoadDoesNotCancelUnrelatedFlightOrStickFetchingTrue(t *testing.T) {
+	mem := newMemDisk()
+	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
+	_ = mem.put(r.Key(), cachedEntry{Items: []media.ListItem{&media.Item{ID: "old"}}, FetchedAt: time.Now()})
+	gate := &gatedCache{diskStore: mem, key: r.Key(), started: make(chan struct{}), release: make(chan struct{})}
+	countStarted, countRelease := make(chan struct{}), make(chan struct{})
+	var fetches atomic.Int32
+	svc := newCatalog(context.Background(), fakeBackend{
+		count: func(ctx context.Context) (int, error) {
+			close(countStarted)
+			select {
+			case <-countRelease:
+				return 1, nil
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			}
+		},
+		movies: func(context.Context) ([]*media.Item, int, error) {
+			fetches.Add(1)
+			return []*media.Item{{ID: "fresh"}}, 1, nil
+		},
+	}, gate)
+	defer svc.Close()
+
+	// Caller 1 pauses in cold disk.get for Refresh.
+	done1 := make(chan State, 1)
+	go func() {
+		st, _ := svc.Load(context.Background(), r, Refresh)
+		done1 <- st
+	}()
+	<-gate.started
+
+	// Caller 2 completes a full Refresh, satisfying Caller 1's Refresh.
+	if _, err := svc.Load(context.Background(), r, Refresh); err != nil {
+		t.Fatal(err)
+	}
+	// Caller 3 starts an unrelated Revalidate count-check.
+	done3 := make(chan error, 1)
+	go func() {
+		_, err := svc.Load(context.Background(), r, Revalidate)
+		done3 <- err
+	}()
+	<-countStarted
+
+	// Caller 1 resumes: must not cancel Caller 3 or stick Fetching=true.
+	close(gate.release)
+	close(countRelease)
+	if err := <-done3; err != nil {
+		t.Fatalf("Caller 3 failed: %v", err)
+	}
+	st1 := <-done1
+	if st1.Fetching || svc.state(r).Fetching || fetches.Load() != 1 {
+		t.Fatalf("Fetching stuck or extra fetch triggered: st1=%+v pub=%+v fetches=%d", st1, svc.state(r), fetches.Load())
+	}
+}
+
+func TestFailedDiskExpireOnUnrequestedPlaylistStillForcesRefetch(t *testing.T) {
+	mem := newMemDisk()
+	r := Playlists()
+	_ = mem.put(r.Key(), cachedEntry{
+		Items:     []media.ListItem{&media.Playlist{ID: "p1", Title: "Old"}},
+		FetchedAt: time.Now(),
+	})
+	backend := deletePlaylistBackend{
+		playlistBackend: playlistBackend{playlists: []*media.Playlist{{ID: "p2", Title: "Fresh"}}},
+	}
+	svc := newCatalog(context.Background(), backend, &failingCache{diskStore: mem, fail: true})
+	defer svc.Close()
+
+	// DeletePlaylist runs before Playlists() was ever Loaded, and disk.put fails.
+	res, err := svc.DeletePlaylist(context.Background(), "p1")
+	if err != nil || res.Warning == nil {
+		t.Fatalf("expected disk warning on DeletePlaylist, got res=%+v err=%v", res, err)
+	}
+	// Subsequent UseCache Load must still hit the server instead of trusting disk.
+	st, err := svc.Load(context.Background(), r, UseCache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Items) != 1 || st.Items[0].GetID() != "p2" {
+		t.Fatalf("unrequested playlist trusted stale disk after failed disk expiration: %+v", st)
+	}
+}
+
+func TestFailedSetWatchedExpiresUnrequestedPersistedCollectionsOnDisk(t *testing.T) {
+	disk := openTestDiskCache(t)
+	movies := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
+	_ = disk.put(movies.Key(), cachedEntry{
+		Items:     []media.ListItem{&media.Item{ID: "movie", IsPlayed: false}},
+		FetchedAt: time.Now(),
+	})
+	var fetches atomic.Int32
+	svc := newCatalog(context.Background(), fakeBackend{
+		playlistServer: watchBackend{watch: func(context.Context) error { return media.ErrServerOffline }},
+		movies: func(context.Context) ([]*media.Item, int, error) {
+			fetches.Add(1)
+			return []*media.Item{{ID: "movie", IsPlayed: true}}, 1, nil
+		},
+	}, disk)
+	defer svc.Close()
+
+	// Movies was never Loaded in this session; SetWatched fails with uncertain remote state.
+	if _, err := svc.SetWatched(context.Background(), media.Item{ID: "movie"}, "lib", true); !errors.Is(err, media.ErrServerOffline) {
+		t.Fatalf("expected offline error, got %v", err)
+	}
+	st, err := svc.Load(context.Background(), movies, UseCache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fetches.Load() != 1 || !st.Items[0].(*media.Item).IsPlayed {
+		t.Fatalf("unrequested persisted movie library was not expired on failed SetWatched: fetches=%d st=%+v", fetches.Load(), st)
+	}
+}
+
+func TestWarmExpiryPublishesStaleBeforeFetching(t *testing.T) {
+	started := make(chan struct{})
+	var calls atomic.Int32
+	svc, _ := testCatalog(t, fakeBackend{
+		movies: func(ctx context.Context) ([]*media.Item, int, error) {
+			if calls.Add(1) == 1 {
+				return []*media.Item{{ID: "v1"}}, 1, nil
+			}
+			close(started)
+			<-ctx.Done()
+			return nil, 0, ctx.Err()
+		},
+	})
+	r1 := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib", Version: 1}
+	if _, err := svc.Load(context.Background(), r1, UseCache); err != nil {
+		t.Fatal(err)
+	}
+	// Version bumps to 2; caller starts Load and cancels before completion.
+	r2 := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib", Version: 2}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := svc.Load(ctx, r2, UseCache)
+		done <- err
+	}()
+	<-started
+	if st := svc.state(r2); !st.Stale || st.Validated {
+		t.Fatalf("warm expiry published Stale=%v Validated=%v during fetch, want Stale=true Validated=false", st.Stale, st.Validated)
+	}
+	cancel()
+	<-done
+	if st := svc.state(r2); !st.Stale || st.Validated || st.Fetching {
+		t.Fatalf("canceled warm-expiry fetch left bad state: %+v", st)
 	}
 }

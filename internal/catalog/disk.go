@@ -31,10 +31,11 @@ type cachedEntry struct {
 type diskStore interface {
 	get(key string) (cachedEntry, bool)
 	put(key string, entry cachedEntry) error
-	// patchWatch applies change on disk and invokes after (if non-nil) while
-	// still holding the disk lock so no concurrent get observes post-patch
+	// updateMatching passes every persisted entry mentioning one of ids to fn,
+	// atomically writes the entries fn returns, and invokes after (if non-nil)
+	// while still holding the disk lock so no concurrent get observes updated
 	// files before in-memory state is reconciled.
-	patchWatch(change media.WatchChange, after func(saved []string, err error))
+	updateMatching(ids []string, fn func(map[string]cachedEntry) map[string]cachedEntry, after func(saved []string, err error))
 }
 
 // diskCache stores one atomically-replaced JSON file per collection key so
@@ -79,12 +80,11 @@ func (d *diskCache) put(key string, e cachedEntry) error {
 	return writeFileAtomic(d.dir, d.path(key), data)
 }
 
-// patchWatch applies change to every persisted file mentioning one of its IDs,
-// atomically rewrites the files that changed, and invokes after while still
-// holding d.mu so concurrent disk reads cannot observe post-patch files before
+// updateMatching passes every persisted file mentioning one of ids to fn,
+// atomically rewrites the entries fn returns, and invokes after while still
+// holding d.mu so concurrent disk reads cannot observe updated files before
 // in-memory state is reconciled.
-func (d *diskCache) patchWatch(change media.WatchChange, after func(saved []string, err error)) {
-	ids := change.IDs()
+func (d *diskCache) updateMatching(ids []string, fn func(map[string]cachedEntry) map[string]cachedEntry, after func(saved []string, err error)) {
 	needles := make([][]byte, len(ids))
 	for i, id := range ids {
 		needles[i], _ = json.Marshal(id)
@@ -120,7 +120,7 @@ func (d *diskCache) patchWatch(change media.WatchChange, after func(saved []stri
 
 	var saved []string
 	var errs error
-	for key, e := range patchEntries(lists, change.Apply) {
+	for key, e := range fn(lists) {
 		data, err := encodeEntry(key, e)
 		if err != nil {
 			errs = errors.Join(errs, err)

@@ -130,7 +130,7 @@ func (c *Catalog) Load(ctx context.Context, col Collection, policy Policy) (Stat
 	defer finish()
 
 	key := col.Key()
-	var startValidatedRev uint64
+	var startValidatedRev, startFullValidatedRev uint64
 	var started, superseded bool
 	for {
 		c.mu.Lock()
@@ -141,6 +141,7 @@ func (c *Catalog) Load(ctx context.Context, col Collection, policy Policy) (Stat
 		tc := c.track(key)
 		if !started {
 			startValidatedRev = tc.validatedRev
+			startFullValidatedRev = tc.fullValidatedRev
 			started = true
 		}
 		if tc.requested && tc.collection.Version > col.Version {
@@ -183,14 +184,24 @@ func (c *Catalog) Load(ctx context.Context, col Collection, policy Policy) (Stat
 		if ok {
 			cachedEntry = tc.entry
 			cached = tc.state
-			cached.Stale = cached.Stale || !c.fresh(col, cachedEntry)
+			if cached.Stale || !c.fresh(col, cachedEntry) {
+				cached.Stale = true
+				cached.Validated = false
+				tc.state.Stale = true
+				tc.state.Validated = false
+			}
 		}
-		wantFull := policy == Refresh || (policy == UseCache && (!ok || cached.Stale))
-		if old := tc.flight; old != nil && ((!superseded && policy == Refresh) || old.collection.Version != col.Version || (old.countCheck && wantFull)) {
-			tc.cancelFlight()
+		satisfied := ok && !cached.Stale && (policy == UseCache ||
+			(policy == Revalidate && tc.validatedRev > startValidatedRev) ||
+			(policy == Refresh && tc.fullValidatedRev > startFullValidatedRev))
+		if !satisfied {
+			wantFull := policy == Refresh || (policy == UseCache && (!ok || cached.Stale))
+			if old := tc.flight; old != nil && ((!superseded && policy == Refresh) || old.collection.Version != col.Version || (old.countCheck && wantFull)) {
+				tc.cancelFlight()
+			}
 		}
 		current := tc.flight
-		if current == nil && (policy == UseCache || tc.validatedRev > startValidatedRev) && ok && !cached.Stale {
+		if current == nil && satisfied {
 			c.mu.Unlock()
 			return cached, nil
 		}
@@ -241,15 +252,16 @@ type flight struct {
 // Entries are never removed, so a pointer stays valid; fields are guarded by
 // c.mu.
 type trackedCollection struct {
-	key          string
-	collection   Collection  // as last requested, with the newest known version
-	requested    bool        // Load has asked for it in this session
-	flight       *flight     // the in-flight server fetch, if any
-	revision     uint64      // advanced by every fetch commit and write fence
-	validatedRev uint64      // revision of the most recent validated server fetch
-	entry        cachedEntry // cached payload + fetch time + server version
-	state        State       // last published
-	published    bool
+	key              string
+	collection       Collection  // as last requested, with the newest known version
+	requested        bool        // Load has asked for it in this session
+	flight           *flight     // the in-flight server fetch, if any
+	revision         uint64      // advanced by every fetch commit and write fence
+	validatedRev     uint64      // revision of the most recent validated fetch (including count checks)
+	fullValidatedRev uint64      // revision of the most recent full server fetch
+	entry            cachedEntry // cached payload + fetch time + server version
+	state            State       // last published
+	published        bool
 }
 
 // track returns key's collection, creating it on first use. Callers hold c.mu.
@@ -376,6 +388,9 @@ func (c *Catalog) run(tc *trackedCollection, col Collection, f *flight, cached c
 		result.Validated = true
 		tc.revision++
 		tc.validatedRev = tc.revision
+		if !countMatched {
+			tc.fullValidatedRev = tc.revision
+		}
 		result.Revision = tc.revision
 		if saveErr != nil {
 			result.Warning = fmt.Errorf("cache write failed: %w", saveErr)

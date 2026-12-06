@@ -104,12 +104,13 @@ func (c *Catalog) runPlaylistWrite(ctx context.Context, playlistID string, fn fu
 	})
 }
 
-// expire zeroes tc's fetch timestamp and republishes it as stale so neither
-// UseCache nor a 24h count-check can trust it without fetching fresh data.
-// Callers hold c.mu.
+// expire zeroes tc's fetch timestamp and marks it stale so neither UseCache nor
+// a 24h count-check can trust it without fetching fresh data. Callers hold c.mu.
 func (c *Catalog) expire(tc *trackedCollection) {
 	tc.entry.FetchedAt = time.Time{}
-	c.refreshState(tc, func(st *State) { st.Stale = true })
+	tc.state.Stale = true
+	tc.state.Validated = false
+	c.refreshState(tc, nil)
 }
 
 // watchScope returns the collections an item's watch state can appear in:
@@ -137,35 +138,49 @@ func (c *Catalog) watchScope(libraryID string) []*trackedCollection {
 // taken for bookkeeping around disk I/O.
 func (c *Catalog) reconcileWatch(item media.Item, libraryID string, played bool, err error) (WriteResult, error) {
 	var res WriteResult
+	watch := media.WatchChange{ItemID: item.ID, ShowID: item.ShowID, SeasonID: item.ParentID, Played: played}
 
 	c.mu.Lock()
 	scope := c.watchScope(libraryID)
 	if err != nil {
-		keys := make([]string, len(scope))
-		for i, tc := range scope {
+		for _, tc := range scope {
 			tc.cancelFlight()
-			keys[i] = tc.key
 		}
 		c.mu.Unlock()
 
-		if c.disk != nil {
-			for _, key := range keys {
-				if entry, ok := c.disk.get(key); ok && !entry.FetchedAt.IsZero() {
-					entry.FetchedAt = time.Time{}
-					if saveErr := c.disk.put(key, entry); saveErr != nil {
-						res.Warning = errors.Join(res.Warning, saveErr)
-					}
+		expireDisk := func(lists map[string]cachedEntry) map[string]cachedEntry {
+			expired := make(map[string]cachedEntry)
+			for key, e := range lists {
+				if !e.FetchedAt.IsZero() {
+					e.FetchedAt = time.Time{}
+					expired[key] = e
+				}
+			}
+			return expired
+		}
+		reconcileErr := func(saved []string, warn error) {
+			res.Warning = warn
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			fenced := make(map[*trackedCollection]bool)
+			for _, tc := range c.watchScope(libraryID) {
+				tc.fence()
+				c.expire(tc)
+				fenced[tc] = true
+				res.Revalidate = append(res.Revalidate, tc.collection)
+			}
+			for _, key := range saved {
+				if tc := c.collections[key]; tc != nil && !fenced[tc] {
+					tc.fence()
+					c.expire(tc)
 				}
 			}
 		}
-
-		c.mu.Lock()
-		for _, tc := range c.watchScope(libraryID) {
-			tc.fence()
-			c.expire(tc)
-			res.Revalidate = append(res.Revalidate, tc.collection)
+		if c.disk != nil {
+			c.disk.updateMatching(watch.IDs(), expireDisk, reconcileErr)
+		} else {
+			reconcileErr(nil, nil)
 		}
-		c.mu.Unlock()
 		return res, err
 	}
 	var interrupted []*trackedCollection
@@ -176,7 +191,6 @@ func (c *Catalog) reconcileWatch(item media.Item, libraryID string, played bool,
 	}
 	c.mu.Unlock()
 
-	watch := media.WatchChange{ItemID: item.ID, ShowID: item.ShowID, SeasonID: item.ParentID, Played: played}
 	reconcileMem := func(saved []string, warn error) {
 		res.Warning = warn
 		c.mu.Lock()
@@ -228,7 +242,9 @@ func (c *Catalog) reconcileWatch(item media.Item, libraryID string, played bool,
 		}
 	}
 	if c.disk != nil {
-		c.disk.patchWatch(watch, reconcileMem)
+		c.disk.updateMatching(watch.IDs(), func(lists map[string]cachedEntry) map[string]cachedEntry {
+			return patchEntries(lists, watch.Apply)
+		}, reconcileMem)
 	} else {
 		reconcileMem(nil, nil)
 	}
