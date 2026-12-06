@@ -32,51 +32,32 @@ func (m *Model) calculateColumnLayout(availableWidth int) columnLayout {
 	stackLen := len(m.columns)
 	layout := columnLayout{}
 
-	// Helper to apply minimum width
 	applyMin := func(width int) int {
 		return max(width, minColumnWidth)
 	}
 
-	switch stackLen {
-	case 0:
-		// Empty stack - shouldn't happen
+	switch {
+	case stackLen == 0:
 		layout.activeWidth = availableWidth
-
-	case 1:
-		// Root level: single column (Libraries)
-		if m.showInspector {
-			layout.activeWidth = applyMin(availableWidth * rootColumnPercent / 100)
-			layout.inspectorWidth = availableWidth - layout.activeWidth
-		} else {
-			layout.activeWidth = availableWidth
-		}
-
-	case 2:
-		// 2 columns in stack
-		if m.showInspector {
-			// [Parent | Active | inspector]
-			layout.parentWidth = applyMin(availableWidth * parentColumnPercent3 / 100)
-			layout.inspectorWidth = applyMin(availableWidth * inspectorColumnPercent / 100)
-			layout.activeWidth = applyMin(availableWidth - layout.parentWidth - layout.inspectorWidth)
-		} else {
-			// [Parent | Active]
-			layout.parentWidth = applyMin(availableWidth * parentColumnPercent2 / 100)
-			layout.activeWidth = applyMin(availableWidth - layout.parentWidth)
-		}
-
+	case stackLen == 1 && m.showInspector:
+		layout.activeWidth = applyMin(availableWidth * rootColumnPercent / 100)
+		layout.inspectorWidth = max(0, availableWidth-layout.activeWidth)
+	case stackLen == 1:
+		layout.activeWidth = availableWidth
+	case m.showInspector:
+		// 2+ columns with inspector: [Parent | Active | Inspector]
+		layout.parentWidth = applyMin(availableWidth * parentColumnPercent3 / 100)
+		layout.inspectorWidth = applyMin(availableWidth * inspectorColumnPercent / 100)
+		layout.activeWidth = applyMin(availableWidth - layout.parentWidth - layout.inspectorWidth)
+	case stackLen == 2:
+		// [Parent | Active]
+		layout.parentWidth = applyMin(availableWidth * parentColumnPercent2 / 100)
+		layout.activeWidth = applyMin(availableWidth - layout.parentWidth)
 	default:
-		// 3+ columns in stack
-		if m.showInspector {
-			// [Parent | Active | inspector]
-			layout.parentWidth = applyMin(availableWidth * parentColumnPercent3 / 100)
-			layout.inspectorWidth = applyMin(availableWidth * inspectorColumnPercent / 100)
-			layout.activeWidth = applyMin(availableWidth - layout.parentWidth - layout.inspectorWidth)
-		} else {
-			// [Grandparent | Parent | Active]
-			layout.grandparentWidth = applyMin(availableWidth * grandparentColumnPercent / 100)
-			layout.parentWidth = applyMin(availableWidth * parentColumnPercent2 / 100)
-			layout.activeWidth = applyMin(availableWidth - layout.grandparentWidth - layout.parentWidth)
-		}
+		// 3+ columns without inspector: [Grandparent | Parent | Active]
+		layout.grandparentWidth = applyMin(availableWidth * grandparentColumnPercent / 100)
+		layout.parentWidth = applyMin(availableWidth * parentColumnPercent2 / 100)
+		layout.activeWidth = applyMin(availableWidth - layout.grandparentWidth - layout.parentWidth)
 	}
 
 	return layout
@@ -90,40 +71,24 @@ func (m *Model) updateLayout() {
 
 	contentHeight := m.height - chromeHeight
 	m.globalSearch.SetSize(m.width, m.height)
-	m.playlistModal.SetSize(m.width, m.height)
+	m.playlistModal.SetWidth(m.width)
 
 	stackLen := len(m.columns)
 	if stackLen == 0 {
 		return
 	}
 
-	// Calculate layout using shared logic
 	layout := m.calculateColumnLayout(m.width)
 	topIdx := stackLen - 1
 
-	// Apply calculated sizes to components
-	switch stackLen {
-	case 1:
-		m.columns[0].SetSize(layout.activeWidth, contentHeight)
-		if m.showInspector {
-			m.inspector.SetSize(layout.inspectorWidth, contentHeight)
-		}
-
-	case 2:
+	if layout.grandparentWidth > 0 {
+		m.columns[topIdx-2].SetSize(layout.grandparentWidth, contentHeight)
+	}
+	if layout.parentWidth > 0 {
 		m.columns[topIdx-1].SetSize(layout.parentWidth, contentHeight)
-		m.columns[topIdx].SetSize(layout.activeWidth, contentHeight)
-		if m.showInspector {
-			m.inspector.SetSize(layout.inspectorWidth, contentHeight)
-		}
-
-	default: // 3+ columns
-		if layout.grandparentWidth > 0 {
-			m.columns[topIdx-2].SetSize(layout.grandparentWidth, contentHeight)
-		}
-		m.columns[topIdx-1].SetSize(layout.parentWidth, contentHeight)
-		m.columns[topIdx].SetSize(layout.activeWidth, contentHeight)
-		if m.showInspector {
-			m.inspector.SetSize(layout.inspectorWidth, contentHeight)
-		}
+	}
+	m.columns[topIdx].SetSize(layout.activeWidth, contentHeight)
+	if layout.inspectorWidth > 0 {
+		m.inspector.SetSize(layout.inspectorWidth, contentHeight)
 	}
 }

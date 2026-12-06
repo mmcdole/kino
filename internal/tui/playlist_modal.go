@@ -5,7 +5,6 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/mmcdole/kino/internal/media"
 )
 
@@ -27,8 +26,7 @@ type playlistModal struct {
 	createMode bool
 	newTitle   textinput.Model
 
-	width  int
-	height int
+	width int
 }
 
 // newPlaylistModal creates a new playlist modal
@@ -79,10 +77,9 @@ func (m *playlistModal) NewPlaylistTitle() string {
 	return m.newTitle.Value()
 }
 
-// SetSize sets the modal dimensions
-func (m *playlistModal) SetSize(width, height int) {
+// SetWidth sets the available width for the modal.
+func (m *playlistModal) SetWidth(width int) {
 	m.width = width
-	m.height = height
 }
 
 // GetChanges returns the list of changes to apply (added/removed playlists)
@@ -155,7 +152,7 @@ func (m *playlistModal) HandleKeyMsg(msg tea.KeyMsg) (outcome outcome, create bo
 // View renders the playlist modal; its parent owns screen placement.
 func (m *playlistModal) View() string {
 	if m.loading {
-		return modalStyle.Render("Loading playlists…\n\nEsc: outcomeCancel")
+		return modalStyle.Render("Loading playlists…\n\nEsc: Cancel")
 	}
 	// Modal width
 	modalWidth := 40
@@ -171,37 +168,17 @@ func (m *playlistModal) View() string {
 	if m.item != nil {
 		title = "Add to Playlist: " + truncate(m.item.Title, 25)
 	}
-	titleLine := modalTitleStyle.Render(title)
-	lines = append(lines, titleLine)
-	lines = append(lines, "")
+	lines = append(lines, modalTitleStyle.Render(title), "")
 
 	// Playlist items with checkboxes
+	rowWidth := modalWidth - 4
 	for i, playlist := range m.playlists {
-		selected := i == m.cursor
 		isMember := m.pending[playlist.ID]
-
-		// Checkbox
 		checkbox := "[ ]"
 		if isMember {
 			checkbox = "[x]"
 		}
-
-		line := checkbox + " " + playlist.Title
-
-		if selected {
-			line = lipgloss.NewStyle().
-				Foreground(whiteColor).
-				Background(slateLight).
-				Render(pad(line, modalWidth-4))
-		} else if isMember {
-			line = lipgloss.NewStyle().
-				Foreground(plexOrange).
-				Render(pad(line, modalWidth-4))
-		} else {
-			line = lipgloss.NewStyle().
-				Foreground(lightGray).
-				Render(pad(line, modalWidth-4))
-		}
+		line := renderModalRow(checkbox+" "+playlist.Title, rowWidth, i == m.cursor, isMember)
 		lines = append(lines, "  "+line)
 	}
 
@@ -212,32 +189,11 @@ func (m *playlistModal) View() string {
 		createLine = m.newTitle.View()
 	}
 	if createSelected && !m.createMode {
-		createLine = lipgloss.NewStyle().
-			Foreground(whiteColor).
-			Background(slateLight).
-			Render(pad(createLine, modalWidth-4))
+		createLine = renderModalRow(createLine, rowWidth, true, false)
 	} else {
-		createLine = lipgloss.NewStyle().
-			Foreground(dimGray).
-			Render(pad(createLine, modalWidth-4))
+		createLine = dimStyle.Render(pad(createLine, rowWidth))
 	}
-	lines = append(lines, "")
-	lines = append(lines, "  "+createLine)
+	lines = append(lines, "", "  "+createLine, "", dimStyle.Render("Space: Toggle  n: New  Esc: Done"))
 
-	// Help text
-	lines = append(lines, "")
-	helpText := dimStyle.Render("Space: Toggle  n: New  Esc: Done")
-	lines = append(lines, helpText)
-
-	content := strings.Join(lines, "\n")
-
-	modal := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(plexOrange).
-		Background(slateDark).
-		Padding(1, 2).
-		Width(modalWidth).
-		Render(content)
-
-	return modal
+	return modalStyle.Width(modalWidth).Render(strings.Join(lines, "\n"))
 }

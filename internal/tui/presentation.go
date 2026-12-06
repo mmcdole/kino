@@ -8,16 +8,13 @@ import (
 	"github.com/mmcdole/kino/internal/media"
 )
 
-// itemPresentation is the TUI's view of a media entity. Unsupported metadata
-// has its natural zero value; entities need no placeholder display methods.
+// itemPresentation is the TUI's sort/filter projection of a media entity.
 type itemPresentation struct {
 	Title, SortTitle   string
 	Year               int
 	AddedAt, UpdatedAt int64
 	Duration           time.Duration
 	Rating             float64
-	WatchStatus        media.WatchStatus
-	DrillDown          bool
 }
 
 func present(item media.ListItem) itemPresentation {
@@ -25,17 +22,16 @@ func present(item media.ListItem) itemPresentation {
 	switch v := item.(type) {
 	case *media.Item:
 		p.SortTitle, p.Year, p.AddedAt, p.UpdatedAt = v.SortTitle, v.Year, v.AddedAt, v.UpdatedAt
-		p.Duration, p.Rating, p.WatchStatus = v.Duration, v.Rating, v.WatchStatus()
+		p.Duration, p.Rating = v.Duration, v.Rating
 	case *media.Show:
 		p.SortTitle, p.Year, p.AddedAt, p.UpdatedAt = v.SortTitle, v.Year, v.AddedAt, v.UpdatedAt
-		p.Rating, p.WatchStatus, p.DrillDown = v.Rating, v.WatchStatus(), true
+		p.Rating = v.Rating
 	case *media.Season:
 		p.Title = seasonTitle(*v)
-		p.WatchStatus, p.DrillDown = v.WatchStatus(), true
 	case *media.Library:
-		p.UpdatedAt, p.DrillDown = v.UpdatedAt, true
+		p.UpdatedAt = v.UpdatedAt
 	case *media.Playlist:
-		p.Duration, p.UpdatedAt, p.DrillDown = v.Duration, v.UpdatedAt, true
+		p.Duration, p.UpdatedAt = v.Duration, v.UpdatedAt
 	}
 	if p.SortTitle == "" {
 		p.SortTitle = p.Title
@@ -43,10 +39,10 @@ func present(item media.ListItem) itemPresentation {
 	return p
 }
 
-// runtimeLabel formats an item's runtime as "1h 42m" or "48m".
-func runtimeLabel(m media.Item) string {
-	h := int(m.Duration.Hours())
-	mins := int(m.Duration.Minutes()) % 60
+// formatDuration formats a duration as "1h 42m" or "48m".
+func formatDuration(d time.Duration) string {
+	h := int(d.Hours())
+	mins := int(d.Minutes()) % 60
 	if h > 0 {
 		return fmt.Sprintf("%dh %dm", h, mins)
 	}

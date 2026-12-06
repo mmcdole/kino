@@ -7,12 +7,12 @@ import (
 )
 
 type request struct {
-	ID       uint64
-	Owner    string
-	resource catalog.Collection // set for collection loads
-	action   bool             // mutation or playback awaiting a result
-	ctx      context.Context
-	cancel   context.CancelFunc
+	ID         uint64
+	Owner      string
+	collection catalog.Collection // set for collection loads
+	action     bool               // mutation or playback awaiting a result
+	ctx        context.Context
+	cancel     context.CancelFunc
 }
 
 // requests is owned by the event loop. A request's context is its
@@ -45,7 +45,7 @@ func (rs *requests) start(owner string, r catalog.Collection, action bool) reque
 	rs.stop(owner)
 	rs.next++
 	ctx, cancel := context.WithCancel(rs.ctx)
-	req := request{ID: rs.next, Owner: owner, resource: r, action: action, ctx: ctx, cancel: cancel}
+	req := request{ID: rs.next, Owner: owner, collection: r, action: action, ctx: ctx, cancel: cancel}
 	rs.active[owner] = req
 	return req
 }

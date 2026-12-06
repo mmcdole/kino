@@ -38,10 +38,10 @@ func showLoadingCmd(key string, attempt uint64) tea.Cmd {
 	return tea.Tick(loadingIndicatorDelay, func(time.Time) tea.Msg { return showLoadingMsg{Key: key, Attempt: attempt} })
 }
 
-// updateResourceFeedback derives one feedback value from the collection's
+// updateCollectionFeedback derives one feedback value from the collection's
 // state and this model's subscriptions, and hands it to every place that
 // shows the collection.
-func (m *Model) updateResourceFeedback(r catalog.Collection) {
+func (m *Model) updateCollectionFeedback(r catalog.Collection) {
 	key := r.Key()
 	st := m.collections[key]
 	pending := m.pending(r)

@@ -124,7 +124,7 @@ func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 	}
 
 	// A second UI subscription joins the same catalog fetch.
-	shared := start(m.loadResource(r, catalog.Revalidate, true))
+	shared := start(m.loadCollection(r, catalog.Revalidate, true))
 	close(backend.gate)
 	m = await(t, m, svc, view)
 	m = await(t, m, svc, shared)
@@ -143,7 +143,7 @@ func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 	backend.mu.Lock()
 	backend.offline = true
 	backend.mu.Unlock()
-	m = await(t, m, svc, start(m.loadResource(r, catalog.Refresh, false)))
+	m = await(t, m, svc, start(m.loadCollection(r, catalog.Refresh, false)))
 	if !col.SelectedMediaItem().IsPlayed || !col.HasLoadFailed() || col.IsRefreshing() {
 		t.Fatal("offline refresh lost watch change or retry state")
 	}

@@ -27,10 +27,9 @@ type globalSearch struct {
 // newGlobalSearch creates a new global search component
 func newGlobalSearch() globalSearch {
 	ti := textinput.New()
-	ti.Placeholder = "Search..."
+	ti.Placeholder = "Type to search..."
 	ti.CharLimit = 100
-	ti.Width = 40
-	ti.Prompt = "/ "
+	ti.Prompt = "🔍 "
 	ti.PromptStyle = accentStyle
 	ti.TextStyle = lipgloss.NewStyle().Foreground(whiteColor)
 	ti.PlaceholderStyle = dimStyle
@@ -45,8 +44,6 @@ func (o *globalSearch) Reset() {
 	o.resultsQuery = ""
 	o.input.Focus()
 	o.input.SetValue("")
-	o.input.Placeholder = "Type to search..."
-	o.input.Prompt = "🔍 "
 	o.SetSize(o.width, o.height)
 	o.results = nil
 	o.cursor = 0

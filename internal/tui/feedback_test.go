@@ -110,7 +110,7 @@ func TestNetworkIndicatorTracksAllSubscribersAndNavigation(t *testing.T) {
 	m := testModel(t)
 	r := catalog.LibraryCollection(m.libraries[0])
 	m.pushColumn(r, "A")
-	m.loadResource(r, catalog.Revalidate, true)
+	m.loadCollection(r, catalog.Revalidate, true)
 	sync := m.requests.active[syncOwner(r)]
 	m = showSpinner(m, fetching(catalog.State{Collection: r}, 1))
 	m = updateModel(m, loadDoneMsg{Request: sync})

@@ -101,38 +101,13 @@ func (m sortModal) View() string {
 		}
 
 		text := prefix + label + suffix
-
-		// Style the line
-		if selected {
-			line := lipgloss.NewStyle().
-				Foreground(whiteColor).
-				Background(slateLight).
-				Render(pad(text, 20))
-			lines = append(lines, line)
-		} else if isActive {
-			line := lipgloss.NewStyle().
-				Foreground(plexOrange).
-				Render(pad(text, 20))
-			lines = append(lines, line)
-		} else {
-			line := lipgloss.NewStyle().
-				Foreground(lightGray).
-				Render(pad(text, 20))
-			lines = append(lines, line)
-		}
+		lines = append(lines, renderModalRow(text, 20, selected, isActive))
 	}
 
 	hintText := "← asc   desc →"
-	pad := max((20-lipgloss.Width(hintText))/2, 0)
-	hint := dimStyle.Render(strings.Repeat(" ", pad) + hintText)
+	hintPad := max((20-lipgloss.Width(hintText))/2, 0)
+	hint := dimStyle.Render(strings.Repeat(" ", hintPad) + hintText)
 	content := strings.Join(lines, "\n") + "\n\n" + hint
 
-	modal := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(plexOrange).
-		Background(slateDark).
-		Padding(0, 1).
-		Render(modalTitleStyle.Render("Sort by") + "\n" + content)
-
-	return modal
+	return modalStyle.Padding(0, 1).Render(modalTitleStyle.Render("Sort by") + "\n" + content)
 }

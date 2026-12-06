@@ -70,8 +70,3 @@ func showSortOptions() []sortField {
 func episodeSortOptions() []sortField {
 	return []sortField{sortEpisodeNum, sortTitle, sortDuration, sortDateAdded, sortRating}
 }
-
-// mixedSortOptions returns the available sort options for mixed content
-func mixedSortOptions() []sortField {
-	return []sortField{sortTitle, sortDateAdded, sortReleased, sortDuration, sortRating}
-}

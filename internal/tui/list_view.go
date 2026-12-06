@@ -52,13 +52,17 @@ func (v *listView) filter(query string) {
 
 // rebuild recomputes visible from the items, sort and filter.
 func (v *listView) rebuild() {
-	keys := make([]itemPresentation, len(v.items))
-	for i, item := range v.items {
-		keys[i] = present(item)
-	}
 	order := make([]int, len(v.items))
 	for i := range order {
 		order[i] = i
+	}
+	if v.sortField == sortDefault && v.query == "" {
+		v.visible = order
+		return
+	}
+	keys := make([]itemPresentation, len(v.items))
+	for i, item := range v.items {
+		keys[i] = present(item)
 	}
 	if v.sortField != sortDefault {
 		slices.SortStableFunc(order, func(a, b int) int {

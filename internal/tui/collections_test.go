@@ -38,7 +38,7 @@ func TestBackgroundCompletionUpdatesOpenCachedView(t *testing.T) {
 	if col.IsLoading() || !col.IsRefreshing() || col.ItemCount() != 1 {
 		t.Fatal("cached refresh hid content or lost its indicator")
 	}
-	m.loadResource(r, catalog.Revalidate, true)
+	m.loadCollection(r, catalog.Revalidate, true)
 	background := m.requests.active[syncOwner(r)]
 	m = publish(m, state(r, 1, "new", "old"))
 	m = updateModel(m, loadDoneMsg{Request: background})
@@ -75,7 +75,7 @@ func TestRefreshFailureRetainsContentAndStopsSpinner(t *testing.T) {
 func TestColdStartupFailureKeepsRetryableRoot(t *testing.T) {
 	m := NewModel(context.Background(), nil, nil, nil, search.NewIndex(), Options{})
 	t.Cleanup(m.requests.cancel)
-	m.loadResource(catalog.Collection{Kind: catalog.Libraries}, catalog.Revalidate, false)
+	m.loadCollection(catalog.Collection{Kind: catalog.Libraries}, catalog.Revalidate, false)
 	r := catalog.Collection{Kind: catalog.Libraries}
 	req := m.requests.active[viewOwner(r)]
 	m = updateModel(m, loadDoneMsg{Request: req, Err: media.ErrServerOffline})

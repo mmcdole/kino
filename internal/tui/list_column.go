@@ -55,7 +55,7 @@ func newListColumn(title string, opts columnConfig) *listColumn {
 	ti.Placeholder = "type to filter..."
 	ti.Prompt = "/ "
 	ti.PromptStyle = filterPromptStyle
-	ti.TextStyle = filterStyle
+	ti.TextStyle = accentStyle
 
 	return &listColumn{
 		view:        listView{sortField: opts.DefaultSort},
@@ -75,7 +75,7 @@ func (c *listColumn) Update(msg tea.Msg) (*listColumn, tea.Cmd) {
 	if c.IsFilterTyping() {
 		switch keyMsg.String() {
 		case "esc":
-			c.clearFilter()
+			c.ClearFilter()
 			return c, nil
 		case "enter":
 			// Accept filter, blur input to allow navigation
@@ -83,7 +83,7 @@ func (c *listColumn) Update(msg tea.Msg) (*listColumn, tea.Cmd) {
 			return c, nil
 		case "backspace":
 			if c.filterInput.Value() == "" {
-				c.clearFilter()
+				c.ClearFilter()
 				return c, nil
 			}
 		}
@@ -91,18 +91,6 @@ func (c *listColumn) Update(msg tea.Msg) (*listColumn, tea.Cmd) {
 		c.filterInput, cmd = c.filterInput.Update(msg)
 		c.view.filter(c.filterInput.Value())
 		return c, cmd
-	}
-
-	// Navigating filtered results
-	if c.filterActive {
-		switch keyMsg.String() {
-		case "esc":
-			c.clearFilter()
-			return c, nil
-		case "/":
-			c.filterInput.Focus()
-			return c, nil
-		}
 	}
 
 	page := c.view.rows
@@ -155,8 +143,12 @@ func (c *listColumn) SetSelectedIndex(pos int)     { c.view.moveTo(pos) }
 func (c *listColumn) ItemCount() int               { return c.view.len() }
 
 func (c *listColumn) CanDrillInto() bool {
-	item := c.SelectedItem()
-	return item != nil && present(item).DrillDown
+	switch c.SelectedItem().(type) {
+	case *media.Library, *media.Show, *media.Season, *media.Playlist:
+		return true
+	default:
+		return false
+	}
 }
 
 // SetFeedback receives the same presentation value used by library rows and the inspector.
@@ -169,7 +161,7 @@ func (c *listColumn) HasContent() bool                        { return c.hasCont
 // SetItems shows items as a fresh list: default sort, no filter, cursor at the top.
 func (c *listColumn) SetItems(items []media.ListItem) {
 	c.hasContent = true
-	c.clearFilter()
+	c.ClearFilter()
 	c.view = listView{rows: c.view.rows, sortField: c.opts.DefaultSort}
 	c.view.setItems(items)
 }
@@ -238,10 +230,8 @@ func (c *listColumn) ToggleFilter() {
 func (c *listColumn) IsFiltering() bool    { return c.filterActive }
 func (c *listColumn) IsFilterTyping() bool { return c.filterActive && c.filterInput.Focused() }
 
-// ClearFilter deactivates the filter and shows all items
-func (c *listColumn) ClearFilter() { c.clearFilter() }
-
-func (c *listColumn) clearFilter() {
+// ClearFilter deactivates the filter and shows all items.
+func (c *listColumn) ClearFilter() {
 	c.filterActive = false
 	c.filterInput.SetValue("")
 	c.filterInput.Blur()

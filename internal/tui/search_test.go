@@ -84,7 +84,7 @@ func TestSearchNavigationCompletesFromFreshCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Background sync has already published the library's snapshot.
-	m = await(t, m, svc, start(m.loadResource(r, catalog.Browse, true)))
+	m = await(t, m, svc, start(m.loadCollection(r, catalog.Browse, true)))
 
 	entry := search.Entry{Item: &media.Item{ID: "target", Title: "Prince of Darkness"}, LibraryID: r.LibraryID, Type: media.TypeMovie}
 	m = await(t, m, svc, start(m.navigateToSearchResult(entry)))
@@ -109,7 +109,7 @@ func TestSearchNavigationOpensShow(t *testing.T) {
 	if m.pendingSelect != nil {
 		t.Fatal("selection still pending after its content arrived")
 	}
-	seasons, ok := m.topResource()
+	seasons, ok := m.topCollection()
 	if !ok || seasons.Kind != catalog.Seasons || seasons.ShowID != "show" {
 		t.Fatalf("show not opened: %+v", seasons)
 	}

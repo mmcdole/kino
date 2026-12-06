@@ -39,7 +39,10 @@ func (m *Model) beginPlayback(item media.Item, resume bool) tea.Cmd {
 		return nil
 	}
 	req := m.requests.beginAction(owner)
-	return playCmd(m.playback, req, item, resume)
+	return tea.Batch(
+		m.notify(noticeInfo, "Launching: "+item.Title),
+		playCmd(m.playback, req, item, resume),
+	)
 }
 
 func (m *Model) handleAction(msg actionMsg) tea.Cmd {
@@ -73,30 +76,32 @@ func (m *Model) handleAction(msg actionMsg) tea.Cmd {
 		// may have changed on the server revalidate if anything shows them.
 		background := libraryStateID(r) != ""
 		if background || visible {
-			cmds = append(cmds, m.loadResource(r, catalog.Revalidate, background))
+			cmds = append(cmds, m.loadCollection(r, catalog.Revalidate, background))
 		}
 	}
 
 	if change.Applied && change.Mutation.Kind == catalog.MutationDeletePlaylist {
-		if r, ok := m.topResource(); ok && r.Kind == catalog.PlaylistItems && r.ID == change.Mutation.PlaylistID {
+		if r, ok := m.topCollection(); ok && r.Kind == catalog.PlaylistItems && r.ID == change.Mutation.PlaylistID {
 			cmds = append(cmds, m.handleBack())
 		}
 	}
 	if msg.Err != nil {
 		cmds = append(cmds, m.notifyError("Update failed", msg.Err))
 	} else {
-		text := "Playlist updated"
-		if change.Mutation.Kind == catalog.MutationWatch {
-			text = "Marked unwatched: " + change.Mutation.Title
+		var text string
+		switch change.Mutation.Kind {
+		case catalog.MutationWatch:
 			if change.Mutation.Played {
 				text = "Marked watched: " + change.Mutation.Title
+			} else {
+				text = "Marked unwatched: " + change.Mutation.Title
 			}
-		}
-		if change.Mutation.Kind == catalog.MutationCreatePlaylist {
+		case catalog.MutationCreatePlaylist:
 			text = "Created playlist: " + change.Mutation.Title
-		}
-		if change.Mutation.Kind == catalog.MutationDeletePlaylist {
+		case catalog.MutationDeletePlaylist:
 			text = "Playlist deleted"
+		default:
+			text = "Playlist updated"
 		}
 		cmds = append(cmds, m.notify(noticeSuccess, text))
 	}

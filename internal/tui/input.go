@@ -7,8 +7,6 @@ import (
 
 // handleKeyMsg handles keyboard input
 func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
-	var cmds []tea.Cmd
-
 	// Ctrl+C always quits, even inside modals and text inputs
 	if msg.String() == "ctrl+c" {
 		m.requests.cancel()
@@ -55,7 +53,7 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 
 	// Global keys
 	switch msg.String() {
-	case "q", "ctrl+c":
+	case "q":
 		m.requests.cancel()
 		return tea.Quit
 	case "?":
@@ -77,9 +75,9 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 	case "R":
 		return m.handleRefreshAll()
 	case "w":
-		return m.handleMarkWatched()
+		return m.handleSetWatched(true)
 	case "u":
-		return m.handleMarkUnwatched()
+		return m.handleSetWatched(false)
 	case "p":
 		return m.handlePlay()
 	case "i":
@@ -96,12 +94,11 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 
 	// Let the focused column handle remaining keys (j/k/g/G navigation)
 	if top := m.topColumn(); top != nil {
-		if _, cmd := top.Update(msg); cmd != nil {
-			cmds = append(cmds, cmd)
-		}
+		_, cmd := top.Update(msg)
+		return cmd
 	}
 
-	return tea.Batch(cmds...)
+	return nil
 }
 
 // ----------------------------------------------------------------------------
@@ -161,10 +158,7 @@ func (m *Model) handleOpen() tea.Cmd {
 		return m.drillSelected()
 	}
 	if item := top.SelectedMediaItem(); item != nil {
-		return tea.Batch(
-			m.notify(noticeInfo, "Launching: "+item.Title),
-			m.beginPlayback(*item, item.ShouldResume()),
-		)
+		return m.beginPlayback(*item, item.ShouldResume())
 	}
 	return nil
 }
@@ -185,68 +179,57 @@ func (m *Model) handleSort() tea.Cmd {
 	return nil
 }
 
-// Refresh uses the same resource path as browsing, preserving visible data.
+// Refresh uses the same collection path as browsing, preserving visible data.
 func (m *Model) handleRefresh() tea.Cmd {
-	r, ok := m.topResource()
+	r, ok := m.topCollection()
 	if !ok {
 		return nil
 	}
 	if r.Kind == catalog.Libraries {
 		lib := m.topColumn().SelectedLibrary()
 		if lib == nil {
-			return m.loadResource(r, catalog.Refresh, false)
+			return m.loadCollection(r, catalog.Refresh, false)
 		}
 		if lib.ID == playlistsLibraryID {
 			r = catalog.Collection{Kind: catalog.Playlists}
 		} else {
 			r = catalog.LibraryCollection(*lib)
 		}
-		return m.loadResource(r, catalog.Refresh, true)
+		return m.loadCollection(r, catalog.Refresh, true)
 	}
-	return m.loadResource(r, catalog.Refresh, false)
+	return m.loadCollection(r, catalog.Refresh, false)
 }
 
 func (m *Model) handleRefreshAll() tea.Cmd {
 	m.pendingSelect = nil
 	cmds := []tea.Cmd{
-		m.loadResource(catalog.Collection{Kind: catalog.Libraries}, catalog.Refresh, false),
+		m.loadCollection(catalog.Collection{Kind: catalog.Libraries}, catalog.Refresh, false),
 		m.syncLibraries(catalog.Refresh),
 	}
 	for _, col := range m.columns[1:] {
 		r := col.collection
 		if r.Kind == catalog.Seasons || r.Kind == catalog.Episodes || r.Kind == catalog.PlaylistItems {
-			cmds = append(cmds, m.loadResource(r, catalog.Refresh, false))
+			cmds = append(cmds, m.loadCollection(r, catalog.Refresh, false))
 		}
 	}
 	return tea.Batch(cmds...)
 }
 
-// handleMarkWatched marks the selected item as watched
-func (m *Model) handleMarkWatched() tea.Cmd {
+// handleSetWatched marks the selected item watched or unwatched.
+func (m *Model) handleSetWatched(played bool) tea.Cmd {
 	top := m.topColumn()
 	if top == nil {
 		return nil
 	}
 	item := top.SelectedMediaItem()
 	if item == nil {
-		return m.notAvailableHere("Mark watched (w)")
-	}
-	r, _ := m.topResource()
-	return m.beginMutation(catalog.Mutation{Kind: catalog.MutationWatch, ItemID: item.ID, ShowID: item.ShowID, SeasonID: item.ParentID, Title: item.Title, LibraryID: r.LibraryID, Played: true})
-}
-
-// handleMarkUnwatched marks the selected item as unwatched
-func (m *Model) handleMarkUnwatched() tea.Cmd {
-	top := m.topColumn()
-	if top == nil {
-		return nil
-	}
-	item := top.SelectedMediaItem()
-	if item == nil {
+		if played {
+			return m.notAvailableHere("Mark watched (w)")
+		}
 		return m.notAvailableHere("Mark unwatched (u)")
 	}
-	r, _ := m.topResource()
-	return m.beginMutation(catalog.Mutation{Kind: catalog.MutationWatch, ItemID: item.ID, ShowID: item.ShowID, SeasonID: item.ParentID, Title: item.Title, LibraryID: r.LibraryID})
+	r, _ := m.topCollection()
+	return m.beginMutation(catalog.Mutation{Kind: catalog.MutationWatch, ItemID: item.ID, ShowID: item.ShowID, SeasonID: item.ParentID, Title: item.Title, LibraryID: r.LibraryID, Played: played})
 }
 
 // handlePlay plays the selected item from the beginning
@@ -259,10 +242,7 @@ func (m *Model) handlePlay() tea.Cmd {
 	if item == nil {
 		return m.notAvailableHere("Play (p)")
 	}
-	return tea.Batch(
-		m.notify(noticeInfo, "Launching: "+item.Title),
-		m.beginPlayback(*item, false),
-	)
+	return m.beginPlayback(*item, false)
 }
 
 // notAvailableHere emits a short status explaining that a key does nothing
@@ -298,7 +278,7 @@ func (m *Model) handlePlaylistModal() tea.Cmd {
 		return m.notAvailableHere("Playlists (space)")
 	}
 	m.playlistModal.BeginLoading(item)
-	m.playlistModal.SetSize(m.width, m.height)
+	m.playlistModal.SetWidth(m.width)
 	m.overlay = overlayPlaylists
 	req := m.requests.begin("playlist-modal")
 	return playlistMembershipCmd(m.catalog, req, *item)
@@ -307,7 +287,7 @@ func (m *Model) handlePlaylistModal() tea.Cmd {
 // handleDelete handles deletion of playlists or playlist items
 func (m *Model) handleDelete() tea.Cmd {
 	top := m.topColumn()
-	r, ok := m.topResource()
+	r, ok := m.topCollection()
 	if top == nil || !ok {
 		return nil
 	}
@@ -330,7 +310,7 @@ func (m *Model) handleDelete() tea.Cmd {
 
 // handleNewPlaylist opens the new-playlist name input (playlists column only)
 func (m *Model) handleNewPlaylist() tea.Cmd {
-	if r, ok := m.topResource(); !ok || r.Kind != catalog.Playlists {
+	if r, ok := m.topCollection(); !ok || r.Kind != catalog.Playlists {
 		return nil
 	}
 	m.inputModal.Show("New Playlist")
@@ -390,49 +370,28 @@ func (m *Model) handlePlaylistModalInput(msg tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 	m.overlay = overlayNone
-	if create {
-		return m.applyPlaylistCreate()
-	}
-	return m.applyPlaylistChanges()
+	return m.applyPlaylistModal(create)
 }
 
-// applyPlaylistCreate creates a new playlist and applies checkbox changes
-func (m *Model) applyPlaylistCreate() tea.Cmd {
-	title := m.playlistModal.NewPlaylistTitle()
+func (m *Model) applyPlaylistModal(create bool) tea.Cmd {
 	item := m.playlistModal.Item()
-	changes := m.playlistModal.GetChanges()
-
-	if title == "" || item == nil {
+	if item == nil {
 		return nil
 	}
-
-	cmds := []tea.Cmd{m.beginMutation(catalog.Mutation{Kind: catalog.MutationCreatePlaylist, Title: title, ItemID: item.ID})}
-	for _, change := range changes {
-		if change.Add {
-			cmds = append(cmds, m.beginMutation(catalog.Mutation{Kind: catalog.MutationAddToPlaylist, PlaylistID: change.PlaylistID, ItemID: item.ID}))
-		} else {
-			cmds = append(cmds, m.beginMutation(catalog.Mutation{Kind: catalog.MutationRemoveFromPlaylist, PlaylistID: change.PlaylistID, ItemID: item.ID}))
-		}
-	}
-	return tea.Batch(cmds...)
-}
-
-// applyPlaylistChanges applies pending playlist checkbox changes
-func (m *Model) applyPlaylistChanges() tea.Cmd {
-	changes := m.playlistModal.GetChanges()
-	item := m.playlistModal.Item()
-
-	if len(changes) == 0 || item == nil {
-		return nil
-	}
-
 	var cmds []tea.Cmd
-	for _, change := range changes {
-		if change.Add {
-			cmds = append(cmds, m.beginMutation(catalog.Mutation{Kind: catalog.MutationAddToPlaylist, PlaylistID: change.PlaylistID, ItemID: item.ID}))
-		} else {
-			cmds = append(cmds, m.beginMutation(catalog.Mutation{Kind: catalog.MutationRemoveFromPlaylist, PlaylistID: change.PlaylistID, ItemID: item.ID}))
+	if create {
+		title := m.playlistModal.NewPlaylistTitle()
+		if title == "" {
+			return nil
 		}
+		cmds = append(cmds, m.beginMutation(catalog.Mutation{Kind: catalog.MutationCreatePlaylist, Title: title, ItemID: item.ID}))
+	}
+	for _, change := range m.playlistModal.GetChanges() {
+		kind := catalog.MutationRemoveFromPlaylist
+		if change.Add {
+			kind = catalog.MutationAddToPlaylist
+		}
+		cmds = append(cmds, m.beginMutation(catalog.Mutation{Kind: kind, PlaylistID: change.PlaylistID, ItemID: item.ID}))
 	}
 	return tea.Batch(cmds...)
 }

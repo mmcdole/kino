@@ -26,12 +26,10 @@ type pendingSelect struct {
 // columnOptions describes what a column of each collection kind offers.
 func columnOptions(kind catalog.Kind) columnConfig {
 	switch kind {
-	case catalog.Movies:
+	case catalog.Movies, catalog.Mixed:
 		return columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle}
 	case catalog.Shows:
 		return columnConfig{SortFields: showSortOptions(), DefaultSort: sortTitle}
-	case catalog.Mixed:
-		return columnConfig{SortFields: mixedSortOptions(), DefaultSort: sortTitle}
 	case catalog.Episodes:
 		return columnConfig{SortFields: episodeSortOptions(), DefaultSort: sortEpisodeNum}
 	case catalog.PlaylistItems:
@@ -50,7 +48,7 @@ func (m *Model) pushColumn(r catalog.Collection, title string) tea.Cmd {
 		col.ReplaceItems(st.Snapshot.Items)
 	}
 	m.updateLayout()
-	return m.loadResource(r, catalog.Browse, false)
+	return m.loadCollection(r, catalog.Browse, false)
 }
 
 func (m *Model) drillSelected() tea.Cmd {
@@ -58,7 +56,7 @@ func (m *Model) drillSelected() tea.Cmd {
 	if top == nil || !top.CanDrillInto() {
 		return nil
 	}
-	parent, _ := m.topResource()
+	parent, _ := m.topCollection()
 	switch item := top.SelectedItem().(type) {
 	case *media.Library:
 		if item.ID == playlistsLibraryID {
@@ -94,7 +92,7 @@ func (m *Model) popTo(depth int) {
 		col := m.columns[len(m.columns)-1]
 		m.columns = m.columns[:len(m.columns)-1]
 		m.requests.stop(viewOwner(col.collection))
-		m.updateResourceFeedback(col.collection)
+		m.updateCollectionFeedback(col.collection)
 	}
 	m.updateLayout()
 }

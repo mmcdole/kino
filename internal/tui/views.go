@@ -10,7 +10,7 @@ import (
 
 // renderSpinner renders a loading spinner
 func renderSpinner(frame int) string {
-	return spinnerStyle.Render(spinnerFrames[frame%len(spinnerFrames)])
+	return accentStyle.Render(spinnerFrames[frame%len(spinnerFrames)])
 }
 
 // View renders the application
@@ -19,14 +19,8 @@ func (m *Model) View() string {
 		return "Loading..."
 	}
 
-	// Full-screen overlays replace the columns entirely
-	switch m.overlay {
-	case overlayHelp:
-		return m.renderHelp()
-	case overlayConfirmLogout:
-		return m.renderLogoutConfirmation()
-	case overlayConfirmDelete:
-		return m.renderDeletePlaylistConfirmation()
+	if overlay := m.renderOverlay(); overlay != "" {
+		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, overlay)
 	}
 
 	stackLen := len(m.columns)
@@ -34,9 +28,7 @@ func (m *Model) View() string {
 
 	var content string
 
-	if stackLen == 0 {
-		content = ""
-	} else {
+	if stackLen > 0 {
 		topIdx := stackLen - 1
 		currentCol := m.columns[topIdx]
 
@@ -64,33 +56,28 @@ func (m *Model) View() string {
 		content = lipgloss.JoinHorizontal(lipgloss.Top, columnViews...)
 	}
 
-	// Footer
-	footer := m.renderFooter()
+	return lipgloss.JoinVertical(lipgloss.Left, content, m.renderFooter())
+}
 
-	// Combine all
-	view := lipgloss.JoinVertical(
-		lipgloss.Left,
-		content,
-		footer,
-	)
-
-	// Modal overlays are centered over the columns
-	var modal string
+func (m *Model) renderOverlay() string {
 	switch m.overlay {
+	case overlayHelp:
+		return m.renderHelp()
+	case overlayConfirmLogout:
+		return m.renderLogoutConfirmation()
+	case overlayConfirmDelete:
+		return m.renderDeletePlaylistConfirmation()
 	case overlaySearch:
-		modal = m.globalSearch.View()
+		return m.globalSearch.View()
 	case overlaySort:
-		modal = m.sortModal.View()
+		return m.sortModal.View()
 	case overlayPlaylists:
-		modal = m.playlistModal.View()
+		return m.playlistModal.View()
 	case overlayInput:
-		modal = m.inputModal.View()
+		return m.inputModal.View()
+	default:
+		return ""
 	}
-	if modal != "" {
-		view = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, modal)
-	}
-
-	return view
 }
 
 // renderFooter renders a single-line minimal footer.
@@ -119,7 +106,7 @@ func (m *Model) renderFooter() string {
 
 	// Center section: context-specific hints based on column type
 	var center string
-	if r, ok := m.topResource(); ok {
+	if r, ok := m.topCollection(); ok {
 		switch r.Kind {
 		case catalog.Playlists:
 			center = accentStyle.Render("x") + dimStyle.Render(" Delete")
@@ -176,14 +163,12 @@ SEARCH & VIEW                      x      Delete / remove
   s          Sort                  R      Refresh all
   i          Toggle inspector      q      Quit
                                    L      Logout
-                                   Esc    Close / outcomeCancel
+                                   Esc    Close / Cancel
 
 Press any key to return...
 `
 
-	return lipgloss.Place(m.width, m.height,
-		lipgloss.Center, lipgloss.Center,
-		modalStyle.Render(help))
+	return modalStyle.Render(help)
 }
 
 // renderLogoutConfirmation renders the logout confirmation modal
@@ -197,9 +182,7 @@ func (m *Model) renderLogoutConfirmation() string {
         [Y] Yes      [N] No
 `
 
-	return lipgloss.Place(m.width, m.height,
-		lipgloss.Center, lipgloss.Center,
-		modalStyle.Render(modal))
+	return modalStyle.Render(modal)
 }
 
 // renderDeletePlaylistConfirmation renders the playlist delete confirmation
@@ -215,7 +198,5 @@ func (m *Model) renderDeletePlaylistConfirmation() string {
       [Y] Yes      [N] No
 `, name)
 
-	return lipgloss.Place(m.width, m.height,
-		lipgloss.Center, lipgloss.Center,
-		modalStyle.Render(modal))
+	return modalStyle.Render(modal)
 }

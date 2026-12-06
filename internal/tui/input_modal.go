@@ -82,12 +82,5 @@ func (m inputModal) View() string {
 		inputStyle.Render(m.input.View()),
 	)
 
-	modal := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(plexOrange).
-		Background(slateDark).
-		Padding(1, 2).
-		Render(content)
-
-	return modal
+	return modalStyle.Render(content)
 }

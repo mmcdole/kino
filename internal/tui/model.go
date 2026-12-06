@@ -108,7 +108,6 @@ type Model struct {
 func NewModel(ctx context.Context, svc Catalog, playback Playback, session Session, index *search.Index, opts Options) *Model {
 	m := &Model{
 		catalog: svc, playback: playback, session: session, searchIndex: index, opts: opts,
-		inspector:     newInspector(),
 		globalSearch:  newGlobalSearch(),
 		playlistModal: newPlaylistModal(),
 		inputModal:    newInputModal(),
@@ -138,7 +137,7 @@ func (m *Model) topColumn() *listColumn {
 func (m *Model) Init() tea.Cmd {
 	return tea.Batch(
 		listen(m.catalog, m.requests.ctx),
-		m.loadResource(catalog.Collection{Kind: catalog.Libraries}, catalog.Revalidate, false),
+		m.loadCollection(catalog.Collection{Kind: catalog.Libraries}, catalog.Revalidate, false),
 	)
 }
 
@@ -206,7 +205,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			return m.notifyError("Loading playlists", msg.Err)
 		}
 		m.playlistModal.Show(msg.Membership.Playlists, msg.Membership.Present, &msg.Item)
-		m.playlistModal.SetSize(m.width, m.height)
+		m.playlistModal.SetWidth(m.width)
 		return nil
 	case clearNoticeMsg:
 		m.expireNotice(msg.Seq)
@@ -214,7 +213,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case showLoadingMsg:
 		if st := m.collections[msg.Key]; st.Fetching && st.Attempt == msg.Attempt {
 			m.indicators[msg.Key] = msg.Attempt
-			m.updateResourceFeedback(st.Collection)
+			m.updateCollectionFeedback(st.Collection)
 		}
 		return nil
 	case summaryDebounceMsg:

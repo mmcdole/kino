@@ -30,8 +30,8 @@ func (m *Model) allLibraryEntries() []media.Library {
 	return append(entries, playlistsLibraryEntry())
 }
 
-// libraryStateID returns the library row that shows a resource's load state,
-// or "" when the resource is not shown in the library column.
+// libraryStateID returns the library row that shows a collection's load state,
+// or "" when the collection is not shown in the library column.
 func libraryStateID(r catalog.Collection) string {
 	switch r.Kind {
 	case catalog.Movies, catalog.Shows, catalog.Mixed:
@@ -84,7 +84,7 @@ func (m *Model) pruneLibraryRequests() {
 		allowed[lib.ID] = true
 	}
 	for owner, req := range m.requests.active {
-		if req.resource.LibraryID != "" && !allowed[req.resource.LibraryID] {
+		if req.collection.LibraryID != "" && !allowed[req.collection.LibraryID] {
 			m.requests.stop(owner)
 		}
 	}

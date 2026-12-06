@@ -19,16 +19,16 @@ func (m *Model) librariesKnown() bool {
 	return m.collection(catalog.Collection{Kind: catalog.Libraries}).Known
 }
 
-func (m *Model) loadResource(r catalog.Collection, policy catalog.Policy, background bool) tea.Cmd {
+func (m *Model) loadCollection(r catalog.Collection, policy catalog.Policy, background bool) tea.Cmd {
 	owner := viewOwner(r)
 	if background {
 		owner = syncOwner(r)
 	}
-	if old, ok := m.requests.active[owner]; ok && policy != catalog.Refresh && old.resource.Version == r.Version {
+	if old, ok := m.requests.active[owner]; ok && policy != catalog.Refresh && old.collection.Version == r.Version {
 		return nil
 	}
 	req := m.requests.beginLoad(owner, r)
-	m.updateResourceFeedback(r)
+	m.updateCollectionFeedback(r)
 	return loadCmd(m.catalog, req, policy)
 }
 
@@ -39,22 +39,22 @@ func (m *Model) handleLoadDone(msg loadDoneMsg) tea.Cmd {
 		return nil
 	}
 	m.requests.finish(msg.Request)
-	r := msg.Request.resource
+	r := msg.Request.collection
 	var cmds []tea.Cmd
 	if msg.Err != nil {
 		if p := m.pendingSelect; p != nil && p.key == r.Key() {
 			m.pendingSelect = nil
 		}
-		cmds = append(cmds, m.notifyError("Loading "+m.resourceName(r), msg.Err))
+		cmds = append(cmds, m.notifyError("Loading "+m.collectionName(r), msg.Err))
 	} else {
 		// The load has settled, including from a fresh cache that publishes
 		// no new state, so a pending selection is decided now.
 		cmds = append(cmds, m.trySelect(r.Key(), true))
 	}
 	if msg.Warning != nil {
-		cmds = append(cmds, m.notifyError("Loaded "+m.resourceName(r), msg.Warning))
+		cmds = append(cmds, m.notifyError("Loaded "+m.collectionName(r), msg.Warning))
 	}
-	m.updateResourceFeedback(r)
+	m.updateCollectionFeedback(r)
 	return tea.Batch(cmds...)
 }
 
@@ -88,7 +88,7 @@ func (m *Model) applyState(st catalog.State) tea.Cmd {
 	if st.Known {
 		cmds = append(cmds, m.trySelect(key, false))
 	}
-	m.updateResourceFeedback(r)
+	m.updateCollectionFeedback(r)
 	return tea.Batch(cmds...)
 }
 
@@ -123,22 +123,22 @@ func (m *Model) project(r catalog.Collection, snapshot catalog.Snapshot) {
 func (m *Model) syncLibraries(policy catalog.Policy) tea.Cmd {
 	var cmds []tea.Cmd
 	for _, lib := range m.libraries {
-		cmds = append(cmds, m.loadResource(catalog.LibraryCollection(lib), policy, true))
+		cmds = append(cmds, m.loadCollection(catalog.LibraryCollection(lib), policy, true))
 	}
 	if !m.opts.NoPlaylists {
-		cmds = append(cmds, m.loadResource(catalog.Collection{Kind: catalog.Playlists}, policy, true))
+		cmds = append(cmds, m.loadCollection(catalog.Collection{Kind: catalog.Playlists}, policy, true))
 	}
 	return tea.Batch(cmds...)
 }
 
-func (m *Model) topResource() (catalog.Collection, bool) {
+func (m *Model) topCollection() (catalog.Collection, bool) {
 	if col := m.topColumn(); col != nil {
 		return col.collection, true
 	}
 	return catalog.Collection{}, false
 }
 
-func (m *Model) resourceName(r catalog.Collection) string {
+func (m *Model) collectionName(r catalog.Collection) string {
 	if r.Kind == catalog.Libraries {
 		return "libraries"
 	}

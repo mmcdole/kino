@@ -7,7 +7,7 @@ import (
 )
 
 func TestInspectorDistinguishesUnknownZeroAndProgress(t *testing.T) {
-	i := newInspector()
+	var i inspector
 	i.SetLibraryStates(map[string]collectionFeedback{"lib": {Activity: loadActivity{Visible: true, Loaded: 3, Total: 20}}})
 	if strings.Contains(i.renderLibraryFeedback("lib"), "Items:") {
 		t.Fatal("unknown count rendered as a partial or zero count")

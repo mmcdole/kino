@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"strings"
+
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
 )
@@ -63,25 +65,6 @@ const (
 	playedChar     = "✓"
 )
 
-// Watch status indicator styles
-var (
-	unplayedStyle   = lipgloss.NewStyle().Foreground(plexOrange)
-	inProgressStyle = lipgloss.NewStyle().Foreground(plexOrange)
-	playedStyle     = lipgloss.NewStyle().Foreground(greenColor)
-)
-
-// List item styles
-var (
-	selectedItemStyle = lipgloss.NewStyle().
-				Foreground(whiteColor).
-				Background(slateLight).
-				Padding(0, 1)
-
-	normalItemStyle = lipgloss.NewStyle().
-			Foreground(lightGray).
-			Padding(0, 1)
-)
-
 // Modal styles
 var (
 	modalStyle = lipgloss.NewStyle().
@@ -104,24 +87,12 @@ var (
 		Padding(0, 1)
 )
 
-// Spinner style
-var (
-	spinnerStyle = lipgloss.NewStyle().
-		Foreground(plexOrange)
-)
-
 // spinnerFrames contains the animation frames for the loading spinner
 var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
-// Filter styles
-var (
-	filterStyle = lipgloss.NewStyle().
-			Foreground(plexOrange)
-
-	filterPromptStyle = lipgloss.NewStyle().
-				Foreground(plexOrange).
-				Bold(true)
-)
+var filterPromptStyle = lipgloss.NewStyle().
+	Foreground(plexOrange).
+	Bold(true)
 
 // Helper functions
 
@@ -149,15 +120,18 @@ func pad(s string, width int) string {
 	return runewidth.FillRight(s, width)
 }
 
-func spaces(n int) string {
-	if n <= 0 {
-		return ""
+// renderModalRow styles a padded row inside a modal.
+func renderModalRow(text string, width int, selected, active bool) string {
+	style := lipgloss.NewStyle()
+	switch {
+	case selected:
+		style = style.Foreground(whiteColor).Background(slateLight)
+	case active:
+		style = style.Foreground(plexOrange)
+	default:
+		style = style.Foreground(lightGray)
 	}
-	b := make([]byte, n)
-	for i := range b {
-		b[i] = ' '
-	}
-	return string(b)
+	return style.Render(pad(text, width))
 }
 
 // renderListRow renders a complete list row with uniform background when selected.
@@ -194,7 +168,7 @@ func renderListRow(parts []rowPart, selected bool, width int) string {
 		if selected {
 			padStyle = padStyle.Background(bg)
 		}
-		result += padStyle.Render(spaces(paddingNeeded))
+		result += padStyle.Render(strings.Repeat(" ", paddingNeeded))
 	}
 
 	// Add margins

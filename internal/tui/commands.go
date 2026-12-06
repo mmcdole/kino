@@ -14,7 +14,7 @@ import (
 // carries only what the request itself needs to report.
 func loadCmd(svc Catalog, req request, policy catalog.Policy) tea.Cmd {
 	return func() tea.Msg {
-		snapshot, err := svc.Load(req.ctx, req.resource, policy)
+		snapshot, err := svc.Load(req.ctx, req.collection, policy)
 		return loadDoneMsg{Request: req, Warning: snapshot.Warning, Err: err}
 	}
 }
