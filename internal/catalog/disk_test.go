@@ -463,7 +463,7 @@ func TestUpdatesUnblocksOnCloseAndNeverReturnsEmpty(t *testing.T) {
 
 func TestReconcileWatchExpiresWarmParentWhenEpisodeOnlyOnDisk(t *testing.T) {
 	svc, mem := testCatalog(t, watchBackend{watch: func(context.Context) error { return nil }})
-	shows := Library(media.Library{ID: "a", Type: "show"})
+	shows := Library(media.Library{ID: "a", Type: media.LibraryShow})
 	episodes := Episodes("a", "show", "season")
 	now := time.Now()
 	_ = mem.put(shows.Key(), cachedEntry{
@@ -494,7 +494,7 @@ func TestReconcileWatchDoesNotDoubleDecrementParentOnConcurrentLoad(t *testing.T
 		if err != nil {
 			t.Fatal(err)
 		}
-		shows := Library(media.Library{ID: "a", Type: "show"})
+		shows := Library(media.Library{ID: "a", Type: media.LibraryShow})
 		episodes := Episodes("a", "show", "season")
 		now := time.Now()
 		_ = disk.put(shows.Key(), cachedEntry{

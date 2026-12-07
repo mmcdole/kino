@@ -10,12 +10,12 @@ import (
 // libraryType maps a Kivo library kind to kino's. Audiobooks libraries (books
 // by author and series) and videos libraries (folders of loose videos) have
 // no columns in kino yet, so they are left out.
-func libraryType(kind string) (string, bool) {
+func libraryType(kind string) (media.LibraryType, bool) {
 	switch kind {
 	case "movies":
-		return "movie", true
+		return media.LibraryMovie, true
 	case "shows":
-		return "show", true
+		return media.LibraryShow, true
 	default:
 		return "", false
 	}

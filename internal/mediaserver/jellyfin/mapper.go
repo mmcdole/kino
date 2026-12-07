@@ -11,14 +11,14 @@ import (
 func mapLibraries(items []baseItem) []media.Library {
 	libraries := make([]media.Library, 0, len(items))
 	for _, item := range items {
-		var libType string
+		var libType media.LibraryType
 		switch item.CollectionType {
 		case "movies":
-			libType = "movie"
+			libType = media.LibraryMovie
 		case "tvshows":
-			libType = "show"
+			libType = media.LibraryShow
 		case "mixed", "":
-			libType = "mixed"
+			libType = media.LibraryMixed
 		default:
 			continue
 		}

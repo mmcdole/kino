@@ -175,7 +175,7 @@ func (c *Client) GetShows(ctx context.Context, libID string, offset, limit int) 
 }
 
 // GetLibraryItemCount returns the number of top-level items in a library.
-func (c *Client) GetLibraryItemCount(ctx context.Context, libID, _ string) (int, error) {
+func (c *Client) GetLibraryItemCount(ctx context.Context, libID string, _ media.LibraryType) (int, error) {
 	var resp libraryList
 	if err := c.get(ctx, "/libraries", nil, &resp); err != nil {
 		return 0, err

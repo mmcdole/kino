@@ -336,7 +336,7 @@ func (i inspector) renderLibraryInspector(lib *media.Library, width int) string 
 	var b strings.Builder
 
 	// Handle synthetic "Playlists" entry
-	if lib.Type == "playlist" {
+	if lib.ID == playlistsLibraryID {
 		b.WriteString(titleStyle.Render(truncate(lib.Name, width)))
 		b.WriteString("\n\n")
 		b.WriteString(dimStyle.Render("Browse and manage your playlists"))
@@ -354,9 +354,9 @@ func (i inspector) renderLibraryInspector(lib *media.Library, width int) string 
 	// Library type
 	var typeLabel string
 	switch lib.Type {
-	case "show":
+	case media.LibraryShow:
 		typeLabel = "TV Shows"
-	case "mixed":
+	case media.LibraryMixed:
 		typeLabel = "Mixed"
 	default:
 		typeLabel = "Movies"

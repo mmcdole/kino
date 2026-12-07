@@ -20,7 +20,7 @@ type Backend interface {
 	// (movies and/or shows, matching what a full sync would fetch) without
 	// downloading them. Used for cheap cache validation: library timestamps
 	// don't reliably change when items are added.
-	GetLibraryItemCount(ctx context.Context, libID, libType string) (int, error)
+	GetLibraryItemCount(ctx context.Context, libID string, libType media.LibraryType) (int, error)
 
 	MarkPlayed(ctx context.Context, itemID string) error
 	MarkUnplayed(ctx context.Context, itemID string) error

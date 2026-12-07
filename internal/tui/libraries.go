@@ -14,7 +14,6 @@ func playlistsLibraryEntry() media.Library {
 	return media.Library{
 		ID:   playlistsLibraryID,
 		Name: "Playlists",
-		Type: "playlist",
 	}
 }
 

@@ -54,7 +54,7 @@ func (b *browsingBackend) GetSeasons(context.Context, string) ([]*media.Season, 
 func (b *browsingBackend) GetEpisodes(context.Context, string) ([]*media.Item, error) {
 	return b.episodes, nil
 }
-func (b *browsingBackend) GetLibraryItemCount(context.Context, string, string) (int, error) {
+func (b *browsingBackend) GetLibraryItemCount(context.Context, string, media.LibraryType) (int, error) {
 	return 1, nil
 }
 func (b *browsingBackend) MarkPlayed(context.Context, string) error {

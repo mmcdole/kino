@@ -422,14 +422,14 @@ func (c *Catalog) run(tc *trackedCollection, col Collection, f *flight, cached c
 	close(f.done)
 }
 
-func libraryType(kind Kind) string {
+func libraryType(kind Kind) media.LibraryType {
 	switch kind {
 	case KindMovies:
-		return "movie"
+		return media.LibraryMovie
 	case KindShows:
-		return "show"
+		return media.LibraryShow
 	default:
-		return "mixed"
+		return media.LibraryMixed
 	}
 }
 

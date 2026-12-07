@@ -50,11 +50,11 @@ func assertWorkQuery(t *testing.T, r recorded, library, kind string, offset, lim
 
 func TestLibraryWorkCount(t *testing.T) {
 	c, _, _ := testClient(t, map[string]route{"GET /libraries": {200, "libraries.json"}})
-	count, err := c.GetLibraryItemCount(context.Background(), movieLib, "movie")
+	count, err := c.GetLibraryItemCount(context.Background(), movieLib, media.LibraryMovie)
 	if err != nil || count != 1999 {
 		t.Fatalf("library count = %d, %v", count, err)
 	}
-	_, err = c.GetLibraryItemCount(context.Background(), "missing", "movie")
+	_, err = c.GetLibraryItemCount(context.Background(), "missing", media.LibraryMovie)
 	if !errors.Is(err, media.ErrItemNotFound) {
 		t.Fatalf("missing library = %v", err)
 	}
@@ -69,7 +69,7 @@ func TestLibrariesLeaveOutAudiobooks(t *testing.T) {
 	}
 	var names []string
 	for _, l := range libs {
-		names = append(names, l.Name+":"+l.Type)
+		names = append(names, l.Name+":"+string(l.Type))
 	}
 	want := "Movies:movie Movies Kids:movie TV:show TV Kids:show Anime:show"
 	if got := strings.Join(names, " "); got != want {

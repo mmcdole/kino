@@ -35,7 +35,7 @@ func TestInspectorDistinguishesUnknownZeroAndProgress(t *testing.T) {
 func TestInspectorMixedLibraryTypeAndStyledTruncation(t *testing.T) {
 	var i inspector
 	i.SetSize(30, 12)
-	i.SetItem(&media.Library{ID: "mix", Name: "Home Videos", Type: "mixed"})
+	i.SetItem(&media.Library{ID: "mix", Name: "Home Videos", Type: media.LibraryMixed})
 	if view := ansi.Strip(i.View()); !strings.Contains(view, "Type: Mixed") {
 		t.Fatalf("expected Type: Mixed in inspector, got:\n%s", view)
 	}

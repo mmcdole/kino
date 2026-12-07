@@ -54,7 +54,7 @@ func TestWatchCompletionAfterBackUpdatesParent(t *testing.T) {
 	svc := catalog.New(context.Background(), backend, "")
 	defer svc.Close()
 	m.catalog = svc
-	shows := catalog.Library(media.Library{ID: "a", Type: "show"})
+	shows := catalog.Library(media.Library{ID: "a", Type: media.LibraryShow})
 	seasons := catalog.Seasons("a", "show")
 	episodes := catalog.Episodes("a", "show", "season")
 	for _, r := range []catalog.Collection{shows, seasons, episodes} {

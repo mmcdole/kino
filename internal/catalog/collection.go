@@ -38,9 +38,9 @@ func Libraries() Collection { return Collection{Kind: KindLibraries} }
 func Library(lib media.Library) Collection {
 	kind := KindMixed
 	switch lib.Type {
-	case "movie":
+	case media.LibraryMovie:
 		kind = KindMovies
-	case "show":
+	case media.LibraryShow:
 		kind = KindShows
 	}
 	return Collection{Kind: kind, ID: lib.ID, LibraryID: lib.ID, Version: lib.UpdatedAt}

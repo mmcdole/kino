@@ -15,9 +15,9 @@ func labels(entries []Entry) []string {
 }
 
 func TestEntriesLabelsAreUniqueAndSorted(t *testing.T) {
-	movies := media.Library{ID: "m", Name: "Movies", Type: "movie"}
-	kids := media.Library{ID: "k", Name: "Kids", Type: "movie"}
-	tv := media.Library{ID: "t", Name: "TV", Type: "show"}
+	movies := media.Library{ID: "m", Name: "Movies", Type: media.LibraryMovie}
+	kids := media.Library{ID: "k", Name: "Kids", Type: media.LibraryMovie}
+	tv := media.Library{ID: "t", Name: "TV", Type: media.LibraryShow}
 	entries := Entries([]Library{
 		{Library: movies, Items: []media.ListItem{
 			&media.Item{ID: "1", Title: "Heat", Year: 1995, Type: media.TypeMovie},

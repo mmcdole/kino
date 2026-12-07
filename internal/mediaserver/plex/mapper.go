@@ -12,13 +12,19 @@ import (
 func mapLibraries(dirs []directory) []media.Library {
 	libraries := make([]media.Library, 0, len(dirs))
 	for _, d := range dirs {
-		if d.Type != "movie" && d.Type != "show" {
+		var libType media.LibraryType
+		switch d.Type {
+		case "movie":
+			libType = media.LibraryMovie
+		case "show":
+			libType = media.LibraryShow
+		default:
 			continue
 		}
 		libraries = append(libraries, media.Library{
 			ID:        d.Key,
 			Name:      d.Title,
-			Type:      d.Type,
+			Type:      libType,
 			UpdatedAt: d.ContentChangedAt,
 		})
 	}

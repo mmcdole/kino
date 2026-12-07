@@ -9,6 +9,24 @@ type ListItem interface {
 	GetTitle() string
 }
 
+// ListItems widens a slice of entities without copying their values.
+func ListItems[T ListItem](items []T) []ListItem {
+	out := make([]ListItem, len(items))
+	for i, item := range items {
+		out[i] = item
+	}
+	return out
+}
+
+// LibraryItems widens a slice of libraries, pointing into the original slice.
+func LibraryItems(libs []Library) []ListItem {
+	items := make([]ListItem, len(libs))
+	for i := range libs {
+		items[i] = &libs[i]
+	}
+	return items
+}
+
 // Credentials are what a successful sign-in returns.
 type Credentials struct {
 	Token    string // Access token for API calls
@@ -149,12 +167,21 @@ func (s Season) WatchStatus() WatchStatus {
 func (s *Season) GetID() string    { return s.ID }
 func (s *Season) GetTitle() string { return s.Title }
 
+// LibraryType identifies the content a media server library holds.
+type LibraryType string
+
+const (
+	LibraryMovie LibraryType = "movie"
+	LibraryShow  LibraryType = "show"
+	LibraryMixed LibraryType = "mixed"
+)
+
 // Library represents a media server library section
 type Library struct {
-	ID        string // Server-specific unique identifier
-	Name      string // Display name
-	Type      string // "movie" or "show"
-	UpdatedAt int64  // Server's contentChangedAt timestamp
+	ID        string      // Server-specific unique identifier
+	Name      string      // Display name
+	Type      LibraryType // LibraryMovie, LibraryShow, or LibraryMixed
+	UpdatedAt int64       // Server's contentChangedAt timestamp
 }
 
 // ListItem interface implementation for Library

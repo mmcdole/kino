@@ -208,7 +208,7 @@ func (c *Client) GetShows(ctx context.Context, libID string, offset, limit int) 
 // GetLibraryItemCount returns the total item count for a library section
 // without fetching the items (X-Plex-Container-Size=0 returns only totalSize).
 // libType is unused: /all already returns the section's native item type.
-func (c *Client) GetLibraryItemCount(ctx context.Context, libID, libType string) (int, error) {
+func (c *Client) GetLibraryItemCount(ctx context.Context, libID string, _ media.LibraryType) (int, error) {
 	query := url.Values{}
 	query.Set("X-Plex-Container-Start", "0")
 	query.Set("X-Plex-Container-Size", "0")

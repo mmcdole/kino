@@ -29,7 +29,7 @@ func (f fakeBackend) GetMovies(ctx context.Context, _ string, _, _ int) ([]*medi
 func (f fakeBackend) GetLibraries(ctx context.Context) ([]media.Library, error) {
 	return f.libraries(ctx)
 }
-func (f fakeBackend) GetLibraryItemCount(ctx context.Context, _, _ string) (int, error) {
+func (f fakeBackend) GetLibraryItemCount(ctx context.Context, _ string, _ media.LibraryType) (int, error) {
 	return f.count(ctx)
 }
 
@@ -331,7 +331,7 @@ func TestCachedReadsMemoryThenDiskWithoutNetwork(t *testing.T) {
 		t.Fatal("Cached must not hit the server")
 		return nil, 0, nil
 	}})
-	r := Library(media.Library{ID: "lib", Type: "movie"})
+	r := Library(media.Library{ID: "lib", Type: media.LibraryMovie})
 	if _, ok := svc.Cached(r); ok {
 		t.Fatal("expected miss on empty cache")
 	}

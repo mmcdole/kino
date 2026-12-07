@@ -140,13 +140,13 @@ func (c *Client) GetMixedContent(ctx context.Context, libID string, offset, limi
 // GetLibraryItemCount returns the total item count for a library without
 // fetching the items. Limit=1 keeps the response tiny while still populating
 // TotalRecordCount.
-func (c *Client) GetLibraryItemCount(ctx context.Context, libID, libType string) (int, error) {
+func (c *Client) GetLibraryItemCount(ctx context.Context, libID string, libType media.LibraryType) (int, error) {
 	query := url.Values{}
 	query.Set("ParentId", libID)
 	switch libType {
-	case "movie":
+	case media.LibraryMovie:
 		query.Set("IncludeItemTypes", "Movie")
-	case "show":
+	case media.LibraryShow:
 		query.Set("IncludeItemTypes", "Series")
 	default: // mixed
 		query.Set("IncludeItemTypes", "Movie,Series")
