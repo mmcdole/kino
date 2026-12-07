@@ -52,24 +52,49 @@ func New(command string, args []string, seekFlag string, starter Starter, logger
 	}
 }
 
-// Play starts playback of a media item from the beginning
-func (s *Player) Play(ctx context.Context, item media.Item) error {
-	return s.playItem(ctx, item, 0)
+const startTimeout = 15 * time.Second
+
+// Play starts playback of a media item from the beginning.
+func (p *Player) Play(ctx context.Context, item media.Item) error {
+	return p.playItem(ctx, item, 0)
 }
 
-// Resume starts playback from the saved position
-func (s *Player) Resume(ctx context.Context, item media.Item) error {
-	return s.playItem(ctx, item, item.ViewOffset)
+// Resume starts playback from the saved position.
+func (p *Player) Resume(ctx context.Context, item media.Item) error {
+	return p.playItem(ctx, item, item.ViewOffset)
+}
+
+// StreamURLs starts a play for item and returns its part URLs without
+// launching a player or reporting progress.
+func (p *Player) StreamURLs(ctx context.Context, item media.Item, resume bool) ([]string, error) {
+	var at time.Duration
+	if resume {
+		at = item.ViewOffset
+	}
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	stream, err := p.starter.StartPlay(ctx, item.ID, at, true)
+	if err != nil {
+		return nil, err
+	}
+	if len(stream.Parts) == 0 {
+		return nil, media.ErrItemNotFound
+	}
+	urls := make([]string, len(stream.Parts))
+	for i, part := range stream.Parts {
+		urls[i] = part.URL
+	}
+	return urls, nil
 }
 
 // playItem starts the play and launches the player. A play the server keeps
 // is handed to a session process, which outlives kino as the player does.
-func (s *Player) playItem(ctx context.Context, item media.Item, offset time.Duration) error {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+func (p *Player) playItem(ctx context.Context, item media.Item, offset time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
-	stream, err := s.starter.StartPlay(ctx, item.ID, offset, s.launcher.playsHLS(ctx))
+	stream, err := p.starter.StartPlay(ctx, item.ID, offset, p.launcher.playsHLS(ctx))
 	if err != nil {
-		s.logger.Error("failed to start play", "error", err, "itemID", item.ID)
+		p.logger.Error("failed to start play", "error", err, "itemID", item.ID)
 		return err
 	}
 	if len(stream.Parts) == 0 {
@@ -79,10 +104,10 @@ func (s *Player) playItem(ctx context.Context, item media.Item, offset time.Dura
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	s.logger.Info("launching playback", "title", item.Title, "itemID", item.ID, "offset", stream.Start, "tracked", stream.PlayID != "")
+	p.logger.Info("launching playback", "title", item.Title, "itemID", item.ID, "offset", stream.Start, "tracked", stream.PlayID != "")
 
 	if stream.PlayID == "" {
-		return s.launcher.launch(ctx, stream.Parts[0].URL, stream.Start)
+		return p.launcher.launch(ctx, stream.Parts[0].URL, stream.Start)
 	}
 	started, err := spawnSession(ctx, stream)
 	if err != nil {
@@ -90,7 +115,7 @@ func (s *Player) playItem(ctx context.Context, item media.Item, offset time.Dura
 		// started, play-session owns StopPlay so a slow start or canceled wait
 		// never kills a running player's server session.
 		if !started {
-			if tracker, ok := s.starter.(Tracker); ok {
+			if tracker, ok := p.starter.(Tracker); ok {
 				stopCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), trackerTimeout)
 				defer stop()
 				_ = tracker.StopPlay(stopCtx, stream.PlayID, stream.Start)
@@ -159,8 +184,8 @@ func parseSessionStatus(line string) error {
 // launches the player, writes "ok" or "error <message>" to out once the
 // play is playing or has failed, and follows it until the player exits or
 // ctx ends.
-func (s *Player) RunSession(ctx context.Context, in io.Reader, out io.Writer) error {
-	tracker, ok := s.starter.(Tracker)
+func (p *Player) RunSession(ctx context.Context, in io.Reader, out io.Writer) error {
+	tracker, ok := p.starter.(Tracker)
 	if !ok {
 		fmt.Fprintln(out, "error this server keeps no plays")
 		return errors.New("server keeps no plays")
@@ -181,5 +206,5 @@ func (s *Player) RunSession(ctx context.Context, in io.Reader, out io.Writer) er
 		}
 		fmt.Fprintln(out, "ok")
 	}
-	return newSession(tracker, s.launcher, s.logger).run(ctx, stream, ready)
+	return newSession(tracker, p.launcher, p.logger).run(ctx, stream, ready)
 }

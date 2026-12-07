@@ -64,17 +64,20 @@ func ep(season, num int, played bool) *media.Item {
 }
 
 func TestNextEpisode(t *testing.T) {
-	specials := Season{Episodes: []*media.Item{ep(0, 1, false)}}
-	s1 := Season{Episodes: []*media.Item{ep(1, 2, false), ep(1, 1, true)}}
-	s2 := Season{Episodes: []*media.Item{ep(2, 1, false)}}
+	episodes := []*media.Item{
+		ep(0, 1, false),
+		ep(2, 1, false),
+		ep(1, 2, false),
+		ep(1, 1, true),
+	}
 
-	got, ok := NextEpisode([]Season{specials, s2, s1})
+	got, ok := NextEpisode(episodes)
 	if !ok || got.SeasonNum != 1 || got.EpisodeNum != 2 {
 		t.Fatalf("next = %+v, want S1E2", got)
 	}
 
-	done := Season{Episodes: []*media.Item{ep(1, 2, true), ep(1, 1, true)}}
-	got, ok = NextEpisode([]Season{done})
+	done := []*media.Item{ep(1, 2, true), ep(1, 1, true)}
+	got, ok = NextEpisode(done)
 	if !ok || got.EpisodeNum != 1 {
 		t.Fatalf("watched show: next = %+v, want S1E1", got)
 	}
@@ -90,7 +93,7 @@ func TestEpisodesPutsUpNextFirst(t *testing.T) {
 	partial := ep(1, 2, false)
 	partial.Title = "Second"
 	partial.ViewOffset = 5
-	entries := Episodes([]Season{{Episodes: []*media.Item{partial, watched}}})
+	entries := Episodes([]*media.Item{partial, watched})
 	want := []string{"▶ Up next: S01E02  Second", "S01E01  Pilot  ✓", "S01E02  Second  ◐"}
 	got := labels(entries)
 	if len(got) != len(want) {

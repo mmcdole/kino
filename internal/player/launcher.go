@@ -154,14 +154,46 @@ func (l *launcher) start(ctx context.Context, spec launchSpec) (running, error) 
 	return running{}, l.launchDefault(spec.urls[0])
 }
 
-// execPlayer launches the detected player with optional seek offset
+// execPlayer launches the detected player with optional seek offset.
 func (l *launcher) execPlayer(player resolvedPlayer, spec launchSpec, offsetSecs int) (running, error) {
-	media, ipc := mediaArgs(player.Definition, spec, player.Executable)
-	args := playerArgs(player.Definition, media, offsetSecs, len(spec.urls))
+	var extraArgs []string
+	if offsetSecs > 0 && !perFileStart(player.Definition, spec) {
+		extraArgs = player.Definition.ResumeArgs
+	}
+	return l.spawn(player.Executable, player.Definition, true, false, extraArgs, player.Definition.SeekFlag, spec, offsetSecs)
+}
 
-	l.logger.Debug("executing player", "binary", player.Definition.Binary,
-		"executable", player.Executable, "args", redactTokens(args))
-	cmd := exec.Command(player.Executable, args...)
+// spawn builds the player arguments for executable and starts it.
+func (l *launcher) spawn(executable string, def playerDef, known, configured bool, extraArgs []string, seekFlag string, spec launchSpec, offsetSecs int) (running, error) {
+	useMacOSOpen := false
+	if configured && runtime.GOOS == "darwin" {
+		if _, err := exec.LookPath(executable); err != nil {
+			useMacOSOpen = true
+			spec.ipc = ""
+		}
+	}
+
+	media, ipc := mediaArgs(def, spec, executable)
+	if perFileStart(def, spec) {
+		offsetSecs = 0
+	}
+	var seekArgs []string
+	if offsetSecs > 0 {
+		if seekFlag != "" {
+			seekArgs = formatSeekArgs(seekFlag, offsetSecs)
+		} else if configured {
+			l.logger.Warn("cannot set start offset - unknown player, configure start_flag in config",
+				"command", executable, "offset", offsetSecs)
+		}
+	}
+
+	args := assembleArgs(extraArgs, known && def.URLBeforeSeek, media, seekArgs)
+	l.logger.Debug("executing player", "executable", executable, "args", redactTokens(args))
+
+	if useMacOSOpen {
+		return running{}, l.launchMacOSApp(executable, args)
+	}
+	cmd := exec.Command(executable, args...)
 	if err := cmd.Start(); err != nil {
 		return running{}, err
 	}
@@ -234,54 +266,14 @@ func formatSeekArgs(flag string, offsetSecs int) []string {
 	return strings.Fields(flag)
 }
 
-// launchConfigured launches the media using the user-configured player
+// launchConfigured launches the media using the user-configured player.
 func (l *launcher) launchConfigured(spec launchSpec, offsetSecs int) (running, error) {
-	definition, knownPlayer := lookupPlayerDef(l.command)
-	// On macOS, fall back to 'open -a' when command is an app bundle name not
-	// on PATH. open exits immediately and does not expose a child process or
-	// reliable IPC lifetime, so leave IPC off for that path.
-	useMacOSOpen := false
-	if runtime.GOOS == "darwin" {
-		if _, err := exec.LookPath(l.command); err != nil {
-			useMacOSOpen = true
-			spec.ipc = ""
-		}
+	definition, known := lookupPlayerDef(l.command)
+	seekFlag := l.seekFlag
+	if seekFlag == "" {
+		seekFlag = definition.SeekFlag
 	}
-
-	media, ipc := mediaArgs(definition, spec, l.command)
-	if perFileStart(definition, spec) {
-		offsetSecs = 0
-	}
-	var seekArgs []string
-
-	// Add seek offset: user-configured flag takes precedence, then table lookup
-	if offsetSecs > 0 {
-		seekFlag := l.seekFlag
-		if seekFlag == "" {
-			seekFlag = definition.SeekFlag
-		}
-
-		if seekFlag != "" {
-			seekArgs = formatSeekArgs(seekFlag, offsetSecs)
-		} else {
-			l.logger.Warn("cannot set start offset - unknown player, configure start_flag in config",
-				"command", l.command, "offset", offsetSecs)
-		}
-	}
-
-	args := assembleArgs(l.args, knownPlayer && definition.URLBeforeSeek, media, seekArgs)
-
-	l.logger.Debug("launching configured player", "command", l.command, "args", redactTokens(args))
-
-	if useMacOSOpen {
-		return running{}, l.launchMacOSApp(l.command, args)
-	}
-
-	cmd := exec.Command(l.command, args...)
-	if err := cmd.Start(); err != nil {
-		return running{}, err
-	}
-	return running{cmd: cmd, ipc: ipc}, nil
+	return l.spawn(l.command, definition, known, true, l.args, seekFlag, spec, offsetSecs)
 }
 
 func lookupPlayerDef(binary string) (playerDef, bool) {

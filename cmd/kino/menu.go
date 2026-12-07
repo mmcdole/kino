@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
@@ -223,29 +222,29 @@ func playable(ctx context.Context, a *app, entry menu.Entry, launcher []string) 
 		}
 		return v, nil
 	case *media.Show:
-		seasons, err := loadSeasons(ctx, a, entry.Library, v)
+		episodes, err := loadEpisodes(ctx, a, entry.Library, v)
 		if err != nil {
 			return nil, err
 		}
 		if launcher == nil {
-			ep, ok := menu.NextEpisode(seasons)
+			ep, ok := menu.NextEpisode(episodes)
 			if !ok {
 				return nil, fmt.Errorf("%s has no episodes", v.Title)
 			}
 			return ep, nil
 		}
-		episodes := menu.Episodes(seasons)
-		if len(episodes) == 0 {
+		entries := menu.Episodes(episodes)
+		if len(entries) == 0 {
 			return nil, fmt.Errorf("%s has no episodes", v.Title)
 		}
-		line, err := runLauncher(ctx, withPrompt(launcher, v.Title), episodes)
+		line, err := runLauncher(ctx, withPrompt(launcher, v.Title), entries)
 		if err != nil {
 			return nil, err
 		}
 		if line == "" {
 			return nil, errDismissed
 		}
-		picked, ok := menu.Find(episodes, line)
+		picked, ok := menu.Find(entries, line)
 		if !ok {
 			return nil, fmt.Errorf("%q isn't an episode of %s", line, v.Title)
 		}
@@ -255,13 +254,13 @@ func playable(ctx context.Context, a *app, entry menu.Entry, launcher []string) 
 	}
 }
 
-// loadSeasons fetches a show's seasons and episodes with current watch state.
-func loadSeasons(ctx context.Context, a *app, lib media.Library, show *media.Show) ([]menu.Season, error) {
+// loadEpisodes fetches a show's episodes across all seasons with current watch state.
+func loadEpisodes(ctx context.Context, a *app, lib media.Library, show *media.Show) ([]*media.Item, error) {
 	res, err := a.catalog.Load(ctx, catalog.Seasons(lib.ID, show.ID), catalog.Revalidate)
 	if err != nil {
 		return nil, fmt.Errorf("loading %s's seasons: %w", show.Title, err)
 	}
-	var seasons []menu.Season
+	var episodes []*media.Item
 	for _, item := range res.Items {
 		season, ok := item.(*media.Season)
 		if !ok {
@@ -271,36 +270,25 @@ func loadSeasons(ctx context.Context, a *app, lib media.Library, show *media.Sho
 		if err != nil {
 			return nil, fmt.Errorf("loading %s %s: %w", show.Title, season.Title, err)
 		}
-		s := menu.Season{Season: season}
 		for _, item := range eps.Items {
 			if ep, ok := item.(*media.Item); ok {
-				s.Episodes = append(s.Episodes, ep)
+				episodes = append(episodes, ep)
 			}
 		}
-		seasons = append(seasons, s)
 	}
-	return seasons, nil
+	return episodes, nil
 }
 
 // printStream starts a play and prints its URLs, one per part. Nothing
 // reports progress for it: a Kivo play stays open while the player keeps
 // fetching, and expires two minutes after it stops.
 func printStream(ctx context.Context, a *app, item *media.Item, resume bool) error {
-	var at time.Duration
-	if resume {
-		at = item.ViewOffset
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	stream, err := a.client.StartPlay(ctx, item.ID, at, true)
+	urls, err := a.playback.StreamURLs(ctx, *item, resume)
 	if err != nil {
 		return err
 	}
-	if len(stream.Parts) == 0 {
-		return media.ErrItemNotFound
-	}
-	for _, part := range stream.Parts {
-		fmt.Println(part.URL)
+	for _, u := range urls {
+		fmt.Println(u)
 	}
 	return nil
 }

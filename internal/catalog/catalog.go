@@ -91,6 +91,22 @@ const contentMaxAge = 24 * time.Hour
 // HasPlaylists reports whether the server has playlists.
 func (c *Catalog) HasPlaylists() bool { return c.playlists != nil }
 
+// FetchesSummaries reports whether the inspector must ask for synopses on demand.
+func (c *Catalog) FetchesSummaries() bool { return c.summaryBackend != nil }
+
+// Summary returns an item's synopsis, empty when it has none.
+func (c *Catalog) Summary(ctx context.Context, itemID string) (string, error) {
+	if c.summaryBackend == nil {
+		return "", ErrNoSummaries
+	}
+	ctx, finish, err := c.operation(ctx, requestTimeout)
+	if err != nil {
+		return "", err
+	}
+	defer finish()
+	return c.summaryBackend.Summary(ctx, itemID)
+}
+
 // Close cancels outstanding I/O and waits for in-flight catalog work to finish.
 func (c *Catalog) Close() {
 	c.mu.Lock()

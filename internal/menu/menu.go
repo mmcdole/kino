@@ -105,35 +105,32 @@ func Find(entries []Entry, line string) (Entry, bool) {
 	return Entry{}, false
 }
 
-// Season is one season of a show and its episodes.
-type Season struct {
-	Season   *media.Season
-	Episodes []*media.Item
-}
-
 // NextEpisode picks what playing a show means: the first episode in progress
 // or not yet watched, in season and episode order with specials last. When
 // everything has been watched it starts the show over.
-func NextEpisode(seasons []Season) (*media.Item, bool) {
-	all := sortedEpisodes(seasons)
-	if len(all) == 0 {
+func NextEpisode(episodes []*media.Item) (*media.Item, bool) {
+	return nextFromSorted(sortedEpisodes(episodes))
+}
+
+func nextFromSorted(sorted []*media.Item) (*media.Item, bool) {
+	if len(sorted) == 0 {
 		return nil, false
 	}
-	for _, ep := range all {
+	for _, ep := range sorted {
 		if !ep.IsPlayed {
 			return ep, true
 		}
 	}
-	return all[0], true
+	return sorted[0], true
 }
 
 // Episodes lists a show's episodes for a launcher, in order with specials
 // last, behind an "Up next" line for NextEpisode's pick. Each line shows
 // whether the episode is watched (✓) or in progress (◐).
-func Episodes(seasons []Season) []Entry {
-	all := sortedEpisodes(seasons)
+func Episodes(episodes []*media.Item) []Entry {
+	all := sortedEpisodes(episodes)
 	var entries []Entry
-	if next, ok := NextEpisode(seasons); ok {
+	if next, ok := nextFromSorted(all); ok {
 		entries = append(entries, Entry{Label: "▶ Up next: " + episodeLabel(next), Item: next})
 	}
 	for _, ep := range all {
@@ -156,12 +153,10 @@ func episodeLabel(ep *media.Item) string {
 	return fmt.Sprintf("S%02dE%02d  %s", ep.SeasonNum, ep.EpisodeNum, title)
 }
 
-// sortedEpisodes is every episode in season and episode order, specials last.
-func sortedEpisodes(seasons []Season) []*media.Item {
-	var all []*media.Item
-	for _, s := range seasons {
-		all = append(all, s.Episodes...)
-	}
+// sortedEpisodes returns a copy of episodes in season and episode order,
+// specials last.
+func sortedEpisodes(episodes []*media.Item) []*media.Item {
+	all := slices.Clone(episodes)
 	slices.SortStableFunc(all, func(a, b *media.Item) int {
 		if (a.SeasonNum == 0) != (b.SeasonNum == 0) {
 			if a.SeasonNum == 0 {

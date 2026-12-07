@@ -28,7 +28,10 @@ func (c *Catalog) SetWatched(ctx context.Context, item media.Item, libraryID str
 		}
 		c.commit.Lock()
 		defer c.commit.Unlock()
-		return c.reconcileWatch(item, libraryID, played, err)
+		if err != nil {
+			return c.expireWatchScope(item, libraryID, played), err
+		}
+		return c.applyWatchChange(item, libraryID, played), nil
 	})
 }
 
@@ -100,7 +103,7 @@ func (c *Catalog) runPlaylistWrite(ctx context.Context, playlistID string, fn fu
 		err := fn(ctx, c.playlists)
 		c.commit.Lock()
 		defer c.commit.Unlock()
-		return c.reconcilePlaylists(playlistID, err)
+		return c.expirePlaylists(playlistID, err)
 	})
 }
 
@@ -130,74 +133,93 @@ func (c *Catalog) watchScope(libraryID string) []*trackedCollection {
 	return scope
 }
 
-// reconcileWatch patches the cached projections that contain item and publishes
-// only those. In-flight fetches in scope restart, since they may carry the old
-// state. If the remote write failed, everything in scope revalidates; if only
-// the write-through disk update failed, in-memory state is still patched and
-// the cache error is returned as Warning. Callers hold c.commit; c.mu is only
-// taken for bookkeeping around disk I/O.
-func (c *Catalog) reconcileWatch(item media.Item, libraryID string, played bool, err error) (WriteResult, error) {
+// updateCache runs diskFn against persisted files mentioning ids (holding the
+// disk lock across after) when persistent, or runs after directly in
+// memory-only mode.
+func (c *Catalog) updateCache(ids []string, diskFn func(map[string]cachedEntry) map[string]cachedEntry, after func(saved []string, warn error)) {
+	if c.disk != nil {
+		c.disk.updateMatching(ids, diskFn, after)
+		return
+	}
+	after(nil, nil)
+}
+
+func watchChange(item media.Item, played bool) media.WatchChange {
+	return media.WatchChange{ItemID: item.ID, ShowID: item.ShowID, SeasonID: item.ParentID, Played: played}
+}
+
+func expireDiskEntries(lists map[string]cachedEntry) map[string]cachedEntry {
+	expired := make(map[string]cachedEntry)
+	for key, e := range lists {
+		if !e.FetchedAt.IsZero() {
+			e.FetchedAt = time.Time{}
+			expired[key] = e
+		}
+	}
+	return expired
+}
+
+// expireWatchScope expires every collection that could contain item after a
+// failed remote watch update, so callers revalidate against the server.
+// Callers hold c.commit; c.mu is only taken for bookkeeping around disk I/O.
+func (c *Catalog) expireWatchScope(item media.Item, libraryID string, played bool) WriteResult {
 	var res WriteResult
-	watch := media.WatchChange{ItemID: item.ID, ShowID: item.ShowID, SeasonID: item.ParentID, Played: played}
+	watch := watchChange(item, played)
 
 	c.mu.Lock()
-	scope := c.watchScope(libraryID)
-	if err != nil {
-		for _, tc := range scope {
-			tc.cancelFlight()
-		}
-		c.mu.Unlock()
+	for _, tc := range c.watchScope(libraryID) {
+		tc.cancelFlight()
+	}
+	c.mu.Unlock()
 
-		expireDisk := func(lists map[string]cachedEntry) map[string]cachedEntry {
-			expired := make(map[string]cachedEntry)
-			for key, e := range lists {
-				if !e.FetchedAt.IsZero() {
-					e.FetchedAt = time.Time{}
-					expired[key] = e
-				}
-			}
-			return expired
+	c.updateCache(watch.IDs(), expireDiskEntries, func(saved []string, warn error) {
+		res.Warning = warn
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		fenced := make(map[*trackedCollection]bool)
+		for _, tc := range c.watchScope(libraryID) {
+			tc.fence()
+			c.expire(tc)
+			fenced[tc] = true
+			res.Revalidate = append(res.Revalidate, tc.collection)
 		}
-		reconcileErr := func(saved []string, warn error) {
-			res.Warning = warn
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			fenced := make(map[*trackedCollection]bool)
-			for _, tc := range c.watchScope(libraryID) {
+		for _, key := range saved {
+			if tc := c.collections[key]; tc != nil && !fenced[tc] {
 				tc.fence()
 				c.expire(tc)
-				fenced[tc] = true
-				res.Revalidate = append(res.Revalidate, tc.collection)
-			}
-			for _, key := range saved {
-				if tc := c.collections[key]; tc != nil && !fenced[tc] {
-					tc.fence()
-					c.expire(tc)
-				}
 			}
 		}
-		if c.disk != nil {
-			c.disk.updateMatching(watch.IDs(), expireDisk, reconcileErr)
-		} else {
-			reconcileErr(nil, nil)
-		}
-		return res, err
-	}
+	})
+	return res
+}
+
+// applyWatchChange patches cached entries containing item (and its show/season
+// parents) on disk and in memory, publishing only the changed collections.
+// In-flight fetches in scope restart so they cannot overwrite the new state.
+// Callers hold c.commit; c.mu is only taken for bookkeeping around disk I/O.
+func (c *Catalog) applyWatchChange(item media.Item, libraryID string, played bool) WriteResult {
+	var res WriteResult
+	watch := watchChange(item, played)
+
+	c.mu.Lock()
 	var interrupted []*trackedCollection
-	for _, tc := range scope {
+	for _, tc := range c.watchScope(libraryID) {
 		if tc.cancelFlight() {
 			interrupted = append(interrupted, tc)
 		}
 	}
 	c.mu.Unlock()
 
-	reconcileMem := func(saved []string, warn error) {
+	patchDisk := func(lists map[string]cachedEntry) map[string]cachedEntry {
+		return patchEntries(lists, watch.Apply)
+	}
+	c.updateCache(watch.IDs(), patchDisk, func(saved []string, warn error) {
 		res.Warning = warn
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		// Recompute scope while the disk lock is held (when persistent) so no
 		// concurrent Load can observe post-patch disk files before memory updates.
-		scope = c.watchScope(libraryID)
+		scope := c.watchScope(libraryID)
 		inMem := make(map[string]cachedEntry, len(scope))
 		for _, tc := range scope {
 			if tc.state.Known {
@@ -245,21 +267,14 @@ func (c *Catalog) reconcileWatch(item media.Item, libraryID string, played bool,
 				res.Revalidate = append(res.Revalidate, tc.collection)
 			}
 		}
-	}
-	if c.disk != nil {
-		c.disk.updateMatching(watch.IDs(), func(lists map[string]cachedEntry) map[string]cachedEntry {
-			return patchEntries(lists, watch.Apply)
-		}, reconcileMem)
-	} else {
-		reconcileMem(nil, nil)
-	}
-	return res, nil
+	})
+	return res
 }
 
-// reconcilePlaylists expires the affected playlist entries. Usable data is
+// expirePlaylists expires the affected playlist entries. Usable data is
 // kept for offline browsing, but a known or uncertain remote change forces
 // revalidation. A local change never renews an entry's age.
-func (c *Catalog) reconcilePlaylists(playlistID string, err error) (WriteResult, error) {
+func (c *Catalog) expirePlaylists(playlistID string, err error) (WriteResult, error) {
 	res := WriteResult{Revalidate: []Collection{Playlists()}}
 	if playlistID != "" {
 		res.Revalidate = append(res.Revalidate, PlaylistItems(playlistID))
