@@ -117,9 +117,11 @@ func detectPlayer() (resolvedPlayer, bool) {
 	return resolvedPlayer{}, false
 }
 
+var wslProgramFilesRoots = []string{"/mnt/c/Program Files", "/mnt/c/Program Files (x86)"}
+
 func windowsProgramFilesRoots(underWSL bool) []string {
 	if underWSL {
-		return []string{"/mnt/c/Program Files", "/mnt/c/Program Files (x86)"}
+		return wslProgramFilesRoots
 	}
 	var roots []string
 	for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)"} {

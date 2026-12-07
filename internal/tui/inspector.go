@@ -400,7 +400,7 @@ func splitLines(s string) []string {
 	return strings.Split(s, "\n")
 }
 
-// renderLibraryStatus shows a library's item count, sync progress, or error.
+// renderLibraryStatus shows a library's item count, refresh status, or error.
 func (i inspector) renderLibraryStatus(id string) string {
 	st := i.libraryStatus[id]
 	if st == nil {

@@ -264,6 +264,9 @@ func TestNoPlayerReturnsActionableError(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("ProgramFiles", t.TempDir())
 	t.Setenv("ProgramFiles(x86)", t.TempDir())
+	origWSL := wslProgramFilesRoots
+	wslProgramFilesRoots = []string{t.TempDir()}
+	t.Cleanup(func() { wslProgramFilesRoots = origWSL })
 
 	l := newLauncher("", nil, "", nil)
 	_, err := l.start(context.Background(), launchSpec{url: "http://example.invalid/stream"})

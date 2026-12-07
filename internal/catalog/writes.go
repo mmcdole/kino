@@ -150,7 +150,7 @@ func (c *Catalog) watchKeysLocked(item media.Item) []string {
 }
 
 // expireLocked zeroes FetchedAt for each cached key, keeping items available
-// for offline browsing while forcing the next read or count check to re-fetch.
+// for offline browsing while forcing the next read to re-fetch.
 func (c *Catalog) expireLocked(keys []string) {
 	for _, k := range keys {
 		e, ok := c.getLocked(k)

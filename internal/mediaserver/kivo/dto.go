@@ -19,10 +19,9 @@ type libraryList struct {
 }
 
 type library struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Kind      string `json:"kind"` // movies, shows, videos, audiobooks
-	WorkCount int    `json:"workCount"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"` // movies, shows, videos, audiobooks
 }
 
 // workPage holds queried works or children. Total is on a query's first page only.
@@ -126,14 +125,12 @@ type subtitleCapability struct {
 // playStarted is the response to starting a play or falling back. Media URLs
 // are relative to /api/v1/.
 type playStarted struct {
-	ID         string `json:"id"`
-	StartMs    int64  `json:"startMs"`
-	DurationMs int64  `json:"durationMs"`
-	Delivery   string `json:"delivery"` // file or stream
-	URL        string `json:"url"`
-	Parts      []struct {
-		DurationMs int64  `json:"durationMs"`
-		URL        string `json:"url"` // file delivery only
+	ID       string `json:"id"`
+	StartMs  int64  `json:"startMs"`
+	Delivery string `json:"delivery"` // file or stream
+	URL      string `json:"url"`
+	Parts    []struct {
+		URL string `json:"url"` // file delivery only
 	} `json:"parts"`
 }
 

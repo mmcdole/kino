@@ -30,7 +30,7 @@ const menuUsage = `Usage:
   kino menu [--refresh]          List movies and shows, one per line
   kino play [line]               Play the line (or stdin): a movie resumes,
                                  a show plays its next unwatched episode
-  kino url [line]                Print the line's stream URL(s) instead
+  kino url [line]                Print the line's stream URL instead
   kino pick [--url] [--query text] [--refresh] [-- launcher argv...]
                                  Show the list in a launcher and play the pick;
                                  a show opens its episodes
