@@ -67,7 +67,7 @@ type playlistModalDataMsg struct {
 	seq       uint64
 	playlists []*media.Playlist
 	contains  map[string]bool
-	item      media.Item
+	item      media.ListItem
 	err       error
 }
 
@@ -107,8 +107,7 @@ func fetchColumnCmd(cat *catalog.Catalog, ctx context.Context, kind columnKind, 
 			v, e := cat.Episodes(ctx, id, force)
 			items, err = media.ListItems(v), e
 		case colPlaylistItems:
-			v, e := cat.PlaylistItems(ctx, id, force)
-			items, err = media.ListItems(v), e
+			items, err = cat.PlaylistItems(ctx, id, force)
 		}
 		return columnLoadedMsg{kind: kind, id: id, loadID: loadID, items: items, err: err}
 	}
@@ -219,7 +218,7 @@ func (m *Model) beginPlayback(item media.Item, at time.Duration) tea.Cmd {
 	)
 }
 
-func (m *Model) beginCheckPlaylists(item media.Item) tea.Cmd {
+func (m *Model) beginCheckPlaylists(item media.ListItem) tea.Cmd {
 	if m.cancelModal != nil {
 		m.cancelModal()
 	}
@@ -229,7 +228,7 @@ func (m *Model) beginCheckPlaylists(item media.Item) tea.Cmd {
 	m.cancelModal = cancel
 	cat := m.catalog
 	return func() tea.Msg {
-		pls, contains, err := cat.CheckPlaylists(ctx, item.ID)
+		pls, contains, err := cat.CheckPlaylists(ctx, item.GetID())
 		return playlistModalDataMsg{seq: seq, playlists: pls, contains: contains, item: item, err: err}
 	}
 }

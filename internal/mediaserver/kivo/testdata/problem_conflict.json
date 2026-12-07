@@ -1,0 +1,8 @@
+{
+  "code": "conflict",
+  "detail": "Smart lists cannot be modified directly.",
+  "requestId": "0000000000000003",
+  "status": 409,
+  "title": "Conflict",
+  "type": "about:blank"
+}

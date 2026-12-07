@@ -116,9 +116,13 @@ func (c *listColumn) renderEpisodeItem(item media.Item, selected bool, width int
 func (c *listColumn) renderPlaylistItem(playlist media.Playlist, selected bool, width int) string {
 	countStr := fmt.Sprintf(" (%d)", playlist.ItemCount)
 	title := truncate(playlist.Title, max(5, width-4-len(countStr)))
+	icon := "▶ "
+	if playlist.Smart {
+		icon = "✦ "
+	}
 
 	parts := []rowPart{
-		{Text: "▶ ", Foreground: &accentColor},
+		{Text: icon, Foreground: &accentColor},
 		{Text: title},
 		{Text: countStr, Foreground: &mutedColor},
 	}

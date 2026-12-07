@@ -17,14 +17,21 @@ type Backend interface {
 	SetWatched(ctx context.Context, itemID string, played bool) error
 }
 
-// PlaylistBackend is a Backend whose server has playlists.
+// PlaylistBackend is a Backend whose server has playlists or lists.
 type PlaylistBackend interface {
 	Playlists(ctx context.Context) ([]*media.Playlist, error)
-	PlaylistItems(ctx context.Context, playlistID string) ([]*media.Item, error)
+	PlaylistItems(ctx context.Context, playlistID string) ([]media.ListItem, error)
 	CreatePlaylist(ctx context.Context, title, itemID string) error
 	AddToPlaylist(ctx context.Context, playlistID, itemID string) error
 	RemoveFromPlaylist(ctx context.Context, playlistID, itemID string) error
 	DeletePlaylist(ctx context.Context, playlistID string) error
+}
+
+// ShowPlaylistBackend is an optional interface implemented by backends whose
+// playlists can hold TV shows as first-class entries (Kivo), rather than only
+// movies and episodes (Plex, Jellyfin).
+type ShowPlaylistBackend interface {
+	SupportsShowPlaylists() bool
 }
 
 // SummaryBackend is a Backend whose listings leave out synopses, so the

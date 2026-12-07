@@ -182,13 +182,16 @@ type Library struct {
 func (l *Library) GetID() string    { return l.ID }
 func (l *Library) GetTitle() string { return l.Name }
 
-// Playlist represents a user-created playlist
+// Playlist represents a user playlist or list (including Kivo manual, smart,
+// and built-in Watchlist lists).
 type Playlist struct {
-	ID        string        // Playlist identifier
+	ID        string        // Playlist or list identifier
 	Title     string        // Display title
 	ItemCount int           // Number of items in playlist
-	Duration  time.Duration // Total duration of all items
+	Duration  time.Duration // Total duration of all items (0 when unknown)
 	UpdatedAt int64         // Unix timestamp when last updated
+	Smart     bool          // Rule-driven list: items cannot be manually added or removed
+	BuiltIn   bool          // Server built-in list (e.g. Watchlist): cannot be deleted
 }
 
 // ListItem interface implementation for Playlist

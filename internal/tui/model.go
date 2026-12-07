@@ -266,7 +266,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.overlay = overlayNone
 			return m.notifyError("Loading playlists", msg.err)
 		}
-		m.playlistModal.open(msg.playlists, msg.contains, &msg.item)
+		m.playlistModal.open(msg.playlists, msg.contains, msg.item)
 		m.playlistModal.setWidth(m.width)
 		return nil
 	case clearNoticeMsg:
@@ -458,7 +458,7 @@ func (m *Model) handleColumnLoaded(msg columnLoadedMsg) tea.Cmd {
 		return m.notifyError("Loading "+col.title, msg.err)
 	}
 	col.replaceItems(msg.items)
-	if msg.kind == colSeasons {
+	if msg.kind == colSeasons || msg.kind == colPlaylistItems {
 		m.pruneNavigation()
 	}
 	return nil
@@ -473,9 +473,19 @@ func (m *Model) handlePlaylistsLoaded(msg playlistsLoadedMsg) tea.Cmd {
 	if msg.err != nil {
 		return m.notifyError("Loading playlists", msg.err)
 	}
+	byID := make(map[string]*media.Playlist, len(msg.items))
+	for _, pl := range msg.items {
+		byID[pl.ID] = pl
+	}
 	for _, c := range m.columns {
-		if c.kind == colPlaylists {
+		switch c.kind {
+		case colPlaylists:
 			c.replaceItems(media.ListItems(msg.items))
+		case colPlaylistItems:
+			if pl, ok := byID[c.id]; ok {
+				c.title = pl.Title
+				c.playlistSmart = pl.Smart
+			}
 		}
 	}
 	m.pruneNavigation()
@@ -554,7 +564,7 @@ func (m *Model) refreshOpenColumnsFromCache() {
 			}
 		case colPlaylistItems:
 			if items, ok := m.catalog.CachedPlaylistItems(c.id); ok {
-				c.replaceItems(media.ListItems(items))
+				c.replaceItems(items)
 			}
 		}
 	}

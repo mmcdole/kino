@@ -44,6 +44,7 @@ type workQuery struct {
 // work is a WorkSummary card; kind-specific data is under the kind's name.
 type work struct {
 	ID              string     `json:"id"`
+	Kind            string     `json:"kind"`
 	Title           string     `json:"title"`
 	Year            int        `json:"year"`
 	DurationMs      int64      `json:"durationMs"`
@@ -84,6 +85,26 @@ type userState struct {
 
 type userStateUpdate struct {
 	Played bool `json:"played"`
+}
+
+type workListList struct {
+	Items []workList `json:"items"`
+}
+
+type workList struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"` // manual or smart
+	BuiltIn   bool   `json:"builtIn"`
+	WorkCount int    `json:"workCount"`
+}
+
+type listCreate struct {
+	Name string `json:"name"`
+}
+
+type listWorkAdd struct {
+	WorkID string `json:"workId"`
 }
 
 // playCreate is POST /api/v1/plays.
@@ -178,6 +199,7 @@ type session struct {
 // problem is an RFC 9457 problem document; Code is what clients translate.
 type problem struct {
 	Code   string `json:"code"`
+	Detail string `json:"detail"`
 	Reason string `json:"reason"`
 	Plays  []struct {
 		Title  string `json:"title"`

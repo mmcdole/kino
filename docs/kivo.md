@@ -81,6 +81,7 @@ stream PotPlayer can't open.
 | libraries | `GET /libraries`: `movies` and `shows`. `audiobooks` and `videos` (folders of loose videos) have no columns in kino and are left out. |
 | movies, shows | `POST /works/query` with `library`, `query.kinds`, `offset` and `limit`. The total comes on the first page only, and `catalog.fetchAll` retains it for later pages. |
 | seasons, episodes | `GET /works/{id}/children`; episode metadata uses `seasonNumber`. |
+| lists | `GET /lists?counts=true` (Watchlist, manual lists, and smart lists), `GET /lists/{id}/works` (paginated, `movie`, `series`, `episode`), `POST /lists`, `POST /lists/{id}/works`, `DELETE /lists/{id}/works/{workId}`, `DELETE /lists/{id}`. |
 | mark played, unplayed | `PATCH /works/{id}/user-state {played}` |
 | synopsis | Episodes: `episode.overview` in a season's children. Movies and shows: `GET /works/{id}`, while the inspector is open. |
 
@@ -96,10 +97,14 @@ watched after one episode, and the inspector shows "Unwatched episodes: N"
 for such a show. If Kivo adds `episodeCount` to the series card, the full
 progress line comes back with no kino change.
 
-Kivo has manual and smart lists, which kino does not yet expose as playlists.
-The playlist methods moved out of `catalog.Backend` into
-`catalog.PlaylistBackend`. For a backend without them, the catalog returns
-`ErrNoPlaylists`, and the TUI drops the Playlists row and the playlist modal.
+Kivo exposes the user's Watchlist (`builtIn`), manual lists, and smart lists
+(`kind == "smart"`) through `catalog.PlaylistBackend`. Lists can hold movies,
+TV shows, and episodes: shows can be drilled into directly from a list and
+added/removed via `Space` or `x`. Smart lists are browseable and deletable,
+rendered with `✦`, excluded from the `Space` membership modal, and refuse
+per-item removal. Watchlist is protected from deletion. Empty list creation
+(`n`) creates a manual list directly; creating with an item (`Space` ->
+`Create new`) creates the list and then adds the work.
 
 ## Sign-in
 
@@ -113,7 +118,8 @@ kino prints the `/link` URL and code, polls at the given interval, and reads
 
 ## Errors
 
-Problem codes become `media.RefusedError`, whose text the TUI shows as it is:
+Playback refusal problem codes become `media.RefusedError` (or
+`media.ErrNoFallback`), and list conflict codes become plain user-facing errors:
 
 | Server | User sees |
 | --- | --- |
@@ -121,6 +127,8 @@ Problem codes become `media.RefusedError`, whose text the TUI shows as it is:
 | `503 transcodeBusy` | The server is busy transcoding. Try again in a minute. / The server's transcode disk is full. |
 | `409 notPlayable` | Can't play this here: *reason in words*. |
 | `409 noFallback` | playback failed and the server has nothing else to try |
+| `409 nameTaken` | a list with that name already exists |
+| `409 conflict` | server `detail` message (when provided) |
 
 Play URLs are redacted in logged player arguments, and the session doesn't
 log play IDs.
@@ -130,9 +138,10 @@ log play IDs.
 - **Fixtures** in `internal/mediaserver/kivo/testdata` were recorded from a
   real server (Kivo `a7edf8d3`), trimmed and scrubbed, then adapted to the
   API at `a352108` (2026-11-12). These adapted fixtures are contract-checked,
-  not new live-server recordings. The streamLimit,
-  transcodeBusy, noFallback and 401 problem documents and the approved
-  session were written from the spec.
+  not new live-server recordings. The streamLimit, transcodeBusy, noFallback,
+  nameTaken, conflict and 401 problem documents, the approved session, and the
+  list fixtures (`lists.json`, `list_created.json`, `list_works_page*.json`)
+  were written from the spec.
 - **Contract:** the tests' fake server checks every request the client sends,
   and every fixture it replays, against Kivo's `openapi.yaml` using
   kin-openapi. The Kivo repository is private, so the spec is read from a

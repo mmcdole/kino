@@ -226,7 +226,7 @@ func (c *Client) Playlists(ctx context.Context) ([]*media.Playlist, error) {
 }
 
 // PlaylistItems returns all items in a playlist.
-func (c *Client) PlaylistItems(ctx context.Context, playlistID string) ([]*media.Item, error) {
+func (c *Client) PlaylistItems(ctx context.Context, playlistID string) ([]media.ListItem, error) {
 	query := url.Values{}
 	query.Set("UserId", c.userID)
 	query.Set("Fields", "Overview,MediaSources,DateCreated")
@@ -235,7 +235,7 @@ func (c *Client) PlaylistItems(ctx context.Context, playlistID string) ([]*media
 	if err != nil {
 		return nil, err
 	}
-	return mapVideoItems(resp.Items), nil
+	return media.ListItems(mapVideoItems(resp.Items)), nil
 }
 
 // CreatePlaylist creates a new playlist with the given title and optional initial item.

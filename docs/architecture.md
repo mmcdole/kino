@@ -96,10 +96,13 @@ flowchart LR
 - **Playlists (`CreatePlaylist`, `AddToPlaylist`, `RemoveFromPlaylist`,
   `DeletePlaylist`):** apply the remote write and expire the cached playlist
   list (and affected playlist's items); the TUI then reloads playlists and any
-  open playlist column.
-- **`CheckPlaylists`:** checks playlist membership fresh against the server with
-  up to 4 concurrent workers; any partial failure fails the modal rather than
-  treating unknown playlists as unchecked.
+  open playlist column. Playlist items are `[]media.ListItem` (movies, episodes,
+  and TV shows on Kivo); smart lists (`Smart: true`) are browseable read-only
+  for membership and skipped by `CheckPlaylists`, while built-in lists
+  (`BuiltIn: true`, e.g. Kivo Watchlist) cannot be deleted.
+- **`CheckPlaylists`:** checks editable (non-smart) playlist membership fresh
+  against the server with up to 4 concurrent workers; any partial failure fails
+  the modal rather than treating unknown playlists as unchecked.
 
 ## Verification
 

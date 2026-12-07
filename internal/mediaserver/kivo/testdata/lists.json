@@ -1,0 +1,25 @@
+{
+  "items": [
+    {
+      "builtIn": true,
+      "id": "01a15000-0000-7000-8000-000000000001",
+      "kind": "manual",
+      "name": "Watchlist",
+      "workCount": 3
+    },
+    {
+      "builtIn": false,
+      "id": "01a15000-0000-7000-8000-000000000002",
+      "kind": "manual",
+      "name": "Weekend Picks",
+      "workCount": 2
+    },
+    {
+      "builtIn": false,
+      "id": "01a15000-0000-7000-8000-000000000003",
+      "kind": "smart",
+      "name": "Unwatched 80s",
+      "workCount": 14
+    }
+  ]
+}

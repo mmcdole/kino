@@ -41,11 +41,12 @@ type columnConfig struct {
 
 // listColumn is a scrollable, sortable, filterable column in the Miller browser.
 type listColumn struct {
-	kind      columnKind
-	id        string        // libraryID, showID, seasonID, or playlistID
-	library   media.Library // set when kind == colLibrary
-	libraryID string        // owning library ID (for colLibrary, colSeasons, colEpisodes)
-	showID    string        // owning show ID (for colSeasons, colEpisodes)
+	kind          columnKind
+	id            string        // libraryID, showID, seasonID, or playlistID
+	library       media.Library // set when kind == colLibrary
+	libraryID     string        // owning library ID (for colLibrary, colSeasons, colEpisodes)
+	showID        string        // owning show ID (for colSeasons, colEpisodes)
+	playlistSmart bool          // set when kind == colPlaylistItems and the list is rule-based
 
 	title      string
 	opts       columnConfig
@@ -174,6 +175,17 @@ func (c *listColumn) selectedLibrary() *media.Library {
 func (c *listColumn) selectedMediaItem() *media.Item {
 	item, _ := c.selectedItem().(*media.Item)
 	return item
+}
+
+// selectedListTarget returns the selected movie, episode, or show — the kinds
+// of items that can belong to a playlist or list.
+func (c *listColumn) selectedListTarget() media.ListItem {
+	switch v := c.selectedItem().(type) {
+	case *media.Item, *media.Show:
+		return v
+	default:
+		return nil
+	}
 }
 
 func (c *listColumn) selectedPlaylist() *media.Playlist {

@@ -65,16 +65,20 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, out any
 	return nil
 }
 
-// send performs a mutation with a JSON body, decoding the response into out
-// when it isn't nil. It is never retried.
+// send performs a mutation (with an optional JSON body), decoding the response
+// into out when it isn't nil. It is never retried.
 func (c *Client) send(ctx context.Context, method, path string, in, out any) error {
 	return c.doJSON(ctx, method, path, false, in, out)
 }
 
 func (c *Client) doJSON(ctx context.Context, method, path string, retry bool, in, out any) error {
-	data, err := json.Marshal(in)
-	if err != nil {
-		return fmt.Errorf("failed to marshal request: %w", err)
+	var data []byte
+	if in != nil {
+		var err error
+		data, err = json.Marshal(in)
+		if err != nil {
+			return fmt.Errorf("failed to marshal request: %w", err)
+		}
 	}
 	body, err := c.api.Do(ctx, mediaserver.Request{Method: method, Path: path, Body: data, Retry: retry})
 	if err != nil {

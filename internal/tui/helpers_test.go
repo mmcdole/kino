@@ -17,12 +17,15 @@ type stubBackend struct {
 	seasons       map[string][]*media.Season
 	episodes      map[string][]*media.Item
 	playlists     []*media.Playlist
-	playlistItems map[string][]*media.Item
+	playlistItems map[string][]media.ListItem
+	showPlaylists bool
 	summaries     map[string]string
 
 	libCalls   atomic.Int32
 	itemCalls  atomic.Int32
 	watchCalls atomic.Int32
+	added      []string
+	removed    []string
 
 	onItems     func(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error)
 	onSetWatch  func(ctx context.Context, itemID string, played bool) error
@@ -63,11 +66,13 @@ func (b *stubBackend) SetWatched(ctx context.Context, itemID string, played bool
 	return nil
 }
 
+func (b *stubBackend) SupportsShowPlaylists() bool { return b.showPlaylists }
+
 func (b *stubBackend) Playlists(context.Context) ([]*media.Playlist, error) {
 	return b.playlists, nil
 }
 
-func (b *stubBackend) PlaylistItems(_ context.Context, id string) ([]*media.Item, error) {
+func (b *stubBackend) PlaylistItems(_ context.Context, id string) ([]media.ListItem, error) {
 	return b.playlistItems[id], nil
 }
 
@@ -76,8 +81,15 @@ func (b *stubBackend) CreatePlaylist(_ context.Context, title, _ string) error {
 	return nil
 }
 
-func (b *stubBackend) AddToPlaylist(context.Context, string, string) error    { return nil }
-func (b *stubBackend) RemoveFromPlaylist(context.Context, string, string) error { return nil }
+func (b *stubBackend) AddToPlaylist(_ context.Context, plID, itemID string) error {
+	b.added = append(b.added, plID+":"+itemID)
+	return nil
+}
+
+func (b *stubBackend) RemoveFromPlaylist(_ context.Context, plID, itemID string) error {
+	b.removed = append(b.removed, plID+":"+itemID)
+	return nil
+}
 
 func (b *stubBackend) DeletePlaylist(ctx context.Context, id string) error {
 	if b.onDeletePl != nil {

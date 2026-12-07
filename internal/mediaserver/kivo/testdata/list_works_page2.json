@@ -1,0 +1,29 @@
+{
+  "items": [
+    {
+      "addedAt": "2026-10-09T21:04:18.522Z",
+      "available": true,
+      "communityRating": 4.5,
+      "communityVotes": 26,
+      "durationMs": 2502848,
+      "episode": {
+        "airDate": "2026-02-08",
+        "number": 1,
+        "seasonId": "01a1227b-265a-7176-b148-5e600aa5ff7f",
+        "seasonNumber": 1,
+        "seriesId": "01a1227b-2659-73c4-bfe5-6a8ae96b477e",
+        "seriesTitle": "The 'Burbs"
+      },
+      "id": "01a1227b-265a-7177-b4fe-40aa18f5d0df",
+      "images": {},
+      "kind": "episode",
+      "matchState": "matched",
+      "title": "The Goddamn Brownies",
+      "userState": {
+        "played": false,
+        "positionMs": 730956
+      },
+      "year": 2026
+    }
+  ]
+}

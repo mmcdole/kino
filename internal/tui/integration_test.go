@@ -31,8 +31,8 @@ func TestStartupBrowsingWatchRollupAndPlaylistDelete(t *testing.T) {
 			}},
 		},
 		playlists: []*media.Playlist{{ID: "pl1", Title: "Watch Later", ItemCount: 1}},
-		playlistItems: map[string][]*media.Item{
-			"pl1": {{ID: "ep1", Title: "Kassa", Type: media.TypeEpisode, ShowID: "show1", ParentID: "s1"}},
+		playlistItems: map[string][]media.ListItem{
+			"pl1": {&media.Item{ID: "ep1", Title: "Kassa", Type: media.TypeEpisode, ShowID: "show1", ParentID: "s1"}},
 		},
 	}
 
@@ -221,5 +221,97 @@ func TestFilteredParentIsNotFalselyPrunedAndRefreshAllFetchesOnce(t *testing.T) 
 	}
 	if m.topColumn().library.UpdatedAt != 2 {
 		t.Fatalf("open library column kept stale UpdatedAt=%d", m.topColumn().library.UpdatedAt)
+	}
+}
+
+func TestMixedSmartAndBuiltInLists(t *testing.T) {
+	b := &stubBackend{
+		libraries: []media.Library{
+			{ID: "shows", Name: "TV Shows", Type: media.LibraryShow},
+		},
+		items: map[string][]media.ListItem{
+			"shows": {&media.Show{ID: "show1", Title: "Andor", LibraryID: "shows"}},
+		},
+		seasons: map[string][]*media.Season{
+			"show1": {{ID: "s1", ShowID: "show1", ShowTitle: "Andor", SeasonNum: 1, Title: "Season 1"}},
+		},
+		playlists: []*media.Playlist{
+			{ID: "wl", Title: "Watchlist", BuiltIn: true, ItemCount: 2},
+			{ID: "smart1", Title: "Unwatched", Smart: true, ItemCount: 1},
+		},
+		showPlaylists: true,
+		playlistItems: map[string][]media.ListItem{
+			"wl": {
+				&media.Show{ID: "show1", Title: "Andor"},
+				&media.Item{ID: "m1", Title: "Dune", Type: media.TypeMovie},
+			},
+			"smart1": {
+				&media.Item{ID: "m1", Title: "Dune", Type: media.TypeMovie},
+			},
+		},
+	}
+
+	cat := catalog.New(b, "")
+	m := New(context.Background(), cat, &stubPlayback{}, Options{})
+	t.Cleanup(m.cancel)
+	m = updateModel(m, tea.WindowSizeMsg{Width: 120, Height: 40})
+	runCmd(m, m.Init())
+
+	// Open Playlists: pressing x on built-in Watchlist is blocked with info notice.
+	m.libraryColumn().selectByID(playlistsLibraryID)
+	runCmd(m, m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyEnter}))
+	runCmd(m, m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")}))
+	if m.overlay != overlayNone || m.notice.Kind != noticeInfo {
+		t.Fatalf("built-in Watchlist should not open delete confirmation: overlay=%v notice=%+v", m.overlay, m.notice)
+	}
+
+	// Open Watchlist: first item is a Show, Enter drills into its seasons.
+	runCmd(m, m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyEnter}))
+	if m.topColumn().kind != colPlaylistItems {
+		t.Fatalf("expected colPlaylistItems, got %v", m.topColumn().kind)
+	}
+	runCmd(m, m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyEnter}))
+	if m.topColumn().kind != colSeasons || m.topColumn().id != "show1" {
+		t.Fatalf("expected to drill into show from list, got kind=%v id=%q", m.topColumn().kind, m.topColumn().id)
+	}
+
+	// Go back to Watchlist and press Space on the show: smart list is excluded, Watchlist is checked.
+	m.handleBack()
+	runCmd(m, m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(" ")}))
+	if m.overlay != overlayPlaylists || len(m.playlistModal.playlists) != 1 || m.playlistModal.playlists[0].ID != "wl" || !m.playlistModal.membership["wl"] {
+		t.Fatalf("unexpected playlist modal for show: overlay=%v pls=%+v member=%v", m.overlay, m.playlistModal.playlists, m.playlistModal.membership)
+	}
+	// Close modal without changes, then press x on the show in Watchlist to remove it.
+	runCmd(m, m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyEsc}))
+	runCmd(m, m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")}))
+	if len(b.removed) != 1 || b.removed[0] != "wl:show1" {
+		t.Fatalf("expected show removal from Watchlist, got %v", b.removed)
+	}
+
+	// Go back to Playlists, open Smart list, press x: blocked with info notice, no backend call.
+	m.handleBack()
+	m.topColumn().selectByID("smart1")
+	runCmd(m, m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyEnter}))
+	runCmd(m, m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")}))
+	if len(b.removed) != 1 || m.notice.Kind != noticeInfo {
+		t.Fatalf("smart list item removal should be blocked: removed=%v notice=%+v", b.removed, m.notice)
+	}
+
+	// On backends without SupportsShowPlaylists (Plex/Jellyfin), Space on a show is rejected.
+	plexStub := &stubBackend{
+		libraries: []media.Library{{ID: "shows", Name: "TV Shows", Type: media.LibraryShow}},
+		items: map[string][]media.ListItem{
+			"shows": {&media.Show{ID: "show1", Title: "Andor", LibraryID: "shows"}},
+		},
+		playlists: []*media.Playlist{{ID: "p1", Title: "Queue"}},
+	}
+	pm := New(context.Background(), catalog.New(plexStub, ""), &stubPlayback{}, Options{})
+	t.Cleanup(pm.cancel)
+	pm = updateModel(pm, tea.WindowSizeMsg{Width: 120, Height: 40})
+	runCmd(pm, pm.Init())
+	runCmd(pm, pm.handleKeyMsg(tea.KeyMsg{Type: tea.KeyEnter})) // TV Shows
+	runCmd(pm, pm.handleKeyMsg(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(" ")}))
+	if pm.overlay != overlayNone || pm.notice.Kind != noticeInfo {
+		t.Fatalf("Space on show should be refused on non-show-playlist backends: overlay=%v notice=%+v", pm.overlay, pm.notice)
 	}
 }

@@ -18,7 +18,7 @@ type playlistChange struct {
 // playlistModal is a modal for managing playlist membership.
 type playlistModal struct {
 	loading    bool
-	item       *media.Item
+	item       media.ListItem
 	playlists  []*media.Playlist
 	membership map[string]bool // Current membership: playlist ID -> is member
 	pending    map[string]bool // Toggled state: playlist ID -> should be member
@@ -45,7 +45,7 @@ func newPlaylistModal() playlistModal {
 }
 
 // open displays the modal with the given playlists and item.
-func (m *playlistModal) open(playlists []*media.Playlist, membership map[string]bool, item *media.Item) {
+func (m *playlistModal) open(playlists []*media.Playlist, membership map[string]bool, item media.ListItem) {
 	m.loading = false
 	m.playlists = playlists
 	m.item = item
@@ -61,7 +61,7 @@ func (m *playlistModal) open(playlists []*media.Playlist, membership map[string]
 	}
 }
 
-func (m *playlistModal) beginLoading(item *media.Item) {
+func (m *playlistModal) beginLoading(item media.ListItem) {
 	m.open(nil, nil, item)
 	m.loading = true
 }
@@ -162,7 +162,7 @@ func (m *playlistModal) view() string {
 	// so the cursor may have moved since it was requested.
 	title := "Manage Playlists"
 	if m.item != nil {
-		title = "Add to Playlist: " + truncate(m.item.Title, 25)
+		title = "Add to Playlist: " + truncate(m.item.GetTitle(), 25)
 	}
 	lines = append(lines, modalTitleStyle.Render(title), "")
 

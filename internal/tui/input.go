@@ -4,6 +4,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mmcdole/kino/internal/media"
 )
 
 func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
@@ -230,14 +231,19 @@ func (m *Model) handlePlaylistModal() tea.Cmd {
 	if !m.catalog.HasPlaylists() {
 		return m.notify(noticeInfo, "This server has no playlists")
 	}
-	item := top.selectedMediaItem()
+	var item media.ListItem
+	if m.catalog.SupportsShowPlaylists() {
+		item = top.selectedListTarget()
+	} else if v := top.selectedMediaItem(); v != nil {
+		item = v
+	}
 	if item == nil {
 		return m.notAvailableHere("Playlists (space)")
 	}
 	m.playlistModal.beginLoading(item)
 	m.playlistModal.setWidth(m.width)
 	m.overlay = overlayPlaylists
-	return m.beginCheckPlaylists(*item)
+	return m.beginCheckPlaylists(item)
 }
 
 func (m *Model) handleDelete() tea.Cmd {
@@ -247,11 +253,17 @@ func (m *Model) handleDelete() tea.Cmd {
 	}
 	switch top.kind {
 	case colPlaylistItems:
-		if item := top.selectedMediaItem(); item != nil {
-			return m.beginRemoveFromPlaylist(top.id, item.ID)
+		if top.playlistSmart {
+			return m.notify(noticeInfo, "Smart lists are managed by rules")
+		}
+		if item := top.selectedListTarget(); item != nil {
+			return m.beginRemoveFromPlaylist(top.id, item.GetID())
 		}
 	case colPlaylists:
 		if playlist := top.selectedPlaylist(); playlist != nil {
+			if playlist.BuiltIn {
+				return m.notify(noticeInfo, playlist.Title+" cannot be deleted")
+			}
 			m.overlay, m.confirmDelete = overlayConfirmDelete, playlist
 			return nil
 		}
@@ -323,19 +335,20 @@ func (m *Model) applyPlaylistModal(create bool) tea.Cmd {
 	if item == nil {
 		return nil
 	}
+	itemID := item.GetID()
 	var cmds []tea.Cmd
 	if create {
 		title := m.playlistModal.newTitle.Value()
 		if title == "" {
 			return nil
 		}
-		cmds = append(cmds, m.beginCreatePlaylist(title, item.ID))
+		cmds = append(cmds, m.beginCreatePlaylist(title, itemID))
 	}
 	for _, change := range m.playlistModal.changes() {
 		if change.Add {
-			cmds = append(cmds, m.beginAddToPlaylist(change.PlaylistID, item.ID))
+			cmds = append(cmds, m.beginAddToPlaylist(change.PlaylistID, itemID))
 		} else {
-			cmds = append(cmds, m.beginRemoveFromPlaylist(change.PlaylistID, item.ID))
+			cmds = append(cmds, m.beginRemoveFromPlaylist(change.PlaylistID, itemID))
 		}
 	}
 	return tea.Batch(cmds...)

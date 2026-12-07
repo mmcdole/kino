@@ -2,6 +2,7 @@ package kivo
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -146,6 +147,12 @@ func problemError(err error) error {
 		return &media.RefusedError{Message: "Can't play this here: " + reasonText(p.Reason) + "."}
 	case "noFallback":
 		return media.ErrNoFallback
+	case "nameTaken":
+		return errors.New("a list with that name already exists")
+	case "conflict":
+		if p.Detail != "" {
+			return errors.New(p.Detail)
+		}
 	}
 	return err
 }

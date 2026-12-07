@@ -173,9 +173,10 @@ func (m *Model) pushPlaylistItems(pl *media.Playlist) tea.Cmd {
 	c := newListColumn(pl.Title, columnOptions(colPlaylistItems, ""))
 	c.kind = colPlaylistItems
 	c.id = pl.ID
+	c.playlistSmart = pl.Smart
 	c.showWatchStatus = m.opts.ShowWatchStatus
 	if items, ok := m.catalog.CachedPlaylistItems(pl.ID); ok {
-		c.replaceItems(media.ListItems(items))
+		c.replaceItems(items)
 	}
 	m.columns = append(m.columns, c)
 	m.updateLayout()

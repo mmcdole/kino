@@ -281,12 +281,12 @@ func (c *Client) Playlists(ctx context.Context) ([]*media.Playlist, error) {
 }
 
 // PlaylistItems returns all items in a playlist.
-func (c *Client) PlaylistItems(ctx context.Context, playlistID string) ([]*media.Item, error) {
+func (c *Client) PlaylistItems(ctx context.Context, playlistID string) ([]media.ListItem, error) {
 	container, err := c.getContainer(ctx, fmt.Sprintf("/playlists/%s/items", playlistID), nil)
 	if err != nil {
 		return nil, err
 	}
-	return mapVideoItems(container.Metadata), nil
+	return media.ListItems(mapVideoItems(container.Metadata)), nil
 }
 
 func metadataURI(identity, ids string) string {

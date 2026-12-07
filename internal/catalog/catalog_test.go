@@ -56,7 +56,7 @@ func (b *stubBackend) SetWatched(ctx context.Context, itemID string, played bool
 type stubPlaylistBackend struct {
 	stubBackend
 	playlists     func(context.Context) ([]*media.Playlist, error)
-	playlistItems func(ctx context.Context, playlistID string) ([]*media.Item, error)
+	playlistItems func(ctx context.Context, playlistID string) ([]media.ListItem, error)
 	create        func(ctx context.Context, title, itemID string) error
 	add           func(ctx context.Context, playlistID, itemID string) error
 	remove        func(ctx context.Context, playlistID, itemID string) error
@@ -70,7 +70,7 @@ func (b *stubPlaylistBackend) Playlists(ctx context.Context) ([]*media.Playlist,
 	return b.playlists(ctx)
 }
 
-func (b *stubPlaylistBackend) PlaylistItems(ctx context.Context, id string) ([]*media.Item, error) {
+func (b *stubPlaylistBackend) PlaylistItems(ctx context.Context, id string) ([]media.ListItem, error) {
 	if b.playlistItems == nil {
 		return nil, nil
 	}
@@ -229,18 +229,22 @@ func TestLibraryItemsTTLForceAndVersionInvalidation(t *testing.T) {
 	}
 }
 
-func TestCheckPlaylistsAlwaysFetchesFreshAndFailsOnPartialError(t *testing.T) {
+func TestCheckPlaylistsSkipsSmartListsAndFailsOnPartialError(t *testing.T) {
 	var calls atomic.Int32
 	b := &stubPlaylistBackend{
 		playlists: func(context.Context) ([]*media.Playlist, error) {
-			return []*media.Playlist{{ID: "p1", Title: "One"}, {ID: "p2", Title: "Two"}}, nil
+			return []*media.Playlist{
+				{ID: "p1", Title: "One"},
+				{ID: "p2", Title: "Two"},
+				{ID: "smart1", Title: "Unwatched", Smart: true},
+			}, nil
 		},
-		playlistItems: func(_ context.Context, id string) ([]*media.Item, error) {
+		playlistItems: func(_ context.Context, id string) ([]media.ListItem, error) {
 			calls.Add(1)
 			if id == "p1" {
-				return []*media.Item{{ID: "movie"}}, nil
+				return []media.ListItem{&media.Item{ID: "movie"}}, nil
 			}
-			return []*media.Item{{ID: "other"}}, nil
+			return []media.ListItem{&media.Item{ID: "other"}}, nil
 		},
 	}
 
@@ -254,11 +258,11 @@ func TestCheckPlaylistsAlwaysFetchesFreshAndFailsOnPartialError(t *testing.T) {
 	}
 
 	// Partial failure must fail the whole check rather than reporting unknown as absent.
-	b.playlistItems = func(_ context.Context, id string) ([]*media.Item, error) {
+	b.playlistItems = func(_ context.Context, id string) ([]media.ListItem, error) {
 		if id == "p2" {
 			return nil, media.ErrAuthFailed
 		}
-		return []*media.Item{{ID: "movie"}}, nil
+		return []media.ListItem{&media.Item{ID: "movie"}}, nil
 	}
 	_, contains, err = cat.CheckPlaylists(context.Background(), "movie")
 	if !errors.Is(err, media.ErrAuthFailed) || contains != nil {

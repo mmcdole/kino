@@ -59,7 +59,7 @@ func TestSetWatchedPatchesItemParentsAndPlaylistsIdempotently(t *testing.T) {
 		t.Fatalf("episode not patched: %+v", eps[0])
 	}
 	plItems, _ := cat.CachedPlaylistItems("p1")
-	if !plItems[0].IsPlayed || plItems[0].ViewOffset != 0 {
+	if !plItems[0].(*media.Item).IsPlayed || plItems[0].(*media.Item).ViewOffset != 0 {
 		t.Fatalf("playlist copy not patched: %+v", plItems[0])
 	}
 	seasons, _ := cat.CachedSeasons("show1")
@@ -127,9 +127,9 @@ func TestPlaylistWritesExpireCachedPlaylists(t *testing.T) {
 			plCalls.Add(1)
 			return []*media.Playlist{{ID: "p1", Title: "Updated"}}, nil
 		},
-		playlistItems: func(context.Context, string) ([]*media.Item, error) {
+		playlistItems: func(context.Context, string) ([]media.ListItem, error) {
 			itemCalls.Add(1)
-			return []*media.Item{{ID: "m1"}}, nil
+			return []media.ListItem{&media.Item{ID: "m1"}}, nil
 		},
 	}
 
@@ -196,7 +196,7 @@ func TestSetWatchedFallbackForNonLibraryIDAndStalePlaylistGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	plItems, _ := cat.CachedPlaylistItems("p1")
-	if !plItems[0].IsPlayed {
+	if !plItems[0].(*media.Item).IsPlayed {
 		t.Fatal("stale playlist copy was not patched")
 	}
 	shows, _ := cat.CachedLibraryItems("shows")
@@ -212,5 +212,31 @@ func TestSetWatchedFallbackForNonLibraryIDAndStalePlaylistGuard(t *testing.T) {
 	shows, _ = cat.CachedLibraryItems("shows")
 	if shows[0].(*media.Show).UnwatchedCount != 5 {
 		t.Fatalf("fallback library scan missed show count: got %d, want 5", shows[0].(*media.Show).UnwatchedCount)
+	}
+}
+
+func TestSetWatchedRollsUpShowInsideCachedPlaylist(t *testing.T) {
+	cat := New(&stubPlaylistBackend{}, t.TempDir())
+	now := time.Now()
+	cat.put(keyEpisodes("s1"), cacheEntry{
+		Items:     []media.ListItem{&media.Item{ID: "ep1", Type: media.TypeEpisode, ShowID: "show1", ParentID: "s1", IsPlayed: false}},
+		FetchedAt: now,
+	})
+	cat.put(keyPlaylists, cacheEntry{
+		Items:     []media.ListItem{&media.Playlist{ID: "wl", Title: "Watchlist", BuiltIn: true}},
+		FetchedAt: now,
+	})
+	cat.put(keyPlaylist("wl"), cacheEntry{
+		Items:     []media.ListItem{&media.Show{ID: "show1", Title: "Andor", UnwatchedCount: 4}},
+		FetchedAt: now,
+	})
+
+	ep := media.Item{ID: "ep1", Type: media.TypeEpisode, ShowID: "show1", ParentID: "s1"}
+	if err := cat.SetWatched(context.Background(), ep, true); err != nil {
+		t.Fatal(err)
+	}
+	plItems, _ := cat.CachedPlaylistItems("wl")
+	if got := plItems[0].(*media.Show).UnwatchedCount; got != 3 {
+		t.Fatalf("show inside cached playlist UnwatchedCount = %d, want 3", got)
 	}
 }

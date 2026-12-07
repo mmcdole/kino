@@ -369,7 +369,14 @@ func (i inspector) renderPlaylistInspector(playlist media.Playlist, width int) s
 	b.WriteString(titleStyle.Render(truncate(playlist.Title, width)))
 	b.WriteString("\n\n")
 
-	b.WriteString(dimStyle.Render("Type: Video Playlist"))
+	typeLabel := "Video Playlist"
+	switch {
+	case playlist.Smart:
+		typeLabel = "Smart List"
+	case playlist.BuiltIn:
+		typeLabel = "Built-in List"
+	}
+	b.WriteString(dimStyle.Render("Type: " + typeLabel))
 	b.WriteString("\n")
 
 	// Item count
@@ -386,8 +393,10 @@ func (i inspector) renderPlaylistInspector(playlist media.Playlist, width int) s
 	b.WriteString(subtitleStyle.Render("Press Enter to browse"))
 	b.WriteString("\n")
 	b.WriteString(dimStyle.Render("n: New Playlist"))
-	b.WriteString("\n")
-	b.WriteString(dimStyle.Render("x: Delete Playlist"))
+	if !playlist.BuiltIn {
+		b.WriteString("\n")
+		b.WriteString(dimStyle.Render("x: Delete Playlist"))
+	}
 
 	return b.String()
 }

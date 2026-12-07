@@ -1,0 +1,8 @@
+{
+  "code": "nameTaken",
+  "detail": "A list with that name already exists.",
+  "requestId": "0000000000000002",
+  "status": 409,
+  "title": "Conflict",
+  "type": "about:blank"
+}

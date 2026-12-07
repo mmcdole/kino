@@ -1,0 +1,42 @@
+{
+  "items": [
+    {
+      "addedAt": "2026-10-09T19:31:44.044Z",
+      "available": true,
+      "communityRating": 6.758,
+      "communityVotes": 1438,
+      "contentRating": "PG",
+      "durationMs": 6100386,
+      "id": "01a12226-652c-73a4-a643-b38ce4d0889a",
+      "images": {},
+      "kind": "movie",
+      "matchState": "matched",
+      "title": "The 'Burbs",
+      "userState": {
+        "played": false,
+        "positionMs": 2744111
+      },
+      "year": 1989
+    },
+    {
+      "addedAt": "2026-10-09T21:04:18.521Z",
+      "available": true,
+      "communityRating": 5.341,
+      "communityVotes": 82,
+      "contentRating": "TV-MA",
+      "id": "01a1227b-2659-73c4-bfe5-6a8ae96b477e",
+      "images": {},
+      "kind": "series",
+      "matchState": "matched",
+      "series": {
+        "unplayedCount": 8
+      },
+      "title": "The 'Burbs",
+      "userState": {
+        "played": false
+      },
+      "year": 2026
+    }
+  ],
+  "total": 3
+}

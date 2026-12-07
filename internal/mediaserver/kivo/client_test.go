@@ -382,3 +382,154 @@ func TestGetSummaryReadsWorkDetail(t *testing.T) {
 		t.Fatalf("request = %s %s?%s", r.method, r.path, r.query)
 	}
 }
+
+func TestPlaylists(t *testing.T) {
+	c, fake, _ := testClient(t, map[string]route{"GET /lists": {200, "lists.json"}})
+	pls, err := c.Playlists(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pls) != 3 {
+		t.Fatalf("playlists = %d, want 3", len(pls))
+	}
+	if !pls[0].BuiltIn || pls[0].Smart || pls[0].Title != "Watchlist" || pls[0].ItemCount != 3 {
+		t.Fatalf("watchlist = %+v", pls[0])
+	}
+	if pls[1].BuiltIn || pls[1].Smart || pls[1].Title != "Weekend Picks" || pls[1].ItemCount != 2 {
+		t.Fatalf("manual list = %+v", pls[1])
+	}
+	if pls[2].BuiltIn || !pls[2].Smart || pls[2].Title != "Unwatched 80s" || pls[2].ItemCount != 14 {
+		t.Fatalf("smart list = %+v", pls[2])
+	}
+	if q := fake.requests()[0].query; q != "counts=true" {
+		t.Fatalf("query = %q, want counts=true", q)
+	}
+}
+
+func TestPlaylistItemsPaginatesMixedWorks(t *testing.T) {
+	const listID = "01a15000-0000-7000-8000-000000000001"
+	prev := listWorksPageSize
+	listWorksPageSize = 2
+	t.Cleanup(func() { listWorksPageSize = prev })
+
+	fake, srv := newFakeKivo(t, map[string]route{
+		"GET /lists/" + listID + "/works": {200, "list_works_page1.json"},
+	})
+	inner := srv.Config.Handler
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("offset") == "2" {
+			fake.mu.Lock()
+			fake.routes["GET /lists/"+listID+"/works"] = route{200, "list_works_page2.json"}
+			fake.mu.Unlock()
+		}
+		inner.ServeHTTP(w, r)
+	})
+	c := NewClient(srv.URL, "tok", nil)
+	c.api.RetryDelay = 0
+
+	items, err := c.PlaylistItems(context.Background(), listID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 3 {
+		t.Fatalf("items = %d, want 3", len(items))
+	}
+	movie, ok := items[0].(*media.Item)
+	if !ok || movie.Type != media.TypeMovie || movie.Title != "The 'Burbs" {
+		t.Fatalf("item[0] = %#v", items[0])
+	}
+	show, ok := items[1].(*media.Show)
+	if !ok || show.Title != "The 'Burbs" || show.UnwatchedCount != 8 {
+		t.Fatalf("item[1] = %#v", items[1])
+	}
+	ep, ok := items[2].(*media.Item)
+	if !ok || ep.Type != media.TypeEpisode || ep.ShowTitle != "The 'Burbs" || ep.SeasonNum != 1 || ep.EpisodeNum != 1 {
+		t.Fatalf("item[2] = %#v", items[2])
+	}
+	reqs := fake.requests()
+	if len(reqs) != 2 {
+		t.Fatalf("requests = %d, want 2", len(reqs))
+	}
+	if reqs[0].query != "kind=movie&kind=series&kind=episode&limit=2&offset=0" ||
+		reqs[1].query != "kind=movie&kind=series&kind=episode&limit=2&offset=2" {
+		t.Fatalf("queries = %q, %q", reqs[0].query, reqs[1].query)
+	}
+}
+
+func TestPlaylistMutations(t *testing.T) {
+	const (
+		createdID = "01a15000-0000-7000-8000-000000000004"
+		movieID   = "01a12226-652c-73a4-a643-b38ce4d0889a"
+	)
+	c, fake, _ := testClient(t, map[string]route{
+		"POST /lists":                                      {201, "list_created.json"},
+		"POST /lists/" + createdID + "/works":              {204, ""},
+		"DELETE /lists/" + createdID + "/works/" + movieID: {204, ""},
+		"DELETE /lists/" + createdID:                       {204, ""},
+	})
+	ctx := context.Background()
+
+	// Empty list creation makes one POST.
+	if err := c.CreatePlaylist(ctx, "Sci-Fi Queue", ""); err != nil {
+		t.Fatal(err)
+	}
+	// Create with initial work creates then adds.
+	if err := c.CreatePlaylist(ctx, "Sci-Fi Queue", movieID); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RemoveFromPlaylist(ctx, createdID, movieID); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DeletePlaylist(ctx, createdID); err != nil {
+		t.Fatal(err)
+	}
+
+	got := fake.requests()
+	if len(got) != 5 {
+		t.Fatalf("requests = %d, want 5", len(got))
+	}
+	if string(got[0].body) != `{"name":"Sci-Fi Queue"}` ||
+		string(got[1].body) != `{"name":"Sci-Fi Queue"}` ||
+		string(got[2].body) != `{"workId":"`+movieID+`"}` ||
+		len(got[3].body) != 0 ||
+		len(got[4].body) != 0 {
+		t.Fatalf("unexpected mutation bodies: %+v", got)
+	}
+}
+
+func TestCreatePlaylistNameTaken(t *testing.T) {
+	c, _, _ := testClient(t, map[string]route{"POST /lists": {409, "problem_name_taken.json"}})
+	err := c.CreatePlaylist(context.Background(), "Watchlist", "")
+	if err == nil || err.Error() != "a list with that name already exists" {
+		t.Fatalf("err = %v, want friendly duplicate-name error", err)
+	}
+}
+
+func TestPlaylistConflictSurfacesDetail(t *testing.T) {
+	const (
+		smartID = "01a15000-0000-7000-8000-000000000003"
+		movieID = "01a12226-652c-73a4-a643-b38ce4d0889a"
+	)
+	c, _, _ := testClient(t, map[string]route{
+		"POST /lists/" + smartID + "/works": {409, "problem_conflict.json"},
+	})
+	err := c.AddToPlaylist(context.Background(), smartID, movieID)
+	if err == nil || err.Error() != "Smart lists cannot be modified directly." {
+		t.Fatalf("err = %v, want server detail message", err)
+	}
+}
+
+func TestCreatePlaylistPartialFailureExplainsCreatedList(t *testing.T) {
+	const (
+		createdID = "01a15000-0000-7000-8000-000000000004"
+		movieID   = "01a12226-652c-73a4-a643-b38ce4d0889a"
+	)
+	c, _, _ := testClient(t, map[string]route{
+		"POST /lists":                         {201, "list_created.json"},
+		"POST /lists/" + createdID + "/works": {404, "problem_not_found.json"},
+	})
+	err := c.CreatePlaylist(context.Background(), "Sci-Fi Queue", movieID)
+	if err == nil || !strings.Contains(err.Error(), `created list "Sci-Fi Queue"`) {
+		t.Fatalf("err = %v, want partial-failure context", err)
+	}
+}

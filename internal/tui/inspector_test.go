@@ -57,3 +57,20 @@ func TestInspectorMixedLibraryTypeAndStyledTruncation(t *testing.T) {
 		t.Fatalf("missing truncation ellipsis in inspector body:\n%s", stripped)
 	}
 }
+
+func TestInspectorSmartAndBuiltInPlaylists(t *testing.T) {
+	var i inspector
+	i.setSize(34, 14)
+
+	i.item = &media.Playlist{ID: "wl", Title: "Watchlist", BuiltIn: true, ItemCount: 3}
+	wlView := ansi.Strip(i.view())
+	if !strings.Contains(wlView, "Type: Built-in List") || strings.Contains(wlView, "x: Delete Playlist") {
+		t.Fatalf("unexpected built-in inspector:\n%s", wlView)
+	}
+
+	i.item = &media.Playlist{ID: "s1", Title: "Unwatched 80s", Smart: true, ItemCount: 14}
+	smartView := ansi.Strip(i.view())
+	if !strings.Contains(smartView, "Type: Smart List") || !strings.Contains(smartView, "x: Delete Playlist") {
+		t.Fatalf("unexpected smart list inspector:\n%s", smartView)
+	}
+}
