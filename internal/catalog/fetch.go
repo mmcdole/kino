@@ -14,16 +14,16 @@ const pageSize = 50
 func (c *Catalog) fetch(ctx context.Context, col Collection, progress progressFunc) ([]media.ListItem, error) {
 	switch col.Kind {
 	case KindLibraries:
-		libs, err := c.backend.GetLibraries(ctx)
+		libs, err := c.backend.Libraries(ctx)
 		return media.LibraryItems(libs), err
 	case KindMovies:
 		items, err := fetchAll(ctx, func(ctx context.Context, offset, limit int) ([]*media.Item, int, error) {
-			return c.backend.GetMovies(ctx, col.LibraryID, offset, limit)
+			return c.backend.Movies(ctx, col.LibraryID, offset, limit)
 		}, pageSize, progress)
 		return media.ListItems(items), err
 	case KindShows:
 		items, err := fetchAll(ctx, func(ctx context.Context, offset, limit int) ([]*media.Show, int, error) {
-			return c.backend.GetShows(ctx, col.LibraryID, offset, limit)
+			return c.backend.Shows(ctx, col.LibraryID, offset, limit)
 		}, pageSize, progress)
 		return media.ListItems(items), err
 	case KindMixed:
@@ -32,23 +32,23 @@ func (c *Catalog) fetch(ctx context.Context, col Collection, progress progressFu
 			return nil, fmt.Errorf("this server does not support mixed libraries")
 		}
 		return fetchAll(ctx, func(ctx context.Context, offset, limit int) ([]media.ListItem, int, error) {
-			return mb.GetMixedContent(ctx, col.LibraryID, offset, limit)
+			return mb.MixedContent(ctx, col.LibraryID, offset, limit)
 		}, pageSize, progress)
 	case KindSeasons:
-		items, err := c.backend.GetSeasons(ctx, col.ShowID)
+		items, err := c.backend.Seasons(ctx, col.ShowID)
 		return media.ListItems(items), err
 	case KindEpisodes:
-		items, err := c.backend.GetEpisodes(ctx, col.ID)
+		items, err := c.backend.Episodes(ctx, col.ID)
 		return media.ListItems(items), err
 	case KindPlaylists, KindPlaylistItems:
 		if c.playlists == nil {
 			return nil, ErrNoPlaylists
 		}
 		if col.Kind == KindPlaylistItems {
-			items, err := c.playlists.GetPlaylistItems(ctx, col.ID)
+			items, err := c.playlists.PlaylistItems(ctx, col.ID)
 			return media.ListItems(items), err
 		}
-		items, err := c.playlists.GetPlaylists(ctx)
+		items, err := c.playlists.Playlists(ctx)
 		return media.ListItems(items), err
 	default:
 		return nil, fmt.Errorf("unknown collection kind %d", col.Kind)

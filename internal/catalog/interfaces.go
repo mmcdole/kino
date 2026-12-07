@@ -10,17 +10,17 @@ import (
 // Backend describes the server operations consumed by Catalog.
 // Concrete adapters remain independently testable.
 type Backend interface {
-	GetLibraries(ctx context.Context) ([]media.Library, error)
-	GetMovies(ctx context.Context, libID string, offset, limit int) ([]*media.Item, int, error)
-	GetShows(ctx context.Context, libID string, offset, limit int) ([]*media.Show, int, error)
-	GetSeasons(ctx context.Context, showID string) ([]*media.Season, error)
-	GetEpisodes(ctx context.Context, seasonID string) ([]*media.Item, error)
+	Libraries(ctx context.Context) ([]media.Library, error)
+	Movies(ctx context.Context, libID string, offset, limit int) ([]*media.Item, int, error)
+	Shows(ctx context.Context, libID string, offset, limit int) ([]*media.Show, int, error)
+	Seasons(ctx context.Context, showID string) ([]*media.Season, error)
+	Episodes(ctx context.Context, seasonID string) ([]*media.Item, error)
 
-	// GetLibraryItemCount returns the number of top-level items in a library
+	// LibraryItemCount returns the number of top-level items in a library
 	// (movies and/or shows, matching what a full sync would fetch) without
 	// downloading them. Used for cheap cache validation: library timestamps
 	// don't reliably change when items are added.
-	GetLibraryItemCount(ctx context.Context, libID string, libType media.LibraryType) (int, error)
+	LibraryItemCount(ctx context.Context, libID string, libType media.LibraryType) (int, error)
 
 	MarkPlayed(ctx context.Context, itemID string) error
 	MarkUnplayed(ctx context.Context, itemID string) error
@@ -28,13 +28,13 @@ type Backend interface {
 
 // MixedBackend is a Backend whose server supports mixed movie/show libraries.
 type MixedBackend interface {
-	GetMixedContent(ctx context.Context, libID string, offset, limit int) ([]media.ListItem, int, error)
+	MixedContent(ctx context.Context, libID string, offset, limit int) ([]media.ListItem, int, error)
 }
 
 // PlaylistBackend is a Backend whose server has playlists.
 type PlaylistBackend interface {
-	GetPlaylists(ctx context.Context) ([]*media.Playlist, error)
-	GetPlaylistItems(ctx context.Context, playlistID string) ([]*media.Item, error)
+	Playlists(ctx context.Context) ([]*media.Playlist, error)
+	PlaylistItems(ctx context.Context, playlistID string) ([]*media.Item, error)
 	CreatePlaylist(ctx context.Context, title string, itemIDs []string) (*media.Playlist, error)
 	AddToPlaylist(ctx context.Context, playlistID string, itemIDs []string) error
 	RemoveFromPlaylist(ctx context.Context, playlistID string, itemID string) error
@@ -44,7 +44,7 @@ type PlaylistBackend interface {
 // SummaryBackend is a Backend whose listings leave out synopses, so the
 // inspector asks for one item's at a time.
 type SummaryBackend interface {
-	GetSummary(ctx context.Context, itemID string) (string, error)
+	Summary(ctx context.Context, itemID string) (string, error)
 }
 
 var (

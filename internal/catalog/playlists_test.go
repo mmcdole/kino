@@ -16,10 +16,10 @@ type playlistBackend struct {
 	playlists []*media.Playlist
 }
 
-func (b playlistBackend) GetPlaylists(context.Context) ([]*media.Playlist, error) {
+func (b playlistBackend) Playlists(context.Context) ([]*media.Playlist, error) {
 	return b.playlists, nil
 }
-func (b playlistBackend) GetPlaylistItems(ctx context.Context, id string) ([]*media.Item, error) {
+func (b playlistBackend) PlaylistItems(ctx context.Context, id string) ([]*media.Item, error) {
 	return b.items(ctx, id)
 }
 

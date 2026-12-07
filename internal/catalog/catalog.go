@@ -352,7 +352,7 @@ func (c *Catalog) run(tc *trackedCollection, col Collection, f *flight, cached c
 	countMatched := false
 	if canCheckCount {
 		var count int
-		count, err = c.backend.GetLibraryItemCount(f.ctx, col.LibraryID, libraryType(col.Kind))
+		count, err = c.backend.LibraryItemCount(f.ctx, col.LibraryID, libraryType(col.Kind))
 		if err == nil && count == len(cached.Items) {
 			entry = cached
 			result.Items = cached.Items

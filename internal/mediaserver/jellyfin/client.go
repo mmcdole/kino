@@ -100,8 +100,8 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 	return c.api.Do(ctx, r)
 }
 
-// GetLibraries returns all available libraries (Views).
-func (c *Client) GetLibraries(ctx context.Context) ([]media.Library, error) {
+// Libraries returns all available libraries (Views).
+func (c *Client) Libraries(ctx context.Context) ([]media.Library, error) {
 	resp, err := c.getItems(ctx, fmt.Sprintf("/Users/%s/Views", c.userID), nil)
 	if err != nil {
 		return nil, err
@@ -109,8 +109,8 @@ func (c *Client) GetLibraries(ctx context.Context) ([]media.Library, error) {
 	return mapLibraries(resp.Items), nil
 }
 
-// GetMovies returns paginated movies from a movie library.
-func (c *Client) GetMovies(ctx context.Context, libID string, offset, limit int) ([]*media.Item, int, error) {
+// Movies returns paginated movies from a movie library.
+func (c *Client) Movies(ctx context.Context, libID string, offset, limit int) ([]*media.Item, int, error) {
 	resp, err := c.getLibraryItems(ctx, libID, "Movie", "Overview,DateCreated,MediaSources,MediaStreams", offset, limit)
 	if err != nil {
 		return nil, 0, err
@@ -118,8 +118,8 @@ func (c *Client) GetMovies(ctx context.Context, libID string, offset, limit int)
 	return mapMovies(resp.Items, libID), resp.TotalRecordCount, nil
 }
 
-// GetShows returns paginated TV shows from a show library.
-func (c *Client) GetShows(ctx context.Context, libID string, offset, limit int) ([]*media.Show, int, error) {
+// Shows returns paginated TV shows from a show library.
+func (c *Client) Shows(ctx context.Context, libID string, offset, limit int) ([]*media.Show, int, error) {
 	resp, err := c.getLibraryItems(ctx, libID, "Series", "Overview,ChildCount,RecursiveItemCount,DateCreated,DateLastMediaAdded,MediaSources,MediaStreams", offset, limit)
 	if err != nil {
 		return nil, 0, err
@@ -127,9 +127,9 @@ func (c *Client) GetShows(ctx context.Context, libID string, offset, limit int) 
 	return mapShows(resp.Items, libID), resp.TotalRecordCount, nil
 }
 
-// GetMixedContent returns paginated content (movies AND shows) from a mixed library.
+// MixedContent returns paginated content (movies AND shows) from a mixed library.
 // This fetches both types in a single API call with server-side sorting.
-func (c *Client) GetMixedContent(ctx context.Context, libID string, offset, limit int) ([]media.ListItem, int, error) {
+func (c *Client) MixedContent(ctx context.Context, libID string, offset, limit int) ([]media.ListItem, int, error) {
 	resp, err := c.getLibraryItems(ctx, libID, "Movie,Series", "Overview,ChildCount,RecursiveItemCount,DateCreated,DateLastMediaAdded,MediaSources,MediaStreams", offset, limit)
 	if err != nil {
 		return nil, 0, err
@@ -137,10 +137,10 @@ func (c *Client) GetMixedContent(ctx context.Context, libID string, offset, limi
 	return mapLibraryContent(resp.Items, libID), resp.TotalRecordCount, nil
 }
 
-// GetLibraryItemCount returns the total item count for a library without
+// LibraryItemCount returns the total item count for a library without
 // fetching the items. Limit=1 keeps the response tiny while still populating
 // TotalRecordCount.
-func (c *Client) GetLibraryItemCount(ctx context.Context, libID string, libType media.LibraryType) (int, error) {
+func (c *Client) LibraryItemCount(ctx context.Context, libID string, libType media.LibraryType) (int, error) {
 	query := url.Values{}
 	query.Set("ParentId", libID)
 	switch libType {
@@ -162,8 +162,8 @@ func (c *Client) GetLibraryItemCount(ctx context.Context, libID string, libType 
 	return resp.TotalRecordCount, nil
 }
 
-// GetSeasons returns all seasons for a TV show.
-func (c *Client) GetSeasons(ctx context.Context, showID string) ([]*media.Season, error) {
+// Seasons returns all seasons for a TV show.
+func (c *Client) Seasons(ctx context.Context, showID string) ([]*media.Season, error) {
 	query := url.Values{}
 	query.Set("Fields", "ChildCount,RecursiveItemCount")
 
@@ -174,10 +174,10 @@ func (c *Client) GetSeasons(ctx context.Context, showID string) ([]*media.Season
 	return mapSeasons(resp.Items), nil
 }
 
-// GetEpisodes returns all episodes for a season.
+// Episodes returns all episodes for a season.
 // Queried by ParentId directly — no need for the extra round-trip that
 // looked up the season's series ID first.
-func (c *Client) GetEpisodes(ctx context.Context, seasonID string) ([]*media.Item, error) {
+func (c *Client) Episodes(ctx context.Context, seasonID string) ([]*media.Item, error) {
 	query := url.Values{}
 	query.Set("ParentId", seasonID)
 	query.Set("Fields", "Overview,MediaSources,MediaStreams,DateCreated")
@@ -245,8 +245,8 @@ func (c *Client) MarkUnplayed(ctx context.Context, itemID string) error {
 	return nil
 }
 
-// GetPlaylists returns all user playlists.
-func (c *Client) GetPlaylists(ctx context.Context) ([]*media.Playlist, error) {
+// Playlists returns all user playlists.
+func (c *Client) Playlists(ctx context.Context) ([]*media.Playlist, error) {
 	query := url.Values{}
 	query.Set("IncludeItemTypes", "Playlist")
 	query.Set("Recursive", "true")
@@ -259,8 +259,8 @@ func (c *Client) GetPlaylists(ctx context.Context) ([]*media.Playlist, error) {
 	return mapPlaylists(resp.Items), nil
 }
 
-// GetPlaylistItems returns all items in a playlist.
-func (c *Client) GetPlaylistItems(ctx context.Context, playlistID string) ([]*media.Item, error) {
+// PlaylistItems returns all items in a playlist.
+func (c *Client) PlaylistItems(ctx context.Context, playlistID string) ([]*media.Item, error) {
 	query := url.Values{}
 	query.Set("UserId", c.userID)
 	query.Set("Fields", "Overview,MediaSources,DateCreated")

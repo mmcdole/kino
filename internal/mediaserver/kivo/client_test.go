@@ -50,11 +50,11 @@ func assertWorkQuery(t *testing.T, r recorded, library, kind string, offset, lim
 
 func TestLibraryWorkCount(t *testing.T) {
 	c, _, _ := testClient(t, map[string]route{"GET /libraries": {200, "libraries.json"}})
-	count, err := c.GetLibraryItemCount(context.Background(), movieLib, media.LibraryMovie)
+	count, err := c.LibraryItemCount(context.Background(), movieLib, media.LibraryMovie)
 	if err != nil || count != 1999 {
 		t.Fatalf("library count = %d, %v", count, err)
 	}
-	_, err = c.GetLibraryItemCount(context.Background(), "missing", media.LibraryMovie)
+	_, err = c.LibraryItemCount(context.Background(), "missing", media.LibraryMovie)
 	if !errors.Is(err, media.ErrItemNotFound) {
 		t.Fatalf("missing library = %v", err)
 	}
@@ -63,7 +63,7 @@ func TestLibraryWorkCount(t *testing.T) {
 // Audiobooks libraries have no columns in kino, so they're left out.
 func TestLibrariesLeaveOutAudiobooks(t *testing.T) {
 	c, _, _ := testClient(t, map[string]route{"GET /libraries": {200, "libraries.json"}})
-	libs, err := c.GetLibraries(context.Background())
+	libs, err := c.Libraries(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestLibrariesLeaveOutAudiobooks(t *testing.T) {
 func TestBrowseKeepsFirstPageTotal(t *testing.T) {
 	c, fake, _ := testClient(t, map[string]route{"POST /works/query": {200, "movies_page1.json"}})
 	ctx := context.Background()
-	movies, total, err := c.GetMovies(ctx, movieLib, 0, 2)
+	movies, total, err := c.Movies(ctx, movieLib, 0, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestBrowseKeepsFirstPageTotal(t *testing.T) {
 	assertWorkQuery(t, fake.requests()[0], movieLib, "movie", 0, 2)
 
 	fake.routes["POST /works/query"] = route{200, "movies_page2.json"}
-	_, total, err = c.GetMovies(ctx, movieLib, 2, 2)
+	_, total, err = c.Movies(ctx, movieLib, 2, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestBrowseKeepsFirstPageTotal(t *testing.T) {
 // stays zero (unknown) rather than made up.
 func TestShowsCarryUnplayedCountOnly(t *testing.T) {
 	c, fake, _ := testClient(t, map[string]route{"POST /works/query": {200, "shows_page1.json"}})
-	shows, total, err := c.GetShows(context.Background(), showLib, 0, 2)
+	shows, total, err := c.Shows(context.Background(), showLib, 0, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestShowsCarryUnplayedCountOnly(t *testing.T) {
 func TestSeasonsAndEpisodes(t *testing.T) {
 	c, fake, _ := testClient(t, map[string]route{"GET /works/" + seriesID + "/children": {200, "seasons.json"}})
 	ctx := context.Background()
-	seasons, err := c.GetSeasons(ctx, seriesID)
+	seasons, err := c.Seasons(ctx, seriesID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestSeasonsAndEpisodes(t *testing.T) {
 	}
 
 	fake.routes["GET /works/"+seasonID+"/children"] = route{200, "episodes.json"}
-	eps, err := c.GetEpisodes(ctx, seasonID)
+	eps, err := c.Episodes(ctx, seasonID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +307,7 @@ func TestNoFallbackLeft(t *testing.T) {
 
 func TestUnauthorizedMapsToErrAuthFailed(t *testing.T) {
 	c, _, _ := testClient(t, map[string]route{"GET /libraries": {401, "problem_unauthenticated.json"}})
-	if _, err := c.GetLibraries(context.Background()); !errors.Is(err, media.ErrAuthFailed) {
+	if _, err := c.Libraries(context.Background()); !errors.Is(err, media.ErrAuthFailed) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -385,7 +385,7 @@ func TestDeviceCodeDeniedOrExpired(t *testing.T) {
 func TestGetSummaryReadsWorkDetail(t *testing.T) {
 	const movie = "01a1227b-2659-73c4-bfe5-6a8ae96b4000"
 	c, fake, _ := testClient(t, map[string]route{"GET /works/" + movie: {200, "work_detail.json"}})
-	text, err := c.GetSummary(context.Background(), movie)
+	text, err := c.Summary(context.Background(), movie)
 	if err != nil {
 		t.Fatal(err)
 	}

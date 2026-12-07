@@ -23,13 +23,13 @@ type fakeBackend struct {
 	count     func(context.Context) (int, error)
 }
 
-func (f fakeBackend) GetMovies(ctx context.Context, _ string, _, _ int) ([]*media.Item, int, error) {
+func (f fakeBackend) Movies(ctx context.Context, _ string, _, _ int) ([]*media.Item, int, error) {
 	return f.movies(ctx)
 }
-func (f fakeBackend) GetLibraries(ctx context.Context) ([]media.Library, error) {
+func (f fakeBackend) Libraries(ctx context.Context) ([]media.Library, error) {
 	return f.libraries(ctx)
 }
-func (f fakeBackend) GetLibraryItemCount(ctx context.Context, _ string, _ media.LibraryType) (int, error) {
+func (f fakeBackend) LibraryItemCount(ctx context.Context, _ string, _ media.LibraryType) (int, error) {
 	return f.count(ctx)
 }
 

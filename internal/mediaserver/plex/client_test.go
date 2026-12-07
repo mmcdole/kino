@@ -75,7 +75,7 @@ func TestRetryPolicy(t *testing.T) {
 	}))
 	ctx := context.Background()
 
-	if _, err := c.GetLibraries(ctx); err == nil {
+	if _, err := c.Libraries(ctx); err == nil {
 		t.Fatal("expected error")
 	}
 	if got := gets.Load(); got != int32(maxRetries+1) {

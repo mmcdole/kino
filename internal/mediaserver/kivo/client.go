@@ -96,8 +96,8 @@ func (c *Client) doJSON(ctx context.Context, method, path string, retry bool, in
 	return nil
 }
 
-// GetLibraries returns the movies and shows libraries.
-func (c *Client) GetLibraries(ctx context.Context) ([]media.Library, error) {
+// Libraries returns the movies and shows libraries.
+func (c *Client) Libraries(ctx context.Context) ([]media.Library, error) {
 	var resp libraryList
 	if err := c.get(ctx, "/libraries", nil, &resp); err != nil {
 		return nil, err
@@ -139,8 +139,8 @@ func (c *Client) children(ctx context.Context, parentID string) ([]work, error) 
 	return resp.Items, nil
 }
 
-// GetSummary returns a work's synopsis, which only its detail carries.
-func (c *Client) GetSummary(ctx context.Context, itemID string) (string, error) {
+// Summary returns a work's synopsis, which only its detail carries.
+func (c *Client) Summary(ctx context.Context, itemID string) (string, error) {
 	var resp workDetail
 	if err := c.get(ctx, "/works/"+url.PathEscape(itemID), nil, &resp); err != nil {
 		return "", err
@@ -148,8 +148,8 @@ func (c *Client) GetSummary(ctx context.Context, itemID string) (string, error) 
 	return resp.Overview, nil
 }
 
-// GetMovies returns a page of a movies library.
-func (c *Client) GetMovies(ctx context.Context, libID string, offset, limit int) ([]*media.Item, int, error) {
+// Movies returns a page of a movies library.
+func (c *Client) Movies(ctx context.Context, libID string, offset, limit int) ([]*media.Item, int, error) {
 	works, total, err := c.browse(ctx, libID, []string{"movie"}, offset, limit)
 	if err != nil {
 		return nil, 0, err
@@ -161,8 +161,8 @@ func (c *Client) GetMovies(ctx context.Context, libID string, offset, limit int)
 	return items, total, nil
 }
 
-// GetShows returns a page of a shows library.
-func (c *Client) GetShows(ctx context.Context, libID string, offset, limit int) ([]*media.Show, int, error) {
+// Shows returns a page of a shows library.
+func (c *Client) Shows(ctx context.Context, libID string, offset, limit int) ([]*media.Show, int, error) {
 	works, total, err := c.browse(ctx, libID, []string{"series"}, offset, limit)
 	if err != nil {
 		return nil, 0, err
@@ -174,8 +174,8 @@ func (c *Client) GetShows(ctx context.Context, libID string, offset, limit int) 
 	return shows, total, nil
 }
 
-// GetLibraryItemCount returns the number of top-level items in a library.
-func (c *Client) GetLibraryItemCount(ctx context.Context, libID string, _ media.LibraryType) (int, error) {
+// LibraryItemCount returns the number of top-level items in a library.
+func (c *Client) LibraryItemCount(ctx context.Context, libID string, _ media.LibraryType) (int, error) {
 	var resp libraryList
 	if err := c.get(ctx, "/libraries", nil, &resp); err != nil {
 		return 0, err
@@ -188,8 +188,8 @@ func (c *Client) GetLibraryItemCount(ctx context.Context, libID string, _ media.
 	return 0, media.ErrItemNotFound
 }
 
-// GetSeasons returns a series' seasons, Specials last.
-func (c *Client) GetSeasons(ctx context.Context, showID string) ([]*media.Season, error) {
+// Seasons returns a series' seasons, Specials last.
+func (c *Client) Seasons(ctx context.Context, showID string) ([]*media.Season, error) {
 	works, err := c.children(ctx, showID)
 	if err != nil {
 		return nil, err
@@ -201,8 +201,8 @@ func (c *Client) GetSeasons(ctx context.Context, showID string) ([]*media.Season
 	return seasons, nil
 }
 
-// GetEpisodes returns a season's episodes in order.
-func (c *Client) GetEpisodes(ctx context.Context, seasonID string) ([]*media.Item, error) {
+// Episodes returns a season's episodes in order.
+func (c *Client) Episodes(ctx context.Context, seasonID string) ([]*media.Item, error) {
 	works, err := c.children(ctx, seasonID)
 	if err != nil {
 		return nil, err

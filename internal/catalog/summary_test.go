@@ -11,7 +11,7 @@ type summaryServer struct {
 	calls int
 }
 
-func (s *summaryServer) GetSummary(_ context.Context, id string) (string, error) {
+func (s *summaryServer) Summary(_ context.Context, id string) (string, error) {
 	s.calls++
 	if id == "bad" {
 		return "", errors.New("offline")

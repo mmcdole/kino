@@ -176,8 +176,8 @@ func (c *Client) getLibraryPage(ctx context.Context, libID string, offset, limit
 	return container.Metadata, totalSize, nil
 }
 
-// GetLibraries returns all available libraries.
-func (c *Client) GetLibraries(ctx context.Context) ([]media.Library, error) {
+// Libraries returns all available libraries.
+func (c *Client) Libraries(ctx context.Context) ([]media.Library, error) {
 	container, err := c.getContainer(ctx, "/library/sections", nil)
 	if err != nil {
 		return nil, err
@@ -185,9 +185,9 @@ func (c *Client) GetLibraries(ctx context.Context) ([]media.Library, error) {
 	return mapLibraries(container.Directory), nil
 }
 
-// GetMovies returns one page of movies from a movie library.
+// Movies returns one page of movies from a movie library.
 // If limit == 0, Plex uses its default page size; catalog drives pagination.
-func (c *Client) GetMovies(ctx context.Context, libID string, offset, limit int) ([]*media.Item, int, error) {
+func (c *Client) Movies(ctx context.Context, libID string, offset, limit int) ([]*media.Item, int, error) {
 	meta, total, err := c.getLibraryPage(ctx, libID, offset, limit)
 	if err != nil {
 		return nil, 0, err
@@ -195,9 +195,9 @@ func (c *Client) GetMovies(ctx context.Context, libID string, offset, limit int)
 	return mapMovies(meta), total, nil
 }
 
-// GetShows returns one page of TV shows from a show library.
+// Shows returns one page of TV shows from a show library.
 // If limit == 0, Plex uses its default page size; catalog drives pagination.
-func (c *Client) GetShows(ctx context.Context, libID string, offset, limit int) ([]*media.Show, int, error) {
+func (c *Client) Shows(ctx context.Context, libID string, offset, limit int) ([]*media.Show, int, error) {
 	meta, total, err := c.getLibraryPage(ctx, libID, offset, limit)
 	if err != nil {
 		return nil, 0, err
@@ -205,10 +205,10 @@ func (c *Client) GetShows(ctx context.Context, libID string, offset, limit int) 
 	return mapShows(meta), total, nil
 }
 
-// GetLibraryItemCount returns the total item count for a library section
+// LibraryItemCount returns the total item count for a library section
 // without fetching the items (X-Plex-Container-Size=0 returns only totalSize).
 // libType is unused: /all already returns the section's native item type.
-func (c *Client) GetLibraryItemCount(ctx context.Context, libID string, _ media.LibraryType) (int, error) {
+func (c *Client) LibraryItemCount(ctx context.Context, libID string, _ media.LibraryType) (int, error) {
 	query := url.Values{}
 	query.Set("X-Plex-Container-Start", "0")
 	query.Set("X-Plex-Container-Size", "0")
@@ -220,8 +220,8 @@ func (c *Client) GetLibraryItemCount(ctx context.Context, libID string, _ media.
 	return container.TotalSize, nil
 }
 
-// GetSeasons returns all seasons for a TV show.
-func (c *Client) GetSeasons(ctx context.Context, showID string) ([]*media.Season, error) {
+// Seasons returns all seasons for a TV show.
+func (c *Client) Seasons(ctx context.Context, showID string) ([]*media.Season, error) {
 	container, err := c.getContainer(ctx, fmt.Sprintf("/library/metadata/%s/children", showID), nil)
 	if err != nil {
 		return nil, err
@@ -229,8 +229,8 @@ func (c *Client) GetSeasons(ctx context.Context, showID string) ([]*media.Season
 	return mapSeasons(container.Metadata), nil
 }
 
-// GetEpisodes returns all episodes for a season.
-func (c *Client) GetEpisodes(ctx context.Context, seasonID string) ([]*media.Item, error) {
+// Episodes returns all episodes for a season.
+func (c *Client) Episodes(ctx context.Context, seasonID string) ([]*media.Item, error) {
 	container, err := c.getContainer(ctx, fmt.Sprintf("/library/metadata/%s/children", seasonID), nil)
 	if err != nil {
 		return nil, err
@@ -292,8 +292,8 @@ func (c *Client) MarkUnplayed(ctx context.Context, itemID string) error {
 	return c.scrobble(ctx, "/:/unscrobble", itemID)
 }
 
-// GetPlaylists returns all user playlists.
-func (c *Client) GetPlaylists(ctx context.Context) ([]*media.Playlist, error) {
+// Playlists returns all user playlists.
+func (c *Client) Playlists(ctx context.Context) ([]*media.Playlist, error) {
 	container, err := c.getContainer(ctx, "/playlists", nil)
 	if err != nil {
 		return nil, err
@@ -301,8 +301,8 @@ func (c *Client) GetPlaylists(ctx context.Context) ([]*media.Playlist, error) {
 	return mapPlaylists(container.Metadata), nil
 }
 
-// GetPlaylistItems returns all items in a playlist.
-func (c *Client) GetPlaylistItems(ctx context.Context, playlistID string) ([]*media.Item, error) {
+// PlaylistItems returns all items in a playlist.
+func (c *Client) PlaylistItems(ctx context.Context, playlistID string) ([]*media.Item, error) {
 	container, err := c.getContainer(ctx, fmt.Sprintf("/playlists/%s/items", playlistID), nil)
 	if err != nil {
 		return nil, err

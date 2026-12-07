@@ -76,7 +76,7 @@ func TestRetryPolicy(t *testing.T) {
 	}))
 	ctx := context.Background()
 
-	if _, err := c.GetLibraries(ctx); err == nil {
+	if _, err := c.Libraries(ctx); err == nil {
 		t.Fatal("expected error")
 	}
 	if got := gets.Load(); got != int32(maxRetries+1) {
@@ -130,7 +130,7 @@ func TestDeviceIDInAuthHeader(t *testing.T) {
 		header = r.Header.Get("Authorization")
 		w.Write([]byte(`{"Items":[],"TotalRecordCount":0}`))
 	}))
-	if _, err := c.GetLibraries(context.Background()); err != nil {
+	if _, err := c.Libraries(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{`MediaBrowser `, `DeviceId="dev1"`, `Token="tok"`} {

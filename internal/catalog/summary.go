@@ -15,5 +15,5 @@ func (c *Catalog) Summary(ctx context.Context, itemID string) (string, error) {
 		return "", err
 	}
 	defer finish()
-	return c.summaryBackend.GetSummary(ctx, itemID)
+	return c.summaryBackend.Summary(ctx, itemID)
 }
