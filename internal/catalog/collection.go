@@ -63,7 +63,7 @@ func PlaylistItems(playlistID string) Collection {
 // Key identifies c's collection in the cache and in published states. It
 // leaves out Version, which is not part of the identity.
 func (c Collection) Key() string {
-	return fmt.Sprintf("%d/%q/%q/%q", c.Kind, c.LibraryID, c.ShowID, c.ID)
+	return fmt.Sprintf("%d/%q/%q/%q/%q", c.Kind, c.LibraryType, c.LibraryID, c.ShowID, c.ID)
 }
 
 // Operation deadlines. Library contents paginate, so they get longer.

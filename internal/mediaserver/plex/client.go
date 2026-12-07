@@ -188,18 +188,17 @@ func (c *Client) Libraries(ctx context.Context) ([]media.Library, error) {
 // LibraryItems returns one page of items from a library section.
 // If limit == 0, Plex uses its default page size; catalog drives pagination.
 func (c *Client) LibraryItems(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error) {
+	if libType != media.LibraryMovie && libType != media.LibraryShow {
+		return nil, 0, fmt.Errorf("plex does not support %q libraries", libType)
+	}
 	meta, total, err := c.getLibraryPage(ctx, libID, offset, limit)
 	if err != nil {
 		return nil, 0, err
 	}
-	switch libType {
-	case media.LibraryMovie:
-		return media.ListItems(mapMovies(meta)), total, nil
-	case media.LibraryShow:
+	if libType == media.LibraryShow {
 		return media.ListItems(mapShows(meta)), total, nil
-	default:
-		return nil, 0, fmt.Errorf("plex does not support %q libraries", libType)
 	}
+	return media.ListItems(mapMovies(meta)), total, nil
 }
 
 // LibraryItemCount returns the total item count for a library section
