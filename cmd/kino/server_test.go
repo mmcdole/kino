@@ -1,18 +1,38 @@
-package mediaserver_test
+package main
 
 import (
 	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
+	"github.com/mmcdole/kino/internal/config"
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/mediaserver"
 	"github.com/mmcdole/kino/internal/mediaserver/jellyfin"
 	"github.com/mmcdole/kino/internal/mediaserver/kivo"
 	"github.com/mmcdole/kino/internal/mediaserver/plex"
 )
+
+func TestClientConstructionDoesNotRequireNetwork(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	cfg := &config.Config{}
+	cfg.Server.Type = config.Plex
+	cfg.Server.URL = srv.URL
+	cfg.Server.Token = "token"
+	if _, err := newServer(cfg, nil); err != nil {
+		t.Fatal(err)
+	}
+	if requests.Load() != 0 {
+		t.Fatal("client construction blocked startup on network I/O")
+	}
+}
 
 // Exercise the public backend contract, including non-retried mutations:
 // cancellation during a request must not be reported as an offline server.
@@ -21,7 +41,7 @@ func TestBackendCancellationAndNotFound(t *testing.T) {
 		t.Run(backend, func(t *testing.T) {
 			started := make(chan struct{})
 			release := make(chan struct{})
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Query().Get("key") == "missing" ||
 					r.URL.Path == "/Users/user/PlayedItems/missing" ||
 					r.URL.Path == "/api/v1/works/missing/user-state" {
@@ -36,16 +56,16 @@ func TestBackendCancellationAndNotFound(t *testing.T) {
 			}))
 			defer func() {
 				close(release)
-				server.Close()
+				srv.Close()
 			}()
-			var client mediaserver.Server
+			var client server
 			switch backend {
 			case "plex":
-				client = plex.NewClient(server.URL, "token", "device", nil)
+				client = plex.NewClient(srv.URL, "token", "device", nil)
 			case "jellyfin":
-				client = jellyfin.NewClient(server.URL, "token", "user", "device", nil)
+				client = jellyfin.NewClient(srv.URL, "token", "user", "device", nil)
 			case "kivo":
-				client = kivo.NewClient(server.URL, "token", nil)
+				client = kivo.NewClient(srv.URL, "token", nil)
 			}
 			if err := client.MarkPlayed(context.Background(), "missing"); !errors.Is(err, media.ErrItemNotFound) {
 				t.Fatalf("404: %v", err)

@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/mediaserver/httpx"
+	"github.com/mmcdole/kino/internal/mediaserver"
 )
 
 const (
@@ -26,7 +26,7 @@ type Client struct {
 	baseURL string
 	token   string
 	userID  string
-	api     httpx.Client
+	api     mediaserver.Client
 }
 
 // NewClient creates a new Jellyfin API client
@@ -40,7 +40,7 @@ func NewClient(baseURL, token, userID, deviceID string, logger *slog.Logger) *Cl
 		token:   token,
 		userID:  userID,
 	}
-	c.api = httpx.Client{
+	c.api = mediaserver.Client{
 		Name:    "jellyfin",
 		BaseURL: c.baseURL,
 		HTTP:    &http.Client{Timeout: defaultTimeout},
@@ -56,7 +56,7 @@ func NewClient(baseURL, token, userID, deviceID string, logger *slog.Logger) *Cl
 
 // getJSON performs an idempotent GET and unmarshals the JSON body into dst.
 func (c *Client) getJSON(ctx context.Context, path string, query url.Values, dst any) error {
-	body, err := c.api.Do(ctx, httpx.Request{Method: http.MethodGet, Path: path, Query: query, Retry: true})
+	body, err := c.api.Do(ctx, mediaserver.Request{Method: http.MethodGet, Path: path, Query: query, Retry: true})
 	if err != nil {
 		return err
 	}
@@ -89,7 +89,7 @@ func (c *Client) getLibraryItems(ctx context.Context, libID, itemTypes, fields s
 
 // send performs a mutation with an optional JSON body. It is never retried.
 func (c *Client) send(ctx context.Context, method, path string, query url.Values, body any) ([]byte, error) {
-	r := httpx.Request{Method: method, Path: path, Query: query}
+	r := mediaserver.Request{Method: method, Path: path, Query: query}
 	if body != nil {
 		data, err := json.Marshal(body)
 		if err != nil {

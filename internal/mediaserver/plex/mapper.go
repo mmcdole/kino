@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/mediaserver/normalize"
+	"github.com/mmcdole/kino/internal/mediaserver"
 )
 
 // mapLibraries converts Plex directories to media libraries.
@@ -87,7 +87,7 @@ func mapItem(m metadataItem, kind media.Type) media.Item {
 		ViewOffset:    time.Duration(m.ViewOffset) * time.Millisecond,
 		IsPlayed:      m.ViewCount > 0,
 		Type:          kind,
-		ContentRating: normalize.ContentRating(m.ContentRating),
+		ContentRating: mediaserver.ContentRating(m.ContentRating),
 	}
 	if kind == media.TypeEpisode {
 		item.ShowTitle = m.GrandparentTitle
@@ -109,10 +109,10 @@ func mapItem(m metadataItem, kind media.Type) media.Item {
 		item.Bitrate = version.Bitrate
 		item.Width = version.Width
 		item.Height = version.Height
-		item.VideoCodec = normalize.VideoCodec(version.VideoCodec)
-		item.AudioCodec = normalize.AudioCodec(version.AudioCodec)
+		item.VideoCodec = mediaserver.VideoCodec(version.VideoCodec)
+		item.AudioCodec = mediaserver.AudioCodec(version.AudioCodec)
 		item.AudioChannels = version.AudioChannels
-		item.Container = normalize.Container(version.Container)
+		item.Container = mediaserver.Container(version.Container)
 		if len(version.Part) > 0 {
 			item.FileSize = version.Part[0].Size
 		}
@@ -139,7 +139,7 @@ func mapShows(metadata []metadataItem) []*media.Show {
 			SeasonCount:    m.ChildCount,
 			EpisodeCount:   m.LeafCount,
 			UnwatchedCount: m.LeafCount - m.ViewedLeafCount,
-			ContentRating:  normalize.ContentRating(m.ContentRating),
+			ContentRating:  mediaserver.ContentRating(m.ContentRating),
 		}
 		if show.SortTitle == "" {
 			show.SortTitle = show.Title

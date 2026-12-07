@@ -15,7 +15,6 @@ import (
 
 	"github.com/mmcdole/kino/internal/config"
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/mediaserver"
 	"github.com/mmcdole/kino/internal/mediaserver/jellyfin"
 	"github.com/mmcdole/kino/internal/mediaserver/kivo"
 	"github.com/mmcdole/kino/internal/mediaserver/plex"
@@ -124,7 +123,7 @@ func detectServerWithSpinner(serverURL string) (config.ServerType, error) {
 
 	// Start detection in background
 	go func() {
-		serverType, err := mediaserver.DetectServerType(ctx, serverURL)
+		serverType, err := detectServerType(ctx, serverURL)
 		resultCh <- result{serverType, err}
 	}()
 

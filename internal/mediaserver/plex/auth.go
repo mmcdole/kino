@@ -8,11 +8,25 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/mediaserver/httpx"
+	"github.com/mmcdole/kino/internal/mediaserver"
 )
+
+// Probe reports whether serverURL is a Plex server, using the
+// unauthenticated /identity endpoint.
+func Probe(ctx context.Context, hc *http.Client, serverURL string) error {
+	body, err := mediaserver.Fetch(ctx, hc, strings.TrimRight(serverURL, "/")+"/identity")
+	if err != nil {
+		return err
+	}
+	if _, err := parseIdentity(body); err != nil {
+		return fmt.Errorf("not a Plex server: %w", err)
+	}
+	return nil
+}
 
 // errPINExpired indicates the authentication PIN has expired.
 var errPINExpired = errors.New("authentication PIN has expired")
@@ -25,7 +39,7 @@ const (
 // AuthClient handles Plex authentication
 type AuthClient struct {
 	clientID string
-	api      httpx.Client
+	api      mediaserver.Client
 	logger   *slog.Logger
 }
 
@@ -37,7 +51,7 @@ func NewAuthClient(clientID string, logger *slog.Logger) *AuthClient {
 	id := normalizeClientID(clientID)
 	return &AuthClient{
 		clientID: id,
-		api: httpx.Client{
+		api: mediaserver.Client{
 			Name:    "plex-auth",
 			BaseURL: plexTVBaseURL,
 			HTTP:    &http.Client{Timeout: 30 * time.Second},
@@ -55,7 +69,7 @@ func (a *AuthClient) GetPIN(ctx context.Context) (pin string, id int, err error)
 	query.Set("X-Plex-Product", "Kino")
 	query.Set("X-Plex-Client-Identifier", a.clientID)
 
-	body, err := a.api.Do(ctx, httpx.Request{Method: http.MethodPost, Path: pinEndpoint, Query: query})
+	body, err := a.api.Do(ctx, mediaserver.Request{Method: http.MethodPost, Path: pinEndpoint, Query: query})
 	if err != nil {
 		return "", 0, err
 	}
@@ -72,7 +86,7 @@ func (a *AuthClient) GetPIN(ctx context.Context) (pin string, id int, err error)
 // checkPIN polls for PIN claim status and returns the auth token.
 func (a *AuthClient) checkPIN(ctx context.Context, pinID int) (token string, claimed bool, err error) {
 	path := fmt.Sprintf("%s/%d", pinEndpoint, pinID)
-	body, err := a.api.Do(ctx, httpx.Request{Method: http.MethodGet, Path: path})
+	body, err := a.api.Do(ctx, mediaserver.Request{Method: http.MethodGet, Path: path})
 	if err != nil {
 		if errors.Is(err, media.ErrItemNotFound) {
 			return "", false, errPINExpired

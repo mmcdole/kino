@@ -1,4 +1,4 @@
-package httpx
+package mediaserver
 
 import (
 	"context"

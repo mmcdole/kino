@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/mediaserver/normalize"
+	"github.com/mmcdole/kino/internal/mediaserver"
 )
 
 // mapLibraries converts Jellyfin virtual folders to media libraries.
@@ -91,8 +91,8 @@ func mapItem(item baseItem, kind media.Type, libID string) media.Item {
 		Duration:      ticksToDuration(item.RunTimeTicks),
 		Rating:        item.CommunityRating,
 		Type:          kind,
-		ContentRating: normalize.ContentRating(item.OfficialRating),
-		Container:     normalize.Container(item.Container),
+		ContentRating: mediaserver.ContentRating(item.OfficialRating),
+		Container:     mediaserver.Container(item.Container),
 	}
 	if kind == media.TypeEpisode {
 		mi.ShowTitle = item.SeriesName
@@ -123,7 +123,7 @@ func applyMediaInfo(mi *media.Item, item baseItem) {
 		switch s.Type {
 		case "Video":
 			if mi.VideoCodec == "" {
-				mi.VideoCodec = normalize.VideoCodec(s.Codec)
+				mi.VideoCodec = mediaserver.VideoCodec(s.Codec)
 			}
 			if hasSources && mi.Bitrate == 0 && s.BitRate > 0 {
 				mi.Bitrate = s.BitRate / 1000
@@ -133,7 +133,7 @@ func applyMediaInfo(mi *media.Item, item baseItem) {
 			}
 		case "Audio":
 			if mi.AudioCodec == "" {
-				mi.AudioCodec = normalize.AudioCodec(s.Codec)
+				mi.AudioCodec = mediaserver.AudioCodec(s.Codec)
 				mi.AudioChannels = s.Channels
 			}
 		}
@@ -182,7 +182,7 @@ func mapShow(item baseItem, libID string) media.Show {
 		SeasonCount:   item.ChildCount,
 		EpisodeCount:  item.RecursiveItemCount,
 		Rating:        item.CommunityRating,
-		ContentRating: normalize.ContentRating(item.OfficialRating),
+		ContentRating: mediaserver.ContentRating(item.OfficialRating),
 	}
 	if show.SortTitle == "" {
 		show.SortTitle = show.Title

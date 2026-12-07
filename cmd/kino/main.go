@@ -13,7 +13,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/config"
-	"github.com/mmcdole/kino/internal/mediaserver"
 	"github.com/mmcdole/kino/internal/player"
 	"github.com/mmcdole/kino/internal/search"
 	"github.com/mmcdole/kino/internal/tui"
@@ -131,7 +130,7 @@ func run() error {
 // app is a configured server client with its catalog and player.
 type app struct {
 	cfg      *config.Config
-	client   mediaserver.Server
+	client   server
 	catalog  *catalog.Catalog
 	playback *player.Player
 	cancel   context.CancelFunc
@@ -139,7 +138,7 @@ type app struct {
 
 // newApp connects the configured server to the catalog and player.
 func newApp(cfg *config.Config, logger *slog.Logger) (*app, error) {
-	client, err := mediaserver.New(cfg, logger)
+	client, err := newServer(cfg, logger)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create media client: %w", err)
 	}
@@ -193,7 +192,7 @@ func runPlaySession() error {
 	slog.SetDefault(logger)
 	logger = logger.With("component", "play-session")
 
-	client, err := mediaserver.New(cfg, logger)
+	client, err := newServer(cfg, logger)
 	if err != nil {
 		fmt.Println("error " + strings.ReplaceAll(err.Error(), "\n", " "))
 		return err

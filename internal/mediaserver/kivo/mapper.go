@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/mediaserver/normalize"
+	"github.com/mmcdole/kino/internal/mediaserver"
 )
 
 // libraryType maps a Kivo library kind to kino's. Audiobooks libraries (books
@@ -43,7 +43,7 @@ func mapItem(w work, libID string) *media.Item {
 		Year:          w.Year,
 		Duration:      millis(w.DurationMs),
 		Rating:        w.CommunityRating,
-		ContentRating: normalize.ContentRating(w.ContentRating),
+		ContentRating: mediaserver.ContentRating(w.ContentRating),
 		Type:          media.TypeMovie,
 	}
 	if !w.AddedAt.IsZero() {
@@ -74,7 +74,7 @@ func mapShow(w work, libID string) *media.Show {
 		LibraryID:     libID,
 		Year:          w.Year,
 		Rating:        w.CommunityRating,
-		ContentRating: normalize.ContentRating(w.ContentRating),
+		ContentRating: mediaserver.ContentRating(w.ContentRating),
 	}
 	if !w.AddedAt.IsZero() {
 		show.AddedAt = w.AddedAt.Unix()

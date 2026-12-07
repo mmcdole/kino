@@ -11,13 +11,13 @@ import (
 	"time"
 
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/mediaserver/httpx"
+	"github.com/mmcdole/kino/internal/mediaserver"
 )
 
 // Probe reports whether serverURL is a Kivo server, using the
 // unauthenticated GET /api/v1/server.
 func Probe(ctx context.Context, hc *http.Client, serverURL string) error {
-	body, err := httpx.Fetch(ctx, hc, strings.TrimRight(serverURL, "/")+apiPrefix+"/server")
+	body, err := mediaserver.Fetch(ctx, hc, strings.TrimRight(serverURL, "/")+apiPrefix+"/server")
 	if err != nil {
 		return err
 	}
@@ -48,7 +48,7 @@ var errDeviceCodeExpired = errors.New("the sign-in code expired before it was ap
 
 // AuthClient signs a device in by code.
 type AuthClient struct {
-	api httpx.Client
+	api mediaserver.Client
 }
 
 // NewAuthClient returns a client for signing in to the server at baseURL.
@@ -56,8 +56,8 @@ func NewAuthClient(baseURL string, logger *slog.Logger) *AuthClient {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &AuthClient{api: httpx.Client{
-		Name:    "kivo",
+	return &AuthClient{api: mediaserver.Client{
+		Name:    "kivo-auth",
 		BaseURL: strings.TrimRight(baseURL, "/") + apiPrefix,
 		HTTP:    &http.Client{Timeout: 30 * time.Second},
 		Logger:  logger,
@@ -72,7 +72,7 @@ func (a *AuthClient) StartDeviceCode(ctx context.Context, name, clientID string)
 	if err != nil {
 		return DeviceCode{}, err
 	}
-	body, err := a.api.Do(ctx, httpx.Request{Method: http.MethodPost, Path: "/device-codes", Body: data})
+	body, err := a.api.Do(ctx, mediaserver.Request{Method: http.MethodPost, Path: "/device-codes", Body: data})
 	if err != nil {
 		return DeviceCode{}, err
 	}
@@ -119,8 +119,8 @@ func (a *AuthClient) WaitForDeviceCode(ctx context.Context, dc DeviceCode) (*med
 // poll returns the session token once the code is approved, "" while it
 // waits.
 func (a *AuthClient) poll(ctx context.Context, data []byte) (string, error) {
-	body, err := a.api.Do(ctx, httpx.Request{Method: http.MethodPost, Path: "/device-codes/poll", Body: data})
-	var se *httpx.StatusError
+	body, err := a.api.Do(ctx, mediaserver.Request{Method: http.MethodPost, Path: "/device-codes/poll", Body: data})
+	var se *mediaserver.StatusError
 	switch {
 	case errors.As(err, &se) && se.Status == http.StatusForbidden:
 		return "", errDeviceCodeDenied
@@ -144,7 +144,7 @@ func (a *AuthClient) poll(ctx context.Context, data []byte) (string, error) {
 func (a *AuthClient) credentials(ctx context.Context, token string) (*media.Credentials, error) {
 	api := a.api
 	api.Header = func(h http.Header) { h.Set("Authorization", "Bearer "+token) }
-	body, err := api.Do(ctx, httpx.Request{Method: http.MethodGet, Path: "/users/me"})
+	body, err := api.Do(ctx, mediaserver.Request{Method: http.MethodGet, Path: "/users/me"})
 	if err != nil {
 		return nil, err
 	}

@@ -11,8 +11,25 @@ import (
 	"time"
 
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/mediaserver/httpx"
+	"github.com/mmcdole/kino/internal/mediaserver"
 )
+
+// Probe reports whether serverURL is a Jellyfin server, using the
+// unauthenticated /System/Info/Public endpoint.
+func Probe(ctx context.Context, hc *http.Client, serverURL string) error {
+	body, err := mediaserver.Fetch(ctx, hc, strings.TrimRight(serverURL, "/")+"/System/Info/Public")
+	if err != nil {
+		return err
+	}
+	var info systemInfo
+	if err := json.Unmarshal(body, &info); err != nil {
+		return fmt.Errorf("failed to parse response: %w", err)
+	}
+	if !strings.Contains(strings.ToLower(info.ProductName), "jellyfin") {
+		return fmt.Errorf("not a Jellyfin server (ProductName: %s)", info.ProductName)
+	}
+	return nil
+}
 
 const (
 	authTimeout = 30 * time.Second
@@ -33,7 +50,7 @@ func Authenticate(ctx context.Context, serverURL, deviceID, username, password s
 		return nil, fmt.Errorf("failed to marshal request: %w", err)
 	}
 
-	api := httpx.Client{
+	api := mediaserver.Client{
 		Name:    "jellyfin-auth",
 		BaseURL: strings.TrimRight(serverURL, "/"),
 		HTTP:    &http.Client{Timeout: authTimeout},
@@ -42,7 +59,7 @@ func Authenticate(ctx context.Context, serverURL, deviceID, username, password s
 		},
 		Logger: logger,
 	}
-	respBody, err := api.Do(ctx, httpx.Request{
+	respBody, err := api.Do(ctx, mediaserver.Request{
 		Method: http.MethodPost,
 		Path:   "/Users/AuthenticateByName",
 		Body:   bodyBytes,

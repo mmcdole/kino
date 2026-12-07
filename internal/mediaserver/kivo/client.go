@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/mediaserver/httpx"
+	"github.com/mmcdole/kino/internal/mediaserver"
 )
 
 const (
@@ -27,7 +27,7 @@ const (
 // Client talks to one Kivo server as one user.
 type Client struct {
 	baseURL string
-	api     httpx.Client
+	api     mediaserver.Client
 	logger  *slog.Logger
 
 	// totals remembers each library's work count from its first page; Kivo
@@ -46,7 +46,7 @@ func NewClient(baseURL, token string, logger *slog.Logger) *Client {
 		logger:  logger,
 		totals:  make(map[string]int),
 	}
-	c.api = httpx.Client{
+	c.api = mediaserver.Client{
 		Name:    "kivo",
 		BaseURL: c.baseURL + apiPrefix,
 		HTTP:    &http.Client{Timeout: defaultTimeout},
@@ -62,7 +62,7 @@ func NewClient(baseURL, token string, logger *slog.Logger) *Client {
 
 // get performs an idempotent request, retried on transient failures.
 func (c *Client) get(ctx context.Context, path string, query url.Values, out any) error {
-	body, err := c.api.Do(ctx, httpx.Request{Method: http.MethodGet, Path: path, Query: query, Retry: true})
+	body, err := c.api.Do(ctx, mediaserver.Request{Method: http.MethodGet, Path: path, Query: query, Retry: true})
 	if err != nil {
 		return problemError(err)
 	}
@@ -83,7 +83,7 @@ func (c *Client) doJSON(ctx context.Context, method, path string, retry bool, in
 	if err != nil {
 		return fmt.Errorf("failed to marshal request: %w", err)
 	}
-	body, err := c.api.Do(ctx, httpx.Request{Method: method, Path: path, Body: data, Retry: retry})
+	body, err := c.api.Do(ctx, mediaserver.Request{Method: method, Path: path, Body: data, Retry: retry})
 	if err != nil {
 		return problemError(err)
 	}
@@ -234,7 +234,7 @@ func (c *Client) setPlayed(ctx context.Context, itemID string, played bool) erro
 
 // decodeProblem returns the problem document in err's response, if any.
 func decodeProblem(err error) (problem, bool) {
-	var se *httpx.StatusError
+	var se *mediaserver.StatusError
 	if !errors.As(err, &se) {
 		return problem{}, false
 	}

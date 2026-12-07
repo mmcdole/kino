@@ -1,5 +1,4 @@
-// Package normalize turns backend media metadata into consistent display values.
-package normalize
+package mediaserver
 
 import "strings"
 

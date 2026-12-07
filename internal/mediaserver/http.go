@@ -1,6 +1,6 @@
-// Package httpx is the HTTP transport shared by the media server backends.
-// It owns retries and the mapping from transport failures to the media package errors.
-package httpx
+// Package mediaserver provides the shared HTTP transport and metadata
+// normalizers used by the Plex, Jellyfin, and Kivo backend adapters.
+package mediaserver
 
 import (
 	"bytes"

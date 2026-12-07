@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/mediaserver/httpx"
+	"github.com/mmcdole/kino/internal/mediaserver"
 )
 
 const (
@@ -41,7 +41,7 @@ type Client struct {
 	token             string
 	identityMu        sync.Mutex
 	machineIdentifier string // resolved lazily by playlist writes
-	api               httpx.Client
+	api               mediaserver.Client
 	logger            *slog.Logger
 }
 
@@ -55,7 +55,7 @@ func NewClient(baseURL, token, clientID string, logger *slog.Logger) *Client {
 		token:   token,
 		logger:  logger,
 	}
-	c.api = httpx.Client{
+	c.api = mediaserver.Client{
 		Name:       "plex",
 		BaseURL:    c.baseURL,
 		HTTP:       &http.Client{Timeout: defaultTimeout},
@@ -132,12 +132,12 @@ func plexHeaders(clientID, token string) func(http.Header) {
 
 // get performs an idempotent request, retried on transient failures.
 func (c *Client) get(ctx context.Context, path string, query url.Values) ([]byte, error) {
-	return c.api.Do(ctx, httpx.Request{Method: http.MethodGet, Path: path, Query: query, Retry: true})
+	return c.api.Do(ctx, mediaserver.Request{Method: http.MethodGet, Path: path, Query: query, Retry: true})
 }
 
 // send performs a mutation. It is never retried.
 func (c *Client) send(ctx context.Context, method, path string, query url.Values) ([]byte, error) {
-	return c.api.Do(ctx, httpx.Request{Method: method, Path: path, Query: query})
+	return c.api.Do(ctx, mediaserver.Request{Method: method, Path: path, Query: query})
 }
 
 // parseResponse parses a JSON response into mediaContainer.
