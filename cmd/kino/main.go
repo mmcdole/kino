@@ -134,6 +134,14 @@ type app struct {
 	cancel   context.CancelFunc
 }
 
+func playerOptions(cfg *config.Config) player.Options {
+	return player.Options{
+		Command:  cfg.Player.Command,
+		Args:     cfg.Player.Args,
+		SeekFlag: cfg.Player.StartFlag,
+	}
+}
+
 // newApp connects the configured server to the catalog and player.
 func newApp(cfg *config.Config, logger *slog.Logger) (*app, error) {
 	client, err := newServer(cfg, logger)
@@ -144,7 +152,7 @@ func newApp(cfg *config.Config, logger *slog.Logger) (*app, error) {
 	return &app{
 		cfg:      cfg,
 		catalog:  catalog.New(ctx, client, catalog.CacheDir(cfg.Server.URL, cfg.Server.UserID)),
-		playback: player.New(cfg.Player.Command, cfg.Player.Args, cfg.Player.StartFlag, client, logger),
+		playback: player.New(playerOptions(cfg), client, logger),
 		cancel:   cancel,
 	}, nil
 }
@@ -186,6 +194,6 @@ func runPlaySession() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	playback := player.New(cfg.Player.Command, cfg.Player.Args, cfg.Player.StartFlag, client, logger)
+	playback := player.New(playerOptions(cfg), client, logger)
 	return playback.RunSession(ctx, os.Stdin, os.Stdout)
 }

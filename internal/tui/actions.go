@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mmcdole/kino/internal/catalog"
@@ -52,7 +53,7 @@ func (m *Model) beginDeletePlaylist(playlistID string) tea.Cmd {
 	})
 }
 
-func (m *Model) beginPlayback(item media.Item, resume bool) tea.Cmd {
+func (m *Model) beginPlayback(item media.Item, at time.Duration) tea.Cmd {
 	owner := "playback:" + item.ID
 	if _, pending := m.requests.active[owner]; pending {
 		return nil
@@ -60,7 +61,7 @@ func (m *Model) beginPlayback(item media.Item, resume bool) tea.Cmd {
 	req := m.requests.beginAction(owner)
 	return tea.Batch(
 		m.notify(noticeInfo, "Launching: "+item.Title),
-		playCmd(m.playback, req, item, resume),
+		playCmd(m.playback, req, item, at),
 	)
 }
 

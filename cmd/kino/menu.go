@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
@@ -194,14 +195,14 @@ func chooseFrom(ctx context.Context, a *app, entries []menu.Entry, line string, 
 	if err != nil {
 		return err
 	}
-	resume := item.ShouldResume()
+	var at time.Duration
+	if item.ShouldResume() {
+		at = item.ViewOffset
+	}
 	if asURL {
-		return printStream(ctx, a, item, resume)
+		return printStream(ctx, a, item, at)
 	}
-	if resume {
-		return a.playback.Resume(ctx, *item)
-	}
-	return a.playback.Play(ctx, *item)
+	return a.playback.Play(ctx, *item, at)
 }
 
 // playable is the item to play for an entry, with current watch state: the
@@ -282,8 +283,8 @@ func loadEpisodes(ctx context.Context, a *app, lib media.Library, show *media.Sh
 // printStream starts a play and prints its URLs, one per part. Nothing
 // reports progress for it: a Kivo play stays open while the player keeps
 // fetching, and expires two minutes after it stops.
-func printStream(ctx context.Context, a *app, item *media.Item, resume bool) error {
-	urls, err := a.playback.StreamURLs(ctx, *item, resume)
+func printStream(ctx context.Context, a *app, item *media.Item, at time.Duration) error {
+	urls, err := a.playback.StreamURLs(ctx, *item, at)
 	if err != nil {
 		return err
 	}

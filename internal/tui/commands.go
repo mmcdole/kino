@@ -80,14 +80,9 @@ func writeCmd(req request, successText, deletedPlaylist string, fn func(context.
 }
 
 // playCmd resolves an item's stream and hands it to the player.
-func playCmd(playback Playback, req request, item media.Item, resume bool) tea.Cmd {
+func playCmd(playback Playback, req request, item media.Item, at time.Duration) tea.Cmd {
 	return func() tea.Msg {
-		var err error
-		if resume {
-			err = playback.Resume(req.ctx, item)
-		} else {
-			err = playback.Play(req.ctx, item)
-		}
+		err := playback.Play(req.ctx, item, at)
 		return actionMsg{Request: req, Item: item, Playback: true, Err: err}
 	}
 }

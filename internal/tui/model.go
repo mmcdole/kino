@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mmcdole/kino/internal/catalog"
@@ -23,10 +24,9 @@ type Catalog interface {
 	Summary(context.Context, string) (string, error)
 }
 
-// Playback opens a media item in an external player.
+// Playback opens a media item in an external player starting at offset at.
 type Playback interface {
-	Play(context.Context, media.Item) error
-	Resume(context.Context, media.Item) error
+	Play(ctx context.Context, item media.Item, at time.Duration) error
 }
 
 // Options are the user's display preferences and server capabilities.

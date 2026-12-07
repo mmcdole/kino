@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"time"
+
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mmcdole/kino/internal/catalog"
 )
@@ -149,7 +151,11 @@ func (m *Model) handleOpen() tea.Cmd {
 		return m.drillSelected()
 	}
 	if item := top.selectedMediaItem(); item != nil {
-		return m.beginPlayback(*item, item.ShouldResume())
+		var at time.Duration
+		if item.ShouldResume() {
+			at = item.ViewOffset
+		}
+		return m.beginPlayback(*item, at)
 	}
 	return nil
 }
@@ -232,7 +238,7 @@ func (m *Model) handlePlay() tea.Cmd {
 	if item == nil {
 		return m.notAvailableHere("Play (p)")
 	}
-	return m.beginPlayback(*item, false)
+	return m.beginPlayback(*item, 0)
 }
 
 // notAvailableHere emits a short status explaining that a key does nothing

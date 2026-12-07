@@ -31,6 +31,15 @@ const SessionCommand = "play-session"
 // player is playing.
 const readyWait = 10 * time.Second
 
+// Options configures the external player command. An empty Command
+// auto-detects an installed player. SeekFlag overrides the known resume flag
+// for Command (e.g. "--start=%d").
+type Options struct {
+	Command  string
+	Args     []string
+	SeekFlag string
+}
+
 // Player starts an item's play and opens it in an external player.
 type Player struct {
 	launcher *launcher
@@ -38,15 +47,13 @@ type Player struct {
 	logger   *slog.Logger
 }
 
-// New returns a Player that launches command with args, or detects an
-// installed player when command is empty. seekFlag overrides the known
-// resume flag for command (e.g. "--start=%d").
-func New(command string, args []string, seekFlag string, starter Starter, logger *slog.Logger) *Player {
+// New returns a Player using opts to launch media started via starter.
+func New(opts Options, starter Starter, logger *slog.Logger) *Player {
 	if logger == nil {
 		logger = slog.Default()
 	}
 	return &Player{
-		launcher: newLauncher(command, args, seekFlag, logger),
+		launcher: newLauncher(opts.Command, opts.Args, opts.SeekFlag, logger),
 		starter:  starter,
 		logger:   logger,
 	}
@@ -54,45 +61,13 @@ func New(command string, args []string, seekFlag string, starter Starter, logger
 
 const startTimeout = 15 * time.Second
 
-// Play starts playback of a media item from the beginning.
-func (p *Player) Play(ctx context.Context, item media.Item) error {
-	return p.playItem(ctx, item, 0)
-}
-
-// Resume starts playback from the saved position.
-func (p *Player) Resume(ctx context.Context, item media.Item) error {
-	return p.playItem(ctx, item, item.ViewOffset)
-}
-
-// StreamURLs starts a play for item and returns its part URLs without
-// launching a player or reporting progress.
-func (p *Player) StreamURLs(ctx context.Context, item media.Item, resume bool) ([]string, error) {
-	var at time.Duration
-	if resume {
-		at = item.ViewOffset
-	}
+// Play starts playback of item at offset at (0 starts from the beginning).
+// A play the server keeps is handed to a session process, which outlives kino
+// as the player does.
+func (p *Player) Play(ctx context.Context, item media.Item, at time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
-	stream, err := p.starter.StartPlay(ctx, item.ID, at, true)
-	if err != nil {
-		return nil, err
-	}
-	if len(stream.Parts) == 0 {
-		return nil, media.ErrItemNotFound
-	}
-	urls := make([]string, len(stream.Parts))
-	for i, part := range stream.Parts {
-		urls[i] = part.URL
-	}
-	return urls, nil
-}
-
-// playItem starts the play and launches the player. A play the server keeps
-// is handed to a session process, which outlives kino as the player does.
-func (p *Player) playItem(ctx context.Context, item media.Item, offset time.Duration) error {
-	ctx, cancel := context.WithTimeout(ctx, startTimeout)
-	defer cancel()
-	stream, err := p.starter.StartPlay(ctx, item.ID, offset, p.launcher.playsHLS(ctx))
+	stream, err := p.starter.StartPlay(ctx, item.ID, at, p.launcher.playsHLS(ctx))
 	if err != nil {
 		p.logger.Error("failed to start play", "error", err, "itemID", item.ID)
 		return err
@@ -124,6 +99,25 @@ func (p *Player) playItem(ctx context.Context, item media.Item, offset time.Dura
 		return err
 	}
 	return nil
+}
+
+// StreamURLs starts a play for item at offset at and returns its part URLs
+// without launching a player or reporting progress.
+func (p *Player) StreamURLs(ctx context.Context, item media.Item, at time.Duration) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	stream, err := p.starter.StartPlay(ctx, item.ID, at, true)
+	if err != nil {
+		return nil, err
+	}
+	if len(stream.Parts) == 0 {
+		return nil, media.ErrItemNotFound
+	}
+	urls := make([]string, len(stream.Parts))
+	for i, part := range stream.Parts {
+		urls[i] = part.URL
+	}
+	return urls, nil
 }
 
 // spawnSession starts `kino play-session` with stream on its stdin and waits
