@@ -59,7 +59,7 @@ func BenchmarkSearch10kTitles(b *testing.B) {
 		title := fmt.Sprintf("%s %s %s %d", words[i%len(words)], words[(i*3+7)%len(words)], words[(i*5+11)%len(words)], i)
 		items[i] = &media.Item{ID: fmt.Sprintf("m%d", i), Title: title, Type: media.TypeMovie}
 	}
-	ix.ReplaceLibrary("movies", 1, items)
+	ix.ReplaceLibrary("movies", items)
 	libs := []media.Library{{ID: "movies"}}
 
 	for _, query := range []string{"incpetion", "robot dark", "mrrbt", "a"} {

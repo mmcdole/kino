@@ -22,9 +22,8 @@ type Result struct {
 }
 
 type indexedLibrary struct {
-	revision uint64
-	items    []Entry
-	titles   []preparedTitle
+	items  []Entry
+	titles []preparedTitle
 }
 
 // Index holds pre-tokenized titles for loaded libraries.
@@ -35,16 +34,11 @@ type Index struct {
 // NewIndex returns an empty index.
 func NewIndex() *Index { return &Index{libraries: make(map[string]indexedLibrary)} }
 
-// ReplaceLibrary indexes a library's items unless a newer revision is already
-// indexed.
-func (ix *Index) ReplaceLibrary(id string, revision uint64, items []media.ListItem) {
-	if old, exists := ix.libraries[id]; exists && old.revision >= revision {
-		return
-	}
+// ReplaceLibrary indexes a library's items.
+func (ix *Index) ReplaceLibrary(id string, items []media.ListItem) {
 	entry := indexedLibrary{
-		revision: revision,
-		items:    make([]Entry, 0, len(items)),
-		titles:   make([]preparedTitle, 0, len(items)),
+		items:  make([]Entry, 0, len(items)),
+		titles: make([]preparedTitle, 0, len(items)),
 	}
 	for _, item := range items {
 		var kind media.Type

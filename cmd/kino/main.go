@@ -88,7 +88,6 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	defer a.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	cat, playback := a.catalog, a.playback
@@ -116,9 +115,8 @@ func run() error {
 	}
 
 	cancel()
-	a.Close()
 	if final, ok := result.(*tui.Model); ok && final.LoggedOut() {
-		if err := catalog.ClearCache(); err != nil {
+		if err := a.catalog.ClearCache(); err != nil {
 			return err
 		}
 	}
@@ -131,7 +129,6 @@ type app struct {
 	cfg      *config.Config
 	catalog  *catalog.Catalog
 	playback *player.Player
-	cancel   context.CancelFunc
 }
 
 func playerOptions(cfg *config.Config) player.Options {
@@ -148,12 +145,10 @@ func newApp(cfg *config.Config, logger *slog.Logger) (*app, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to create media client: %w", err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
 	return &app{
 		cfg:      cfg,
-		catalog:  catalog.New(ctx, client, catalog.CacheDir(cfg.Server.URL, cfg.Server.UserID)),
+		catalog:  catalog.New(client, catalog.CacheDir(cfg.Server.URL, cfg.Server.UserID)),
 		playback: player.New(playerOptions(cfg), client, logger),
-		cancel:   cancel,
 	}, nil
 }
 
@@ -168,12 +163,6 @@ func openApp() (*app, error) {
 		return nil, fmt.Errorf("not signed in: run kino once to set up a server")
 	}
 	return newApp(cfg, logger)
-}
-
-// Close stops the catalog's work. Closing twice is safe.
-func (a *app) Close() {
-	a.cancel()
-	a.catalog.Close()
 }
 
 // runPlaySession follows one play the TUI started, from the player's launch

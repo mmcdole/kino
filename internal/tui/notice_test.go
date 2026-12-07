@@ -72,15 +72,18 @@ func TestAllOperationErrorsUseAuthenticationAlert(t *testing.T) {
 	for _, kind := range []string{"browse", "mutation", "playback", "modal"} {
 		t.Run(kind, func(t *testing.T) {
 			m := testModel(t)
-			req := m.requests.begin(kind)
 			var msg tea.Msg
 			switch kind {
 			case "browse":
-				msg = loadDoneMsg{Request: req, Err: media.ErrAuthFailed}
+				m.libraryColumn().loadID = 1
+				msg = librariesLoadedMsg{loadID: 1, err: media.ErrAuthFailed}
 			case "modal":
-				msg = playlistModalDataMsg{Request: req, Err: media.ErrAuthFailed}
+				m.modalSeq = 1
+				msg = playlistModalDataMsg{seq: 1, err: media.ErrAuthFailed}
+			case "playback":
+				msg = playbackMsg{pendingKey: "play:1", err: media.ErrAuthFailed}
 			default:
-				msg = actionMsg{Request: req, Playback: kind == "playback", Err: media.ErrAuthFailed}
+				msg = watchedMsg{pendingKey: "watch:1", err: media.ErrAuthFailed}
 			}
 			m = updateModel(m, msg)
 			if m.notice.Kind != noticeAlert || m.notice.Text != authFailedStatusMsg {

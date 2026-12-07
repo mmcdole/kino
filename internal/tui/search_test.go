@@ -16,15 +16,15 @@ import (
 
 func TestGlobalSearchTypingUpdatesImmediatelyAndStaysAnchored(t *testing.T) {
 	m := updateModel(testModel(t), tea.WindowSizeMsg{Width: 120, Height: 40})
-	r := catalog.Library(m.libraries[0])
+	lib := m.libraries[0]
 	items := make([]media.ListItem, 15)
 	for i := range items {
 		title := fmt.Sprintf("Movie %02d", i)
 		items[i] = &media.Item{ID: title, Title: title, Type: media.TypeMovie}
 	}
-	st := state(r, 1)
-	st.Items = items
-	m = publish(m, st)
+	st := m.statusFor(lib.ID)
+	st.loadID = 1
+	m = updateModel(m, libraryLoadedMsg{libID: lib.ID, loadID: 1, items: items})
 
 	m.openSearch()
 	position := func() int { return strings.Index(ansi.Strip(m.View()), "Global Search") }
@@ -42,13 +42,16 @@ func TestGlobalSearchTypingUpdatesImmediatelyAndStaysAnchored(t *testing.T) {
 		t.Fatalf("expected immediate results, got count=%d", len(m.searchModal.results))
 	}
 
-	// Background snapshot arrival updates an open search in place.
-	updated := state(r, 2)
-	updated.Items = []media.ListItem{&media.Item{ID: "mv", Title: "Movie Updated", Type: media.TypeMovie}}
-	m = publish(m, updated)
+	// Background load arrival updates an open search in place.
+	st.loadID = 2
+	m = updateModel(m, libraryLoadedMsg{
+		libID:  lib.ID,
+		loadID: 2,
+		items:  []media.ListItem{&media.Item{ID: "mv", Title: "Movie Updated", Type: media.TypeMovie}},
+	})
 	assertStable()
 	if !strings.Contains(ansi.Strip(m.View()), "Movie Updated") {
-		t.Fatal("open search did not refresh when library snapshot arrived")
+		t.Fatal("open search did not refresh when library load arrived")
 	}
 
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyCtrlU})
@@ -63,52 +66,56 @@ func TestGlobalSearchTypingUpdatesImmediatelyAndStaysAnchored(t *testing.T) {
 	}
 }
 
-// A search result in a library whose snapshot is cached and fresh must still
-// be selected: the catalog answers from cache without publishing a new state.
 func TestSearchNavigationCompletesFromFreshCache(t *testing.T) {
-	m := testModel(t)
-	backend := &browsingBackend{
-		movies: []*media.Item{
-			{ID: "first", Title: "First"},
-			{ID: "target", Title: "Prince of Darkness"},
+	b := &stubBackend{
+		libraries: []media.Library{{ID: "a", Name: "Movies", Type: media.LibraryMovie}},
+		items: map[string][]media.ListItem{
+			"a": {
+				&media.Item{ID: "first", Title: "First", Type: media.TypeMovie},
+				&media.Item{ID: "target", Title: "Prince of Darkness", Type: media.TypeMovie},
+			},
 		},
 	}
-	svc := catalog.New(context.Background(), backend, "")
-	defer svc.Close()
-	m.catalog = svc
-	r := catalog.Library(m.libraries[0])
-	// Background sync has already published the library's fresh state.
-	m = await(t, m, svc, start(m.loadCollection(r, catalog.UseCache, true)))
+	cat := catalog.New(b, "")
+	m := New(context.Background(), cat, &stubPlayback{}, Options{})
+	t.Cleanup(m.cancel)
+	m.setLibraries(b.libraries)
 
-	entry := search.Entry{Item: &media.Item{ID: "target", Title: "Prince of Darkness"}, LibraryID: r.LibraryID, Type: media.TypeMovie}
-	m = await(t, m, svc, start(m.navigateToSearchResult(entry)))
-	if backend.movieCalls.Load() != 1 {
-		t.Fatalf("expected fresh cache hit without a second fetch, got %d calls", backend.movieCalls.Load())
+	// Warm the cache via background load.
+	runCmd(m, m.loadLibrary(b.libraries[0], false, false))
+
+	entry := search.Entry{Item: &media.Item{ID: "target", Title: "Prince of Darkness"}, LibraryID: "a", Type: media.TypeMovie}
+	runCmd(m, m.navigateToSearchResult(entry))
+
+	if b.itemCalls.Load() != 1 {
+		t.Fatalf("expected fresh cache hit without a second fetch, got %d calls", b.itemCalls.Load())
 	}
 	if m.pendingSelect != nil {
-		t.Fatal("navigation still waiting for a state the catalog never publishes")
+		t.Fatal("navigation still waiting after cached selection")
 	}
 	if got := m.topColumn().selectedMediaItem(); got == nil || got.ID != "target" {
 		t.Fatalf("search result not selected: %+v", got)
 	}
 }
 
-// A show search result is selected in its library and then opened.
 func TestSearchNavigationOpensShow(t *testing.T) {
 	m := testModel(t)
-	r := catalog.Library(m.libraries[0])
-	entry := search.Entry{Item: &media.Show{ID: "show", Title: "Show"}, LibraryID: r.LibraryID, Type: media.TypeShow}
+	lib := m.libraries[0]
+	entry := search.Entry{Item: &media.Show{ID: "show", Title: "Show"}, LibraryID: lib.ID, Type: media.TypeShow}
 	m.navigateToSearchResult(entry)
 
-	st := state(r, 1)
-	st.Items = []media.ListItem{&media.Show{ID: "other", Title: "Other"}, &media.Show{ID: "show", Title: "Show"}}
-	m = publish(m, st)
+	st := m.statusFor(lib.ID)
+	m = updateModel(m, libraryLoadedMsg{
+		libID:  lib.ID,
+		loadID: st.loadID,
+		items:  []media.ListItem{&media.Show{ID: "other", Title: "Other"}, &media.Show{ID: "show", Title: "Show"}},
+	})
 	if m.pendingSelect != nil {
 		t.Fatal("selection still pending after its content arrived")
 	}
-	seasons, ok := m.topCollection()
-	if !ok || seasons.Kind != catalog.KindSeasons || seasons.ShowID != "show" {
-		t.Fatalf("show not opened: %+v", seasons)
+	top := m.topColumn()
+	if top == nil || top.kind != colSeasons || top.id != "show" {
+		t.Fatalf("show not opened: %+v", top)
 	}
 }
 

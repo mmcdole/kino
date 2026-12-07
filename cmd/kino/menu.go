@@ -63,7 +63,6 @@ func runMenuCommand(name string, args []string) error {
 	if err != nil {
 		return err
 	}
-	defer a.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -136,41 +135,37 @@ func writeLabels(w io.Writer, entries []menu.Entry) error {
 // Only what was never cached, or everything with refresh, comes from the
 // server; kino's own browsing keeps the cache current.
 func listEntries(ctx context.Context, a *app, refresh bool) ([]menu.Entry, error) {
-	libs, err := a.load(ctx, catalog.Libraries(), refresh)
+	libs, err := a.libraries(ctx, refresh)
 	if err != nil {
 		return nil, fmt.Errorf("loading libraries: %w", err)
 	}
 	var libraries []menu.Library
-	for _, item := range libs {
-		lib, ok := item.(*media.Library)
-		if !ok {
-			continue
-		}
-		items, err := a.load(ctx, catalog.Library(*lib), refresh)
+	for _, lib := range libs {
+		items, err := a.libraryItems(ctx, lib, refresh)
 		if err != nil {
 			return nil, fmt.Errorf("loading %s: %w", lib.Name, err)
 		}
-		libraries = append(libraries, menu.Library{Library: *lib, Items: items})
+		libraries = append(libraries, menu.Library{Library: lib, Items: items})
 	}
 	return menu.Entries(libraries), nil
 }
 
-// load returns col's cached items when there are any, else asks the server.
-func (a *app) load(ctx context.Context, col catalog.Collection, refresh bool) ([]media.ListItem, error) {
+func (a *app) libraries(ctx context.Context, refresh bool) ([]media.Library, error) {
 	if !refresh {
-		if items, ok := a.catalog.Cached(col); ok {
+		if libs, ok := a.catalog.CachedLibraries(); ok {
+			return libs, nil
+		}
+	}
+	return a.catalog.Libraries(ctx, refresh)
+}
+
+func (a *app) libraryItems(ctx context.Context, lib media.Library, refresh bool) ([]media.ListItem, error) {
+	if !refresh {
+		if items, ok := a.catalog.CachedLibraryItems(lib.ID); ok {
 			return items, nil
 		}
 	}
-	policy := catalog.Revalidate
-	if refresh {
-		policy = catalog.Refresh
-	}
-	res, err := a.catalog.Load(ctx, col, policy)
-	if err != nil && len(res.Items) == 0 {
-		return nil, err
-	}
-	return res.Items, nil
+	return a.catalog.LibraryItems(ctx, lib, catalog.FetchOptions{Force: refresh})
 }
 
 func choose(ctx context.Context, a *app, line string, asURL, refresh bool) error {
@@ -210,12 +205,12 @@ func chooseFrom(ctx context.Context, a *app, entries []menu.Entry, line string, 
 func playable(ctx context.Context, a *app, entry menu.Entry, launcher []string) (*media.Item, error) {
 	switch v := entry.Item.(type) {
 	case *media.Item:
-		// The menu came from the cache; the resume point must not. UseCache
+		// The menu came from the cache; the resume point must not. A fetch
 		// trusts a library fetched in the last few minutes and otherwise
 		// fetches it again.
-		res, err := a.catalog.Load(ctx, catalog.Library(entry.Library), catalog.UseCache)
+		items, err := a.catalog.LibraryItems(ctx, entry.Library, catalog.FetchOptions{})
 		if err == nil {
-			for _, item := range res.Items {
+			for _, item := range items {
 				if fresh, ok := item.(*media.Item); ok && fresh.ID == v.ID {
 					return fresh, nil
 				}
@@ -223,7 +218,7 @@ func playable(ctx context.Context, a *app, entry menu.Entry, launcher []string) 
 		}
 		return v, nil
 	case *media.Show:
-		episodes, err := loadEpisodes(ctx, a, entry.Library, v)
+		episodes, err := loadEpisodes(ctx, a, v)
 		if err != nil {
 			return nil, err
 		}
@@ -256,26 +251,18 @@ func playable(ctx context.Context, a *app, entry menu.Entry, launcher []string) 
 }
 
 // loadEpisodes fetches a show's episodes across all seasons with current watch state.
-func loadEpisodes(ctx context.Context, a *app, lib media.Library, show *media.Show) ([]*media.Item, error) {
-	res, err := a.catalog.Load(ctx, catalog.Seasons(lib.ID, show.ID), catalog.Revalidate)
+func loadEpisodes(ctx context.Context, a *app, show *media.Show) ([]*media.Item, error) {
+	seasons, err := a.catalog.Seasons(ctx, show.ID, true)
 	if err != nil {
 		return nil, fmt.Errorf("loading %s's seasons: %w", show.Title, err)
 	}
 	var episodes []*media.Item
-	for _, item := range res.Items {
-		season, ok := item.(*media.Season)
-		if !ok {
-			continue
-		}
-		eps, err := a.catalog.Load(ctx, catalog.Episodes(lib.ID, show.ID, season.ID), catalog.Revalidate)
+	for _, season := range seasons {
+		eps, err := a.catalog.Episodes(ctx, season.ID, true)
 		if err != nil {
 			return nil, fmt.Errorf("loading %s %s: %w", show.Title, season.Title, err)
 		}
-		for _, item := range eps.Items {
-			if ep, ok := item.(*media.Item); ok {
-				episodes = append(episodes, ep)
-			}
-		}
+		episodes = append(episodes, eps...)
 	}
 	return episodes, nil
 }

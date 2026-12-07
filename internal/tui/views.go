@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/mmcdole/kino/internal/catalog"
 )
 
 // renderSpinner renders a loading spinner
@@ -106,11 +105,11 @@ func (m *Model) renderFooter() string {
 
 	// Center section: context-specific hints based on column type
 	var center string
-	if col, ok := m.topCollection(); ok {
-		switch col.Kind {
-		case catalog.KindPlaylists:
+	if top := m.topColumn(); top != nil {
+		switch top.kind {
+		case colPlaylists:
 			center = accentStyle.Render("x") + dimStyle.Render(" Delete")
-		case catalog.KindPlaylistItems:
+		case colPlaylistItems:
 			center = accentStyle.Render("x") + dimStyle.Render(" Remove")
 		}
 	}
@@ -121,7 +120,7 @@ func (m *Model) renderFooter() string {
 		right = renderSpinner(m.spinnerFrame) + dimStyle.Render(fmt.Sprintf(" %d syncing", n)) + "   " + right
 	}
 
-	if pending := m.pendingActions(); pending > 0 {
+	if pending := len(m.pending); pending > 0 {
 		right = renderSpinner(m.spinnerFrame) + dimStyle.Render(fmt.Sprintf(" %d pending", pending)) + "   " + right
 	}
 

@@ -45,35 +45,31 @@ func titleWithYear(title string, year int) string {
 }
 
 func (c *listColumn) renderLibraryItem(lib media.Library, selected bool, width int) string {
-	// Get the summary and activity for this library (works for playlists too via playlistsLibraryID)
-	state := c.libraryStates[lib.ID]
+	st := c.libraryStatus[lib.ID]
 
-	var prefix string
-	var prefixFg lipgloss.Color
-
-	switch {
-	case state.Activity.Visible:
-		prefix = spinnerFrames[c.spinnerFrame%len(spinnerFrames)] + " "
-		prefixFg = accentColor
-	case state.Error != nil:
-		prefix = "✗ "
-		prefixFg = errorColor
-	default:
-		prefix = "  "
-		prefixFg = mutedColor
+	prefix := "  "
+	prefixFg := mutedColor
+	if st != nil {
+		switch {
+		case st.syncing && st.showSpinner:
+			prefix = spinnerFrames[c.spinnerFrame%len(spinnerFrames)] + " "
+			prefixFg = accentColor
+		case st.err != nil:
+			prefix = "✗ "
+			prefixFg = errorColor
+		}
 	}
 
 	title := lib.Name
-	if c.showLibraryCounts && state.Summary.Known {
-		title = fmt.Sprintf("%s (%d)", lib.Name, state.Summary.Count)
+	if c.showLibraryCounts && st != nil && st.known {
+		title = fmt.Sprintf("%s (%d)", lib.Name, st.count)
 	}
 	title = truncate(title, width-4)
 
 	parts := []rowPart{
 		{Text: prefix, Foreground: &prefixFg},
-		{Text: title, Foreground: nil},
+		{Text: title},
 	}
-
 	return renderListRow(parts, selected, width)
 }
 
@@ -86,7 +82,6 @@ func (c *listColumn) watchPart(status media.WatchStatus) rowPart {
 }
 
 func (c *listColumn) renderWatchedRow(status media.WatchStatus, title, tag string, selected bool, width int) string {
-	// Available space: width - indicator(1) - space(1) - margins(2)
 	availableForTitle := width - 4
 	if tag != "" {
 		availableForTitle -= len(tag) + 1
@@ -95,9 +90,8 @@ func (c *listColumn) renderWatchedRow(status media.WatchStatus, title, tag strin
 
 	parts := appendSortTag([]rowPart{
 		c.watchPart(status),
-		{Text: " " + title, Foreground: nil},
+		{Text: " " + title},
 	}, tag, width)
-
 	return renderListRow(parts, selected, width)
 }
 
@@ -105,7 +99,6 @@ func (c *listColumn) renderEpisodeItem(item media.Item, selected bool, width int
 	code := episodeCode(item)
 	tag := c.sortTag(&item)
 
-	// Available space: width - indicator(1) - space(1) - code - space(1) - margins(2)
 	availableForTitle := width - 4 - len(code) - 1
 	if tag != "" {
 		availableForTitle -= len(tag) + 1
@@ -115,28 +108,23 @@ func (c *listColumn) renderEpisodeItem(item media.Item, selected bool, width int
 	parts := appendSortTag([]rowPart{
 		c.watchPart(item.WatchStatus()),
 		{Text: " " + code, Foreground: &accentColor},
-		{Text: " " + title, Foreground: nil},
+		{Text: " " + title},
 	}, tag, width)
-
 	return renderListRow(parts, selected, width)
 }
 
 func (c *listColumn) renderPlaylistItem(playlist media.Playlist, selected bool, width int) string {
 	countStr := fmt.Sprintf(" (%d)", playlist.ItemCount)
-
-	// Available space: width - prefix(2) - count - margins(2)
 	title := truncate(playlist.Title, max(5, width-4-len(countStr)))
 
 	parts := []rowPart{
 		{Text: "▶ ", Foreground: &accentColor},
-		{Text: title, Foreground: nil},
+		{Text: title},
 		{Text: countStr, Foreground: &mutedColor},
 	}
-
 	return renderListRow(parts, selected, width)
 }
 
-// watchIndicator returns the character and color for a watch status
 func watchIndicator(status media.WatchStatus) (string, lipgloss.Color) {
 	switch status {
 	case media.WatchStatusWatched:
@@ -148,49 +136,34 @@ func watchIndicator(status media.WatchStatus) (string, lipgloss.Color) {
 	}
 }
 
-// sortTag returns a right-aligned tag string for the current sort field, or "" if
-// sorting by the default field or the value is zero/empty.
+// sortTag returns a right-aligned tag string for the active sort field.
 func (c *listColumn) sortTag(item media.ListItem) string {
-	switch c.list.sortField {
+	switch c.sortField {
 	case sortDuration:
-		d := present(item).Duration
-		if d <= 0 {
-			return ""
+		if v, ok := item.(*media.Item); ok && v.Duration > 0 {
+			return formatDuration(v.Duration)
 		}
-		return formatDuration(d)
 	case sortRating:
-		r := present(item).Rating
-		if r == 0 {
-			return ""
+		if r := itemRating(item); r != 0 {
+			return fmt.Sprintf("%.1f", r)
 		}
-		return fmt.Sprintf("%.1f", r)
-	case sortDateAdded, sortLastUpdated:
-		var ts int64
-		if c.list.sortField == sortDateAdded {
-			ts = present(item).AddedAt
-		} else {
-			ts = present(item).UpdatedAt
+	case sortDateAdded:
+		if ts := itemAddedAt(item); ts != 0 {
+			return time.Unix(ts, 0).Format("Jan 2006")
 		}
-		if ts == 0 {
-			return ""
+	case sortLastUpdated:
+		if ts := itemUpdatedAt(item); ts != 0 {
+			return time.Unix(ts, 0).Format("Jan 2006")
 		}
-		return formatMonthYear(ts)
 	case sortReleased:
-		// Movie and show rows already include the year in the title
-		if m, ok := item.(*media.Item); !ok || m.Type != media.TypeEpisode {
-			return ""
+		// Movie and show rows already include the year in the title.
+		if m, ok := item.(*media.Item); ok && m.Type == media.TypeEpisode && m.Year != 0 {
+			return fmt.Sprintf("%d", m.Year)
 		}
-		y := present(item).Year
-		if y == 0 {
-			return ""
-		}
-		return fmt.Sprintf("%d", y)
 	}
 	return ""
 }
 
-// appendSortTag appends a right-aligned dim gray tag to the row parts.
-// It calculates the gap needed to push the tag to the right edge within the given width.
 func appendSortTag(parts []rowPart, tag string, width int) []rowPart {
 	if tag == "" {
 		return parts
@@ -201,9 +174,4 @@ func appendSortTag(parts []rowPart, tag string, width int) []rowPart {
 	}
 	gap := max(1, width-used-len(tag))
 	return append(parts, rowPart{Text: strings.Repeat(" ", gap) + tag, Foreground: &mutedColor})
-}
-
-// formatMonthYear formats a unix timestamp as "Jan 2006"
-func formatMonthYear(ts int64) string {
-	return time.Unix(ts, 0).Format("Jan 2006")
 }

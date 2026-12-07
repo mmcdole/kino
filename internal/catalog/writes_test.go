@@ -3,121 +3,215 @@ package catalog
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/mmcdole/kino/internal/media"
 )
 
-func TestPlaylistFreshnessExpiresWithoutDiscardingOfflineFallback(t *testing.T) {
-	svc, mem := testCatalog(t, playlistBackend{items: func(context.Context, string) ([]*media.Item, error) { return nil, media.ErrServerOffline }})
-	r := PlaylistItems("p")
-	mem.put(r.Key(), cachedEntry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now().Add(-maxAge - time.Second)})
-	result, err := svc.Load(context.Background(), r, UseCache)
-	if !errors.Is(err, media.ErrServerOffline) || !result.Stale || len(result.Items) != 1 {
-		t.Fatalf("lost offline playlist: %+v %v", result, err)
-	}
-}
+func TestSetWatchedPatchesItemParentsAndPlaylistsIdempotently(t *testing.T) {
+	dir := t.TempDir()
+	cat := New(&stubPlaylistBackend{}, dir)
+	fetchedAt := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 
-type watchBackend struct {
-	playlistServer
-	watch func(context.Context) error
-}
-
-func (b watchBackend) SetWatched(ctx context.Context, _ string, _ bool) error { return b.watch(ctx) }
-
-func TestCloseWaitsForWriteReconciliation(t *testing.T) {
-	started, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	svc, _ := testCatalog(t, watchBackend{watch: func(ctx context.Context) error {
-		close(started)
-		<-ctx.Done()
-		close(canceled)
-		<-release
-		return ctx.Err()
-	}})
-	result := make(chan error, 1)
-	go func() {
-		_, err := svc.SetWatched(context.Background(), media.Item{ID: "movie"}, "", true)
-		result <- err
-	}()
-	<-started
-	closed := make(chan struct{})
-	go func() { svc.Close(); close(closed) }()
-	<-canceled
-	select {
-	case <-closed:
-		t.Fatal("Close returned while write still used the cache")
-	default:
+	ep := media.Item{
+		ID: "ep1", Title: "Pilot", Type: media.TypeEpisode,
+		ShowID: "show1", ParentID: "s1", ViewOffset: 5 * time.Minute,
 	}
-	close(release)
-	<-closed
-	if err := <-result; !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
-	}
-}
-
-func TestUncertainWatchWriteRequiresRevalidation(t *testing.T) {
-	svc, mem := testCatalog(t, watchBackend{watch: func(context.Context) error { return media.ErrServerOffline }})
-	r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
-	if err := mem.put(r.Key(), cachedEntry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.Load(context.Background(), r, UseCache); err != nil {
-		t.Fatal(err)
-	}
-	res, err := svc.SetWatched(context.Background(), media.Item{ID: "movie"}, "lib", true)
-	if !errors.Is(err, media.ErrServerOffline) || len(res.Revalidate) != 1 || res.Revalidate[0] != r {
-		t.Fatalf("uncertain remote write was not scheduled for reconciliation: %+v %v", res, err)
-	}
-}
-
-func TestWatchPatchUpdatesInMemoryStateWithoutResurrectingOldDisk(t *testing.T) {
-	svc, mem := testCatalog(t, fakeBackend{
-		playlistServer: watchBackend{watch: func(context.Context) error { return nil }},
-		movies: func(context.Context) ([]*media.Item, int, error) {
-			return []*media.Item{{ID: "movie", Title: "Current"}}, 1, nil
-		},
+	cat.put(keyLibraries, cacheEntry{
+		Items:     []media.ListItem{&media.Library{ID: "shows", Type: media.LibraryShow}},
+		FetchedAt: fetchedAt,
 	})
-	r := Collection{Kind: KindLibrary, ID: "a", LibraryID: "a"}
-	if err := mem.put(r.Key(), cachedEntry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie", Title: "Outdated"}}}); err != nil {
+	cat.put(keyLibrary("shows"), cacheEntry{
+		Items:     []media.ListItem{&media.Show{ID: "show1", EpisodeCount: 10, UnwatchedCount: 5}},
+		FetchedAt: fetchedAt,
+		Version:   7,
+	})
+	cat.put(keySeasons("show1"), cacheEntry{
+		Items:     []media.ListItem{&media.Season{ID: "s1", ShowID: "show1", EpisodeCount: 10, UnwatchedCount: 5}},
+		FetchedAt: fetchedAt,
+	})
+	cat.put(keyEpisodes("s1"), cacheEntry{
+		Items:     []media.ListItem{&ep},
+		FetchedAt: fetchedAt,
+	})
+	cat.put(keyPlaylists, cacheEntry{
+		Items:     []media.ListItem{&media.Playlist{ID: "p1", Title: "Queue"}},
+		FetchedAt: fetchedAt,
+	})
+	cat.put(keyPlaylist("p1"), cacheEntry{
+		Items:     []media.ListItem{&ep},
+		FetchedAt: fetchedAt,
+	})
+
+	// Mark watched twice: second call must not double-decrement parent counts.
+	ctx := context.Background()
+	if err := cat.SetWatched(ctx, ep, true); err != nil {
 		t.Fatal(err)
 	}
-	svc.disk = &failingCache{diskStore: mem, fail: true}
-	res, err := svc.Load(context.Background(), r, Refresh)
-	if err != nil || res.Warning == nil {
-		t.Fatal("expected usable content with a persistence warning")
+	if err := cat.SetWatched(ctx, ep, true); err != nil {
+		t.Fatal(err)
 	}
-	writeRes, err := svc.SetWatched(context.Background(), media.Item{ID: "movie"}, "a", true)
-	if err != nil {
-		t.Fatalf("SetWatched = %+v, %v", writeRes, err)
+
+	eps, _ := cat.CachedEpisodes("s1")
+	if !eps[0].IsPlayed || eps[0].ViewOffset != 0 {
+		t.Fatalf("episode not patched: %+v", eps[0])
 	}
-	got := svc.state(r).Items[0].(*media.Item)
-	if got.Title != "Current" || !got.IsPlayed {
-		t.Fatalf("expected Current marked played without resurrecting Outdated disk data, got %+v", got)
+	plItems, _ := cat.CachedPlaylistItems("p1")
+	if !plItems[0].IsPlayed || plItems[0].ViewOffset != 0 {
+		t.Fatalf("playlist copy not patched: %+v", plItems[0])
+	}
+	seasons, _ := cat.CachedSeasons("show1")
+	if seasons[0].UnwatchedCount != 4 {
+		t.Fatalf("season unwatched = %d, want 4", seasons[0].UnwatchedCount)
+	}
+	shows, _ := cat.CachedLibraryItems("shows")
+	if shows[0].(*media.Show).UnwatchedCount != 4 {
+		t.Fatalf("show unwatched = %d, want 4", shows[0].(*media.Show).UnwatchedCount)
+	}
+	// Local patch must preserve FetchedAt and Version on disk.
+	freshCat := New(&stubPlaylistBackend{}, dir)
+	diskEntry, ok := freshCat.get(keyLibrary("shows"))
+	if !ok || !diskEntry.FetchedAt.Equal(fetchedAt) || diskEntry.Version != 7 || diskEntry.Items[0].(*media.Show).UnwatchedCount != 4 {
+		t.Fatalf("disk state mismatch: ok=%v entry=%+v", ok, diskEntry)
+	}
+
+	// Mark unwatched restores parent counts.
+	if err := cat.SetWatched(ctx, ep, false); err != nil {
+		t.Fatal(err)
+	}
+	seasons, _ = cat.CachedSeasons("show1")
+	shows, _ = cat.CachedLibraryItems("shows")
+	if seasons[0].UnwatchedCount != 5 || shows[0].(*media.Show).UnwatchedCount != 5 {
+		t.Fatalf("unwatch did not restore counts: season=%d show=%d", seasons[0].UnwatchedCount, shows[0].(*media.Show).UnwatchedCount)
 	}
 }
 
-func TestWatchPublishesOnlyCollectionsContainingTheItem(t *testing.T) {
-	svc, mem := testCatalog(t, watchBackend{watch: func(context.Context) error { return nil }})
-	holds := Collection{Kind: KindLibrary, ID: "a", LibraryID: "a"}
-	other := Episodes("a", "show", "season")
-	for r, id := range map[Collection]string{holds: "movie", other: "episode"} {
-		if err := mem.put(r.Key(), cachedEntry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: id}}}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := svc.Load(context.Background(), r, UseCache); err != nil {
-			t.Fatal(err)
-		}
+func TestSetWatchedFailureExpiresCacheAndBypassesCountCheck(t *testing.T) {
+	var fetches atomic.Int32
+	b := &stubBackend{
+		setWatch: func(context.Context, string, bool) error { return media.ErrServerOffline },
+		count:    func(context.Context, string, media.LibraryType) (int, error) { return 1, nil },
+		items: func(context.Context, string, media.LibraryType, int, int) ([]media.ListItem, int, error) {
+			fetches.Add(1)
+			return []media.ListItem{&media.Item{ID: "m1", IsPlayed: true}}, 1, nil
+		},
 	}
-	before := svc.state(other)
-	res, err := svc.SetWatched(context.Background(), media.Item{ID: "movie"}, "a", true)
-	if err != nil || len(res.Revalidate) != 0 {
-		t.Fatalf("unexpected revalidation: %+v %v", res, err)
+
+	cat := New(b, t.TempDir())
+	lib := media.Library{ID: "movies", Type: media.LibraryMovie}
+	cat.put(keyLibrary("movies"), cacheEntry{
+		Items:     []media.ListItem{&media.Item{ID: "m1", LibraryID: "movies", IsPlayed: false}},
+		FetchedAt: time.Now(),
+	})
+
+	err := cat.SetWatched(context.Background(), media.Item{ID: "m1", LibraryID: "movies"}, true)
+	if !errors.Is(err, media.ErrServerOffline) {
+		t.Fatalf("err = %v, want ErrServerOffline", err)
 	}
-	if !svc.state(holds).Items[0].(*media.Item).IsPlayed {
-		t.Fatal("published state is not patched")
+	// Cached item remains readable for offline browsing.
+	if cached, ok := cat.CachedLibraryItems("movies"); !ok || len(cached) != 1 {
+		t.Fatalf("failed write deleted offline cache: %v %v", cached, ok)
 	}
-	if after := svc.state(other); after.Revision != before.Revision || svc.collections[other.Key()].revision != 0 {
-		t.Fatal("an unrelated collection was revised")
+	// Next read (even with CountCheck) must do a full fetch.
+	items, err := cat.LibraryItems(context.Background(), lib, FetchOptions{CountCheck: true})
+	if err != nil || fetches.Load() != 1 || !items[0].(*media.Item).IsPlayed {
+		t.Fatalf("expired cache bypassed full fetch: fetches=%d items=%+v err=%v", fetches.Load(), items, err)
+	}
+}
+
+func TestPlaylistWritesExpireCachedPlaylists(t *testing.T) {
+	var plCalls, itemCalls atomic.Int32
+	b := &stubPlaylistBackend{
+		playlists: func(context.Context) ([]*media.Playlist, error) {
+			plCalls.Add(1)
+			return []*media.Playlist{{ID: "p1", Title: "Updated"}}, nil
+		},
+		playlistItems: func(context.Context, string) ([]*media.Item, error) {
+			itemCalls.Add(1)
+			return []*media.Item{{ID: "m1"}}, nil
+		},
+	}
+
+	cat := New(b, t.TempDir())
+	ctx := context.Background()
+	cat.put(keyPlaylists, cacheEntry{Items: []media.ListItem{&media.Playlist{ID: "p1", Title: "Old"}}, FetchedAt: time.Now()})
+	cat.put(keyPlaylist("p1"), cacheEntry{Items: []media.ListItem{}, FetchedAt: time.Now()})
+
+	if err := cat.AddToPlaylist(ctx, "p1", "m1"); err != nil {
+		t.Fatal(err)
+	}
+	pls, err := cat.Playlists(ctx, false)
+	if err != nil || plCalls.Load() != 1 || pls[0].Title != "Updated" {
+		t.Fatalf("Playlists after AddToPlaylist = (%+v, %v) calls=%d", pls, err, plCalls.Load())
+	}
+	items, err := cat.PlaylistItems(ctx, "p1", false)
+	if err != nil || itemCalls.Load() != 1 || len(items) != 1 {
+		t.Fatalf("PlaylistItems after AddToPlaylist = (%+v, %v) calls=%d", items, err, itemCalls.Load())
+	}
+
+	// DeletePlaylist removes the playlist's cached items from memory and disk.
+	if err := cat.DeletePlaylist(ctx, "p1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cat.CachedPlaylistItems("p1"); ok {
+		t.Fatal("deleted playlist remained cached")
+	}
+}
+
+func TestSetWatchedFallbackForNonLibraryIDAndStalePlaylistGuard(t *testing.T) {
+	cat := New(&stubPlaylistBackend{}, t.TempDir())
+	now := time.Now()
+
+	cat.put(keyLibraries, cacheEntry{
+		Items:     []media.ListItem{&media.Library{ID: "shows", Type: media.LibraryShow}},
+		FetchedAt: now,
+	})
+	cat.put(keyLibrary("shows"), cacheEntry{
+		Items:     []media.ListItem{&media.Show{ID: "show1", EpisodeCount: 10, UnwatchedCount: 4}},
+		FetchedAt: now,
+	})
+	cat.put(keySeasons("show1"), cacheEntry{
+		Items:     []media.ListItem{&media.Season{ID: "s1", ShowID: "show1", EpisodeCount: 10, UnwatchedCount: 4}},
+		FetchedAt: now,
+	})
+	// Authoritative episodes list already has ep1 watched; stale playlist still has IsPlayed=false.
+	cat.put(keyEpisodes("s1"), cacheEntry{
+		Items:     []media.ListItem{&media.Item{ID: "ep1", Type: media.TypeEpisode, ShowID: "show1", ParentID: "s1", IsPlayed: true}},
+		FetchedAt: now,
+	})
+	cat.put(keyPlaylists, cacheEntry{
+		Items:     []media.ListItem{&media.Playlist{ID: "p1", Title: "Queue"}},
+		FetchedAt: now,
+	})
+	cat.put(keyPlaylist("p1"), cacheEntry{
+		Items:     []media.ListItem{&media.Item{ID: "ep1", LibraryID: "0", Type: media.TypeEpisode, ShowID: "show1", ParentID: "s1", IsPlayed: false}},
+		FetchedAt: now,
+	})
+
+	// Marking already-watched ep1 watched again (even with bogus LibraryID "0" from Plex playlist)
+	// must patch the stale playlist copy WITHOUT double-decrementing parent unwatched counts.
+	ep := media.Item{ID: "ep1", LibraryID: "0", Type: media.TypeEpisode, ShowID: "show1", ParentID: "s1"}
+	if err := cat.SetWatched(context.Background(), ep, true); err != nil {
+		t.Fatal(err)
+	}
+	plItems, _ := cat.CachedPlaylistItems("p1")
+	if !plItems[0].IsPlayed {
+		t.Fatal("stale playlist copy was not patched")
+	}
+	shows, _ := cat.CachedLibraryItems("shows")
+	seasons, _ := cat.CachedSeasons("show1")
+	if shows[0].(*media.Show).UnwatchedCount != 4 || seasons[0].UnwatchedCount != 4 {
+		t.Fatalf("stale playlist caused double-decrement: show=%d season=%d", shows[0].(*media.Show).UnwatchedCount, seasons[0].UnwatchedCount)
+	}
+
+	// Unwatching with bogus LibraryID "0" still falls back to known libraries and updates show count.
+	if err := cat.SetWatched(context.Background(), ep, false); err != nil {
+		t.Fatal(err)
+	}
+	shows, _ = cat.CachedLibraryItems("shows")
+	if shows[0].(*media.Show).UnwatchedCount != 5 {
+		t.Fatalf("fallback library scan missed show count: got %d, want 5", shows[0].(*media.Show).UnwatchedCount)
 	}
 }

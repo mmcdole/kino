@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/mmcdole/kino/internal/media"
 )
@@ -10,50 +9,14 @@ import (
 // pageSize is how many library items each paginated request asks for.
 const pageSize = 50
 
-// fetch downloads col's complete item list from the server.
-func (c *Catalog) fetch(ctx context.Context, col Collection, progress progressFunc) ([]media.ListItem, error) {
-	switch col.Kind {
-	case KindLibraries:
-		libs, err := c.backend.Libraries(ctx)
-		return media.LibraryItems(libs), err
-	case KindLibrary:
-		return fetchAll(ctx, func(ctx context.Context, offset, limit int) ([]media.ListItem, int, error) {
-			return c.backend.LibraryItems(ctx, col.LibraryID, col.LibraryType, offset, limit)
-		}, pageSize, progress)
-	case KindSeasons:
-		items, err := c.backend.Seasons(ctx, col.ShowID)
-		return media.ListItems(items), err
-	case KindEpisodes:
-		items, err := c.backend.Episodes(ctx, col.ID)
-		return media.ListItems(items), err
-	case KindPlaylists, KindPlaylistItems:
-		if c.playlists == nil {
-			return nil, ErrNoPlaylists
-		}
-		if col.Kind == KindPlaylistItems {
-			items, err := c.playlists.PlaylistItems(ctx, col.ID)
-			return media.ListItems(items), err
-		}
-		items, err := c.playlists.Playlists(ctx)
-		return media.ListItems(items), err
-	default:
-		return nil, fmt.Errorf("unknown collection kind %d", col.Kind)
-	}
-}
-
-// progressFunc reports pagination progress: (50, 500), (100, 500), ...
-type progressFunc func(loaded, total int)
-
-// fetchAll is a generic pagination helper. Items are deduplicated by ID:
-// offset pagination under concurrent server-side mutation can shift pages
-// and repeat items, and duplicates would otherwise be cached as truth. An
-// empty page always terminates, so a server reporting total=0 alongside a
-// non-empty page still gets fully paginated rather than truncated.
+// fetchAll paginates a listing endpoint until an empty page or total is reached.
+// Items are deduplicated by ID because offset pagination under concurrent
+// server-side mutation can repeat items across page boundaries.
 func fetchAll[T media.ListItem](
 	ctx context.Context,
 	fetch func(ctx context.Context, offset, limit int) ([]T, int, error),
 	chunkSize int,
-	onProgress progressFunc,
+	onProgress func(loaded, total int),
 ) ([]T, error) {
 	var all []T
 	seen := make(map[string]bool)

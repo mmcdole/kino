@@ -10,335 +10,313 @@ import (
 	"github.com/mmcdole/kino/internal/media"
 )
 
-// playlistServer is a backend with playlists, for fakes to embed.
-type playlistServer interface {
-	Backend
-	PlaylistBackend
-}
-
-type fakeBackend struct {
-	playlistServer
-	movies    func(context.Context) ([]*media.Item, int, error)
+type stubBackend struct {
 	libraries func(context.Context) ([]media.Library, error)
-	count     func(context.Context) (int, error)
+	items     func(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error)
+	count     func(ctx context.Context, libID string, libType media.LibraryType) (int, error)
+	seasons   func(ctx context.Context, showID string) ([]*media.Season, error)
+	episodes  func(ctx context.Context, seasonID string) ([]*media.Item, error)
+	setWatch  func(ctx context.Context, itemID string, played bool) error
 }
 
-func (f fakeBackend) LibraryItems(ctx context.Context, _ string, _ media.LibraryType, _, _ int) ([]media.ListItem, int, error) {
-	items, total, err := f.movies(ctx)
-	return media.ListItems(items), total, err
-}
-func (f fakeBackend) Libraries(ctx context.Context) ([]media.Library, error) {
-	return f.libraries(ctx)
-}
-func (f fakeBackend) LibraryItemCount(ctx context.Context, _ string, _ media.LibraryType) (int, error) {
-	return f.count(ctx)
+func (b *stubBackend) Libraries(ctx context.Context) ([]media.Library, error) {
+	if b.libraries == nil {
+		return nil, nil
+	}
+	return b.libraries(ctx)
 }
 
-func testCatalog(t *testing.T, backend Backend) (*Catalog, *memDisk) {
-	t.Helper()
-	mem := newMemDisk()
-	service := newCatalog(context.Background(), backend, mem)
-	t.Cleanup(service.Close)
-	return service, mem
-}
-
-// state returns the published state of r.
-func (s *Catalog) state(r Collection) State {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if c := s.collections[r.Key()]; c != nil {
-		return c.state
-	}
-	return State{}
-}
-
-// waitSubscribers blocks until n callers share r's in-flight fetch.
-func waitSubscribers(t *testing.T, s *Catalog, r Collection, n int) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		s.mu.Lock()
-		c := s.collections[r.Key()]
-		ok := c != nil && c.flight != nil && c.flight.subscribers == n
-		s.mu.Unlock()
-		if ok {
-			return
-		}
-		time.Sleep(time.Millisecond)
-	}
-	t.Fatalf("fetch for %s never had %d subscribers", r.Key(), n)
-}
-
-func TestRefreshFencesOlderFetchAndSharesReplacement(t *testing.T) {
-	started, release := make(chan struct{}), make(chan struct{})
-	var calls atomic.Int32
-	svc, mem := testCatalog(t, fakeBackend{movies: func(ctx context.Context) ([]*media.Item, int, error) {
-		if calls.Add(1) == 1 {
-			close(started)
-			<-release
-			return []*media.Item{{ID: "old"}}, 1, nil
-		}
-		return []*media.Item{{ID: "new"}}, 1, nil
-	}})
-	r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
-	oldDone := make(chan State, 1)
-	go func() { snap, _ := svc.Load(context.Background(), r, UseCache); oldDone <- snap }()
-	<-started
-	fresh, err := svc.Load(context.Background(), r, Refresh)
-	close(release)
-	old := <-oldDone
-	if err != nil {
-		t.Fatal(err)
-	}
-	cached, _ := mem.get(r.Key())
-	if fresh.Items[0].GetID() != "new" || cached.Items[0].GetID() != "new" || old.Items[0].GetID() != "new" {
-		t.Fatal("superseded work escaped its commit fence")
-	}
-	if calls.Load() != 2 {
-		t.Fatalf("expected one old fetch and one replacement, got %d", calls.Load())
-	}
-}
-
-func TestConcurrentBrowseSharesFetch(t *testing.T) {
-	release := make(chan struct{})
-	var calls atomic.Int32
-	svc, mem := testCatalog(t, fakeBackend{movies: func(ctx context.Context) ([]*media.Item, int, error) {
-		calls.Add(1)
-		<-release
-		return []*media.Item{{ID: "new"}}, 1, nil
-	}})
-	r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
-	mem.put(r.Key(), cachedEntry{Items: []media.ListItem{&media.Item{ID: "cached"}}})
-	result := make(chan State, 2)
-	for range 2 {
-		go func() {
-			res, _ := svc.Load(context.Background(), r, UseCache)
-			result <- res
-		}()
-	}
-	waitSubscribers(t, svc, r, 2)
-	if st := svc.state(r); !st.Known || !st.Fetching || st.Items[0].GetID() != "cached" {
-		t.Fatalf("cached data and shared fetch not published: %+v", st)
-	}
-	close(release)
-	a, b := <-result, <-result
-	if calls.Load() != 1 {
-		t.Fatalf("duplicate requests: %d", calls.Load())
-	}
-	if a.Items[0].GetID() != "new" || b.Items[0].GetID() != "new" {
-		t.Fatalf("shared fetch returned wrong items: %+v, %+v", a, b)
-	}
-}
-
-func TestLibraryContentAndWatchStateAgeSeparately(t *testing.T) {
-	tests := []struct {
-		name      string
-		policy    Policy
-		age       time.Duration
-		version   int64
-		wantFetch bool
-	}{
-		{"background check trusts a day-old list with matching count", Revalidate, time.Hour, 100, false},
-		{"opening a library refreshes watch state after five minutes", UseCache, maxAge + time.Second, 100, true},
-		{"lists older than a day are downloaded again", Revalidate, contentMaxAge + time.Second, 100, true},
-		{"a new server version forces a download", Revalidate, time.Hour, 101, true},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			var fetches atomic.Int32
-			svc, mem := testCatalog(t, fakeBackend{
-				count: func(context.Context) (int, error) { return 1, nil },
-				movies: func(context.Context) ([]*media.Item, int, error) {
-					fetches.Add(1)
-					return []*media.Item{{ID: "movie", IsPlayed: true}}, 1, nil
-				},
-			})
-			r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib", Version: test.version}
-			fetched := time.Now().Add(-test.age)
-			mem.put(r.Key(), cachedEntry{Items: []media.ListItem{&media.Item{ID: "movie"}}, Version: 100, FetchedAt: fetched})
-			result, err := svc.Load(context.Background(), r, test.policy)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := fetches.Load() == 1; got != test.wantFetch {
-				t.Fatalf("downloaded = %v, want %v", got, test.wantFetch)
-			}
-			if !test.wantFetch && (!result.Validated || !svc.collections[r.Key()].entry.FetchedAt.Equal(fetched)) {
-				t.Fatal("count check did not validate, or renewed the list's age")
-			}
-			if test.wantFetch && !result.Items[0].(*media.Item).IsPlayed {
-				t.Fatal("expired user state was accepted as fresh")
-			}
-		})
-	}
-}
-
-func TestFailedStartupAndRefreshPreserveCacheAndError(t *testing.T) {
-	for _, failure := range []error{media.ErrServerOffline, media.ErrAuthFailed, context.DeadlineExceeded} {
-		t.Run(failure.Error(), func(t *testing.T) {
-			svc, mem := testCatalog(t, fakeBackend{libraries: func(context.Context) ([]media.Library, error) { return nil, failure }})
-			r := Libraries()
-			mem.put(r.Key(), cachedEntry{Items: []media.ListItem{&media.Library{ID: "lib"}}})
-			result, err := svc.Load(context.Background(), r, Refresh)
-			st := svc.state(r)
-			if !errors.Is(err, failure) || !st.Known || !errors.Is(st.Err, failure) || !result.Stale || len(result.Items) != 1 {
-				t.Fatalf("fallback lost context: %+v, %v", result, err)
-			}
-			if data, ok := mem.get(r.Key()); !ok || len(data.Items) != 1 {
-				t.Fatal("failed refresh deleted cache")
-			}
-		})
-	}
-}
-
-func TestCountValidationDoesNotExtendFreshness(t *testing.T) {
-	var fetches atomic.Int32
-	svc, mem := testCatalog(t, fakeBackend{
-		count: func(context.Context) (int, error) { return 1, nil },
-		movies: func(context.Context) ([]*media.Item, int, error) {
-			fetches.Add(1)
-			return []*media.Item{{ID: "movie"}}, 1, nil
-		},
-	})
-	r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
-	fetched := time.Now().Add(-time.Minute)
-	mem.put(r.Key(), cachedEntry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: fetched})
-	if _, err := svc.Load(context.Background(), r, Revalidate); err != nil {
-		t.Fatal(err)
-	}
-	diskEntry, _ := mem.get(r.Key())
-	if fetches.Load() != 0 || !svc.collections[r.Key()].entry.FetchedAt.Equal(fetched) || !diskEntry.FetchedAt.Equal(fetched) {
-		t.Fatal("count check renewed stale user data or refetched full list")
-	}
-}
-
-func TestLastSubscriberCancellationStopsNetworkWork(t *testing.T) {
-	started, stopped := make(chan struct{}), make(chan struct{})
-	svc, _ := testCatalog(t, fakeBackend{movies: func(ctx context.Context) ([]*media.Item, int, error) {
-		close(started)
-		<-ctx.Done()
-		close(stopped)
-		return nil, 0, ctx.Err()
-	}})
-	ctx, cancel := context.WithCancel(context.Background())
-	result := make(chan error, 1)
-	go func() { _, err := svc.Load(ctx, Collection{Kind: KindLibrary}, UseCache); result <- err }()
-	<-started
-	cancel()
-	if err := <-result; !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
-	}
-	select {
-	case <-stopped:
-	case <-time.After(time.Second):
-		t.Fatal("orphaned network request")
-	}
-}
-
-type failingCache struct {
-	diskStore
-	fail bool
-}
-
-func (c *failingCache) put(key string, entry cachedEntry) error {
-	if c.fail {
-		return errors.New("disk full")
-	}
-	return c.diskStore.put(key, entry)
-}
-
-func TestFailedPersistenceKeepsInMemoryResultWithoutResurrectingOldDisk(t *testing.T) {
-	var calls atomic.Int32
-	svc, mem := testCatalog(t, fakeBackend{
-		movies: func(context.Context) ([]*media.Item, int, error) {
-			calls.Add(1)
-			return []*media.Item{{ID: "new"}, {ID: "second"}}, 2, nil
-		},
-		count: func(context.Context) (int, error) { return 2, nil },
-	})
-	r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
-	mem.put(r.Key(), cachedEntry{Items: []media.ListItem{&media.Item{ID: "old"}}, FetchedAt: time.Now()})
-	svc.disk = &failingCache{diskStore: mem, fail: true}
-	result, err := svc.Load(context.Background(), r, Revalidate)
-	if err != nil || result.Warning == nil || result.Items[0].GetID() != "new" {
-		t.Fatalf("usable network result or persistence warning lost: %+v %v", result, err)
-	}
-	next, err := svc.Load(context.Background(), r, UseCache)
-	if err != nil || next.Items[0].GetID() != "new" || calls.Load() != 1 {
-		t.Fatalf("in-memory snapshot lost or refetched unexpectedly: %+v calls=%d", next, calls.Load())
-	}
-}
-
-type countingCache struct {
-	diskStore
-	loads atomic.Int32
-}
-
-func (c *countingCache) get(key string) (cachedEntry, bool) {
-	c.loads.Add(1)
-	return c.diskStore.get(key)
-}
-
-func TestHotBrowseServesFromMemoryWithoutDiskRead(t *testing.T) {
-	svc, mem := testCatalog(t, fakeBackend{})
-	r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
-	_ = mem.put(r.Key(), cachedEntry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now()})
-	counted := &countingCache{diskStore: mem}
-	svc.disk = counted
-
-	for range 3 {
-		snap, err := svc.Load(context.Background(), r, UseCache)
-		if err != nil || len(snap.Items) != 1 || snap.Items[0].GetID() != "movie" {
-			t.Fatalf("Load = %+v, %v", snap, err)
-		}
-	}
-	if counted.loads.Load() != 1 {
-		t.Fatalf("disk loads = %d, want 1 (cold read only)", counted.loads.Load())
-	}
-}
-
-func TestLoadReportsNetworkWorkSeparatelyFromPayloadSource(t *testing.T) {
-	for _, policy := range []Policy{UseCache, Revalidate, Refresh} {
-		t.Run(map[Policy]string{UseCache: "cache", Revalidate: "count check", Refresh: "full fetch"}[policy], func(t *testing.T) {
-			var fullFetches atomic.Int32
-			svc, mem := testCatalog(t, fakeBackend{
-				count: func(context.Context) (int, error) { return 1, nil },
-				movies: func(context.Context) ([]*media.Item, int, error) {
-					fullFetches.Add(1)
-					return []*media.Item{{ID: "movie"}}, 1, nil
-				},
-			})
-			r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
-			if err := mem.put(r.Key(), cachedEntry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now()}); err != nil {
-				t.Fatal(err)
-			}
-			result, err := svc.Load(context.Background(), r, policy)
-			if err != nil {
-				t.Fatal(err)
-			}
-			wantNetwork := policy != UseCache
-			if attempts := svc.state(r).Attempt; result.Validated != wantNetwork || (attempts == 1) != wantNetwork {
-				t.Fatalf("policy %v: attempts=%d validated=%v", policy, attempts, result.Validated)
-			}
-			if wantFull := policy == Refresh; (fullFetches.Load() == 1) != wantFull {
-				t.Fatalf("policy %v: fullFetches=%d, wantFull=%v", policy, fullFetches.Load(), wantFull)
-			}
-		})
-	}
-}
-
-func TestCachedReadsMemoryThenDiskWithoutNetwork(t *testing.T) {
-	svc, mem := testCatalog(t, fakeBackend{movies: func(context.Context) ([]*media.Item, int, error) {
-		t.Fatal("Cached must not hit the server")
+func (b *stubBackend) LibraryItems(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error) {
+	if b.items == nil {
 		return nil, 0, nil
-	}})
-	r := Library(media.Library{ID: "lib", Type: media.LibraryMovie})
-	if _, ok := svc.Cached(r); ok {
-		t.Fatal("expected miss on empty cache")
 	}
-	_ = mem.put(r.Key(), cachedEntry{Items: []media.ListItem{&media.Item{ID: "from-disk"}}, FetchedAt: time.Now()})
-	items, ok := svc.Cached(r)
-	if !ok || len(items) != 1 || items[0].GetID() != "from-disk" {
-		t.Fatalf("Cached cold disk read = %+v, %v", items, ok)
+	return b.items(ctx, libID, libType, offset, limit)
+}
+
+func (b *stubBackend) LibraryItemCount(ctx context.Context, libID string, libType media.LibraryType) (int, error) {
+	if b.count == nil {
+		return 0, errors.New("count unsupported")
+	}
+	return b.count(ctx, libID, libType)
+}
+
+func (b *stubBackend) Seasons(ctx context.Context, showID string) ([]*media.Season, error) {
+	if b.seasons == nil {
+		return nil, nil
+	}
+	return b.seasons(ctx, showID)
+}
+
+func (b *stubBackend) Episodes(ctx context.Context, seasonID string) ([]*media.Item, error) {
+	if b.episodes == nil {
+		return nil, nil
+	}
+	return b.episodes(ctx, seasonID)
+}
+
+func (b *stubBackend) SetWatched(ctx context.Context, itemID string, played bool) error {
+	if b.setWatch == nil {
+		return nil
+	}
+	return b.setWatch(ctx, itemID, played)
+}
+
+type stubPlaylistBackend struct {
+	stubBackend
+	playlists     func(context.Context) ([]*media.Playlist, error)
+	playlistItems func(ctx context.Context, playlistID string) ([]*media.Item, error)
+	create        func(ctx context.Context, title, itemID string) error
+	add           func(ctx context.Context, playlistID, itemID string) error
+	remove        func(ctx context.Context, playlistID, itemID string) error
+	del           func(ctx context.Context, playlistID string) error
+}
+
+func (b *stubPlaylistBackend) Playlists(ctx context.Context) ([]*media.Playlist, error) {
+	if b.playlists == nil {
+		return nil, nil
+	}
+	return b.playlists(ctx)
+}
+
+func (b *stubPlaylistBackend) PlaylistItems(ctx context.Context, id string) ([]*media.Item, error) {
+	if b.playlistItems == nil {
+		return nil, nil
+	}
+	return b.playlistItems(ctx, id)
+}
+
+func (b *stubPlaylistBackend) CreatePlaylist(ctx context.Context, title, itemID string) error {
+	if b.create == nil {
+		return nil
+	}
+	return b.create(ctx, title, itemID)
+}
+
+func (b *stubPlaylistBackend) AddToPlaylist(ctx context.Context, playlistID, itemID string) error {
+	if b.add == nil {
+		return nil
+	}
+	return b.add(ctx, playlistID, itemID)
+}
+
+func (b *stubPlaylistBackend) RemoveFromPlaylist(ctx context.Context, playlistID, itemID string) error {
+	if b.remove == nil {
+		return nil
+	}
+	return b.remove(ctx, playlistID, itemID)
+}
+
+func (b *stubPlaylistBackend) DeletePlaylist(ctx context.Context, playlistID string) error {
+	if b.del == nil {
+		return nil
+	}
+	return b.del(ctx, playlistID)
+}
+
+type stubSummaryBackend struct {
+	stubBackend
+	summary func(ctx context.Context, itemID string) (string, error)
+}
+
+func (b *stubSummaryBackend) Summary(ctx context.Context, itemID string) (string, error) {
+	return b.summary(ctx, itemID)
+}
+
+func TestReadsUseFreshCacheAndRespectForceAndTTL(t *testing.T) {
+	var libCalls, seasonCalls, epCalls atomic.Int32
+	b := &stubBackend{
+		libraries: func(context.Context) ([]media.Library, error) {
+			libCalls.Add(1)
+			return []media.Library{{ID: "1", Name: "Movies", Type: media.LibraryMovie}}, nil
+		},
+		seasons: func(context.Context, string) ([]*media.Season, error) {
+			seasonCalls.Add(1)
+			return []*media.Season{{ID: "s1", ShowID: "show1", Title: "Season 1"}}, nil
+		},
+		episodes: func(context.Context, string) ([]*media.Item, error) {
+			epCalls.Add(1)
+			return []*media.Item{{ID: "e1", Title: "Pilot", Type: media.TypeEpisode}}, nil
+		},
+	}
+
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	cat := New(b, t.TempDir())
+	cat.now = func() time.Time { return now }
+	ctx := context.Background()
+
+	if _, ok := cat.CachedLibraries(); ok {
+		t.Fatal("expected cache miss before first fetch")
+	}
+
+	libs, err := cat.Libraries(ctx, false)
+	if err != nil || len(libs) != 1 || libCalls.Load() != 1 {
+		t.Fatalf("Libraries = (%v, %v) calls=%d", libs, err, libCalls.Load())
+	}
+	// Second read within TTL hits cache.
+	if libs, err := cat.Libraries(ctx, false); err != nil || len(libs) != 1 || libCalls.Load() != 1 {
+		t.Fatalf("cached Libraries = (%v, %v) calls=%d", libs, err, libCalls.Load())
+	}
+	// Force bypasses cache.
+	if _, err := cat.Libraries(ctx, true); err != nil || libCalls.Load() != 2 {
+		t.Fatalf("forced Libraries calls=%d err=%v", libCalls.Load(), err)
+	}
+	// Advancing past maxAge triggers a fresh fetch.
+	now = now.Add(maxAge + time.Second)
+	if _, err := cat.Libraries(ctx, false); err != nil || libCalls.Load() != 3 {
+		t.Fatalf("expired Libraries calls=%d err=%v", libCalls.Load(), err)
+	}
+
+	// Seasons and Episodes follow the same cache + force rules.
+	if seasons, err := cat.Seasons(ctx, "show1", false); err != nil || len(seasons) != 1 {
+		t.Fatalf("Seasons = (%v, %v)", seasons, err)
+	}
+	if _, err := cat.Seasons(ctx, "show1", false); err != nil || seasonCalls.Load() != 1 {
+		t.Fatalf("cached Seasons calls=%d err=%v", seasonCalls.Load(), err)
+	}
+	if eps, err := cat.Episodes(ctx, "s1", false); err != nil || len(eps) != 1 {
+		t.Fatalf("Episodes = (%v, %v)", eps, err)
+	}
+	if _, err := cat.Episodes(ctx, "s1", false); err != nil || epCalls.Load() != 1 {
+		t.Fatalf("cached Episodes calls=%d err=%v", epCalls.Load(), err)
+	}
+}
+
+func TestLibraryItemsCountCheckAndVersionInvalidation(t *testing.T) {
+	var fetches, countCalls atomic.Int32
+	serverCount := 2
+	b := &stubBackend{
+		count: func(context.Context, string, media.LibraryType) (int, error) {
+			countCalls.Add(1)
+			return serverCount, nil
+		},
+		items: func(_ context.Context, _ string, _ media.LibraryType, offset, limit int) ([]media.ListItem, int, error) {
+			fetches.Add(1)
+			if offset > 0 {
+				return nil, serverCount, nil
+			}
+			out := make([]media.ListItem, serverCount)
+			for i := range serverCount {
+				out[i] = &media.Item{ID: string(rune('a' + i)), Title: "Movie"}
+			}
+			return out, serverCount, nil
+		},
+	}
+
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	cat := New(b, t.TempDir())
+	cat.now = func() time.Time { return now }
+	ctx := context.Background()
+	lib := media.Library{ID: "movies", Type: media.LibraryMovie, UpdatedAt: 100}
+
+	// Cold fetch populates cache.
+	var lastLoaded, lastTotal int
+	items, err := cat.LibraryItems(ctx, lib, FetchOptions{
+		OnProgress: func(loaded, total int) { lastLoaded, lastTotal = loaded, total },
+	})
+	if err != nil || len(items) != 2 || fetches.Load() != 1 || lastLoaded != 2 || lastTotal != 2 {
+		t.Fatalf("initial fetch = (%d, %v) fetches=%d progress=(%d/%d)", len(items), err, fetches.Load(), lastLoaded, lastTotal)
+	}
+
+	// Past maxAge (5m) but within contentMaxAge (24h): CountCheck trusts matching count without re-fetching.
+	now = now.Add(time.Hour)
+	items, err = cat.LibraryItems(ctx, lib, FetchOptions{CountCheck: true})
+	if err != nil || len(items) != 2 || countCalls.Load() != 1 || fetches.Load() != 1 {
+		t.Fatalf("count check = (%d, %v) counts=%d fetches=%d", len(items), err, countCalls.Load(), fetches.Load())
+	}
+
+	// Opening the library directly (CountCheck=false) still refreshes because maxAge passed
+	// and count check did not advance FetchedAt.
+	items, err = cat.LibraryItems(ctx, lib, FetchOptions{})
+	if err != nil || len(items) != 2 || fetches.Load() != 2 {
+		t.Fatalf("browse after count check did not refresh: fetches=%d err=%v", fetches.Load(), err)
+	}
+
+	// Count mismatch triggers full fetch.
+	serverCount = 3
+	now = now.Add(time.Hour)
+	items, err = cat.LibraryItems(ctx, lib, FetchOptions{CountCheck: true})
+	if err != nil || len(items) != 3 || fetches.Load() != 3 {
+		t.Fatalf("count mismatch = (%d, %v) fetches=%d", len(items), err, fetches.Load())
+	}
+
+	// Server UpdatedAt bump bypasses even fresh cache.
+	lib.UpdatedAt = 200
+	items, err = cat.LibraryItems(ctx, lib, FetchOptions{})
+	if err != nil || len(items) != 3 || fetches.Load() != 4 {
+		t.Fatalf("version bump did not refresh: fetches=%d err=%v", fetches.Load(), err)
+	}
+
+	// Past contentMaxAge (24h): CountCheck skips count and does full fetch.
+	now = now.Add(contentMaxAge + time.Minute)
+	beforeCounts := countCalls.Load()
+	_, err = cat.LibraryItems(ctx, lib, FetchOptions{CountCheck: true})
+	if err != nil || countCalls.Load() != beforeCounts || fetches.Load() != 5 {
+		t.Fatalf("stale >24h should skip count check: counts=%d fetches=%d err=%v", countCalls.Load(), fetches.Load(), err)
+	}
+}
+
+func TestCheckPlaylistsAlwaysFetchesFreshAndFailsOnPartialError(t *testing.T) {
+	var calls atomic.Int32
+	b := &stubPlaylistBackend{
+		playlists: func(context.Context) ([]*media.Playlist, error) {
+			return []*media.Playlist{{ID: "p1", Title: "One"}, {ID: "p2", Title: "Two"}}, nil
+		},
+		playlistItems: func(_ context.Context, id string) ([]*media.Item, error) {
+			calls.Add(1)
+			if id == "p1" {
+				return []*media.Item{{ID: "movie"}}, nil
+			}
+			return []*media.Item{{ID: "other"}}, nil
+		},
+	}
+
+	cat := New(b, "")
+	// Seed a fresh empty cache for p1; CheckPlaylists must still ask the server.
+	cat.put(keyPlaylist("p1"), cacheEntry{FetchedAt: time.Now()})
+
+	pls, contains, err := cat.CheckPlaylists(context.Background(), "movie")
+	if err != nil || len(pls) != 2 || !contains["p1"] || contains["p2"] || calls.Load() != 2 {
+		t.Fatalf("CheckPlaylists = (%v, %v, %v) calls=%d", pls, contains, err, calls.Load())
+	}
+
+	// Partial failure must fail the whole check rather than reporting unknown as absent.
+	b.playlistItems = func(_ context.Context, id string) ([]*media.Item, error) {
+		if id == "p2" {
+			return nil, media.ErrAuthFailed
+		}
+		return []*media.Item{{ID: "movie"}}, nil
+	}
+	_, contains, err = cat.CheckPlaylists(context.Background(), "movie")
+	if !errors.Is(err, media.ErrAuthFailed) || contains != nil {
+		t.Fatalf("incomplete check succeeded: contains=%v err=%v", contains, err)
+	}
+}
+
+func TestOptionalCapabilities(t *testing.T) {
+	cat := New(&stubBackend{}, "")
+	if cat.HasPlaylists() {
+		t.Fatal("HasPlaylists should be false")
+	}
+	if cat.FetchesSummaries() {
+		t.Fatal("FetchesSummaries should be false")
+	}
+	if _, err := cat.Playlists(context.Background(), false); !errors.Is(err, ErrNoPlaylists) {
+		t.Fatalf("Playlists err = %v, want ErrNoPlaylists", err)
+	}
+	if err := cat.CreatePlaylist(context.Background(), "x", ""); !errors.Is(err, ErrNoPlaylists) {
+		t.Fatalf("CreatePlaylist err = %v, want ErrNoPlaylists", err)
+	}
+	if _, err := cat.Summary(context.Background(), "m"); !errors.Is(err, ErrNoSummaries) {
+		t.Fatalf("Summary err = %v, want ErrNoSummaries", err)
+	}
+
+	sumCat := New(&stubSummaryBackend{
+		summary: func(_ context.Context, id string) (string, error) { return "about " + id, nil },
+	}, "")
+	if !sumCat.FetchesSummaries() {
+		t.Fatal("FetchesSummaries should be true")
+	}
+	if got, err := sumCat.Summary(context.Background(), "m1"); err != nil || got != "about m1" {
+		t.Fatalf("Summary = (%q, %v)", got, err)
 	}
 }

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -11,22 +12,18 @@ import (
 // before its synopsis is asked for, so scrolling doesn't ask for every row.
 const summaryDelay = 150 * time.Millisecond
 
-const summaryOwner = "summary"
-
 type summaryDebounceMsg struct {
-	Seq uint64
-	ID  string
+	seq uint64
+	id  string
 }
 
 type summaryMsg struct {
-	Request request
-	ID      string
-	Text    string
-	Err     error
+	seq  uint64
+	id   string
+	text string
+	err  error
 }
 
-// missingSummary returns the ID of a movie, episode or show with no synopsis
-// that hasn't been asked for yet, or "".
 func (m *Model) missingSummary(item media.ListItem) string {
 	var id, text string
 	switch v := item.(type) {
@@ -66,8 +63,6 @@ func (m *Model) withSummary(item media.ListItem) media.ListItem {
 	return item
 }
 
-// wantSummary schedules a synopsis request for the inspected item once the
-// selection rests, and drops one for an item no longer inspected.
 func (m *Model) wantSummary() tea.Cmd {
 	id := ""
 	if m.opts.FetchSummaries && m.showInspector {
@@ -80,34 +75,39 @@ func (m *Model) wantSummary() tea.Cmd {
 	}
 	m.summaryWanted = id
 	m.summarySeq++
-	m.requests.stop(summaryOwner)
+	if m.cancelSummary != nil {
+		m.cancelSummary()
+		m.cancelSummary = nil
+	}
 	if id == "" {
 		return nil
 	}
 	seq := m.summarySeq
-	return tea.Tick(summaryDelay, func(time.Time) tea.Msg { return summaryDebounceMsg{Seq: seq, ID: id} })
+	return tea.Tick(summaryDelay, func(time.Time) tea.Msg { return summaryDebounceMsg{seq: seq, id: id} })
 }
 
 func (m *Model) startSummary(msg summaryDebounceMsg) tea.Cmd {
-	if msg.Seq != m.summarySeq || msg.ID != m.summaryWanted {
+	if msg.seq != m.summarySeq || msg.id != m.summaryWanted {
 		return nil
 	}
-	req := m.requests.begin(summaryOwner)
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.cancelSummary = cancel
 	cat := m.catalog
 	return func() tea.Msg {
-		text, err := cat.Summary(req.ctx, msg.ID)
-		return summaryMsg{Request: req, ID: msg.ID, Text: text, Err: err}
+		text, err := cat.Summary(ctx, msg.id)
+		return summaryMsg{seq: msg.seq, id: msg.id, text: text, err: err}
 	}
 }
 
-// finishSummary keeps a fetched synopsis. A failed one is asked for again
-// only once the item is selected again.
 func (m *Model) finishSummary(msg summaryMsg) {
-	if !m.requests.owns(msg.Request) {
+	if msg.seq != m.summarySeq {
 		return
 	}
-	m.requests.finish(msg.Request)
-	if msg.Err == nil {
-		m.summaries[msg.ID] = msg.Text
+	if m.cancelSummary != nil {
+		m.cancelSummary()
+		m.cancelSummary = nil
+	}
+	if msg.err == nil {
+		m.summaries[msg.id] = msg.text
 	}
 }

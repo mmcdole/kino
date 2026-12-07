@@ -2,8 +2,8 @@ package media
 
 import "time"
 
-// ListItem identifies an entity in a collection. Rendering, navigation, and
-// sort presentation belong to the consumer, not the cache/backend contract.
+// ListItem identifies a media entity that can appear in a list (Library, Show,
+// Season, Item, or Playlist).
 type ListItem interface {
 	GetID() string
 	GetTitle() string

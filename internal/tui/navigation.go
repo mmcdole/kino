@@ -4,52 +4,189 @@ import (
 	"fmt"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
 )
+
+// Synthetic library ID used to display Playlists in the root column.
+const playlistsLibraryID = "__playlists__"
+
+// pendingSelect selects an item in a library column once it finishes loading,
+// then drills into it when open is true (used by Global Search).
+type pendingSelect struct {
+	libID string
+	id    string
+	open  bool
+}
+
+func (m *Model) topColumn() *listColumn {
+	if len(m.columns) == 0 {
+		return nil
+	}
+	return m.columns[len(m.columns)-1]
+}
+
+func (m *Model) libraryColumn() *listColumn {
+	if len(m.columns) == 0 {
+		return nil
+	}
+	return m.columns[0]
+}
+
+func (m *Model) findColumn(kind columnKind, id string, loadID uint64) *listColumn {
+	for _, c := range m.columns {
+		if c.kind == kind && c.id == id && c.loadID == loadID {
+			return c
+		}
+	}
+	return nil
+}
+
+func (m *Model) findLibrary(id string) *media.Library {
+	for _, lib := range m.libraries {
+		if lib.ID == id {
+			return &lib
+		}
+	}
+	return nil
+}
+
+func (m *Model) libraryName(id string) string {
+	if lib := m.findLibrary(id); lib != nil {
+		return lib.Name
+	}
+	return "items"
+}
+
+func (m *Model) setLibraries(libs []media.Library) {
+	m.libraries = append([]media.Library(nil), libs...)
+	entries := make([]media.Library, 0, len(libs)+1)
+	entries = append(entries, libs...)
+	if m.opts.HasPlaylists {
+		entries = append(entries, media.Library{ID: playlistsLibraryID, Name: "Playlists"})
+	}
+	if root := m.libraryColumn(); root != nil {
+		root.replaceItems(media.LibraryItems(entries))
+	}
+}
+
+func (m *Model) pruneRemovedLibraries() {
+	allowed := make(map[string]bool, len(m.libraries))
+	for _, lib := range m.libraries {
+		allowed[lib.ID] = true
+	}
+	for id, st := range m.libraryStatus {
+		if id == playlistsLibraryID || allowed[id] {
+			continue
+		}
+		if st.cancel != nil {
+			st.cancel()
+		}
+		delete(m.libraryStatus, id)
+	}
+	if !m.anyLibrarySyncing() {
+		m.stopProgressListener()
+	}
+}
 
 func (m *Model) cancelPendingModal() {
 	if m.overlay == overlayPlaylists && m.playlistModal.loading {
 		m.overlay = overlayNone
 	}
-	m.requests.stop("playlist-modal")
+	if m.cancelModal != nil {
+		m.cancelModal()
+		m.cancelModal = nil
+	}
+	m.modalSeq++
 }
 
-// pendingSelect selects id in the column showing key once that column has
-// content, then opens the item if open is set. Search results use it to reach
-// an item whose library may still be loading.
-type pendingSelect struct {
-	key, id string
-	open    bool
-}
-
-// columnOptions describes what a column of each collection kind offers.
-func columnOptions(col catalog.Collection) columnConfig {
-	switch col.Kind {
-	case catalog.KindLibrary:
-		if col.LibraryType == media.LibraryShow {
+func columnOptions(kind columnKind, libType media.LibraryType) columnConfig {
+	switch kind {
+	case colLibrary:
+		if libType == media.LibraryShow {
 			return columnConfig{SortFields: showSortOptions(), DefaultSort: sortTitle}
 		}
 		return columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle}
-	case catalog.KindEpisodes:
+	case colEpisodes:
 		return columnConfig{SortFields: episodeSortOptions(), DefaultSort: sortEpisodeNum}
-	case catalog.KindPlaylistItems:
+	case colPlaylistItems:
 		return columnConfig{ShowParent: true}
 	default:
 		return columnConfig{}
 	}
 }
 
-func (m *Model) pushColumn(col catalog.Collection, title string) tea.Cmd {
-	c := newListColumn(title, columnOptions(col))
-	c.collection = col
+func (m *Model) pushLibrary(lib media.Library) tea.Cmd {
+	c := newListColumn(lib.Name, columnOptions(colLibrary, lib.Type))
+	c.kind = colLibrary
+	c.id = lib.ID
+	c.library = lib
+	c.libraryID = lib.ID
 	c.showWatchStatus = m.opts.ShowWatchStatus
-	m.columns = append(m.columns, c)
-	if st := m.collection(col); st.Known {
-		c.replaceItems(st.Items)
+	if items, ok := m.catalog.CachedLibraryItems(lib.ID); ok {
+		c.replaceItems(items)
 	}
+	m.columns = append(m.columns, c)
 	m.updateLayout()
-	return m.loadCollection(col, catalog.UseCache, false)
+	return m.loadLibrary(lib, false, false)
+}
+
+func (m *Model) pushSeasons(libraryID string, show *media.Show) tea.Cmd {
+	c := newListColumn(show.Title, columnOptions(colSeasons, ""))
+	c.kind = colSeasons
+	c.id = show.ID
+	c.libraryID = libraryID
+	c.showID = show.ID
+	c.showWatchStatus = m.opts.ShowWatchStatus
+	if items, ok := m.catalog.CachedSeasons(show.ID); ok {
+		c.replaceItems(media.ListItems(items))
+	}
+	m.columns = append(m.columns, c)
+	m.updateLayout()
+	return m.loadColumn(c, false)
+}
+
+func (m *Model) pushEpisodes(libraryID, showID string, season *media.Season) tea.Cmd {
+	title := fmt.Sprintf("%s - S%02d", season.ShowTitle, season.SeasonNum)
+	if season.SeasonNum == 0 {
+		title = season.ShowTitle + " - Specials"
+	}
+	c := newListColumn(title, columnOptions(colEpisodes, ""))
+	c.kind = colEpisodes
+	c.id = season.ID
+	c.libraryID = libraryID
+	c.showID = showID
+	c.showWatchStatus = m.opts.ShowWatchStatus
+	if items, ok := m.catalog.CachedEpisodes(season.ID); ok {
+		c.replaceItems(media.ListItems(items))
+	}
+	m.columns = append(m.columns, c)
+	m.updateLayout()
+	return m.loadColumn(c, false)
+}
+
+func (m *Model) pushPlaylists() tea.Cmd {
+	c := newListColumn("Playlists", columnOptions(colPlaylists, ""))
+	c.kind = colPlaylists
+	c.showWatchStatus = m.opts.ShowWatchStatus
+	if items, ok := m.catalog.CachedPlaylists(); ok {
+		c.replaceItems(media.ListItems(items))
+	}
+	m.columns = append(m.columns, c)
+	m.updateLayout()
+	return m.loadPlaylists(false)
+}
+
+func (m *Model) pushPlaylistItems(pl *media.Playlist) tea.Cmd {
+	c := newListColumn(pl.Title, columnOptions(colPlaylistItems, ""))
+	c.kind = colPlaylistItems
+	c.id = pl.ID
+	c.showWatchStatus = m.opts.ShowWatchStatus
+	if items, ok := m.catalog.CachedPlaylistItems(pl.ID); ok {
+		c.replaceItems(media.ListItems(items))
+	}
+	m.columns = append(m.columns, c)
+	m.updateLayout()
+	return m.loadColumn(c, false)
 }
 
 func (m *Model) drillSelected() tea.Cmd {
@@ -57,23 +194,18 @@ func (m *Model) drillSelected() tea.Cmd {
 	if top == nil || !top.canDrillInto() {
 		return nil
 	}
-	parent, _ := m.topCollection()
 	switch item := top.selectedItem().(type) {
 	case *media.Library:
 		if item.ID == playlistsLibraryID {
-			return m.pushColumn(catalog.Playlists(), "Playlists")
+			return m.pushPlaylists()
 		}
-		return m.pushColumn(catalog.Library(*item), item.Name)
+		return m.pushLibrary(*item)
 	case *media.Show:
-		return m.pushColumn(catalog.Seasons(parent.LibraryID, item.ID), item.Title)
+		return m.pushSeasons(top.libraryID, item)
 	case *media.Season:
-		title := fmt.Sprintf("%s - S%02d", item.ShowTitle, item.SeasonNum)
-		if item.SeasonNum == 0 {
-			title = item.ShowTitle + " - Specials"
-		}
-		return m.pushColumn(catalog.Episodes(parent.LibraryID, parent.ShowID, item.ID), title)
+		return m.pushEpisodes(top.libraryID, top.showID, item)
 	case *media.Playlist:
-		return m.pushColumn(catalog.PlaylistItems(item.ID), item.Title)
+		return m.pushPlaylistItems(item)
 	}
 	return nil
 }
@@ -85,35 +217,29 @@ func (m *Model) handleBack() tea.Cmd {
 	return nil
 }
 
-// popTo closes the columns above depth, never the root, and detaches their
-// foreground loads.
+// popTo closes columns above depth (never the root) and cancels their loads.
 func (m *Model) popTo(depth int) {
 	keep := max(depth, 1)
 	for len(m.columns) > keep {
 		c := m.columns[len(m.columns)-1]
 		m.columns = m.columns[:len(m.columns)-1]
-		m.requests.stop(viewOwner(c.collection))
-		m.updateCollectionFeedback(c.collection)
+		if c.cancel != nil {
+			c.cancel()
+		}
 	}
 	m.updateLayout()
 }
 
-// trySelect completes a pending selection in the column showing key. Until
-// the load is final the item may still arrive, so a miss keeps waiting.
-func (m *Model) trySelect(key string, final bool) tea.Cmd {
+func (m *Model) completePendingSelect(libID string) tea.Cmd {
 	p := m.pendingSelect
 	c := m.topColumn()
-	if p == nil || p.key != key || c == nil || c.collection.Key() != key {
+	if p == nil || p.libID != libID || c == nil || c.kind != colLibrary || c.id != libID {
 		return nil
 	}
+	m.pendingSelect = nil
 	if !c.selectByID(p.id) {
-		if !final {
-			return nil
-		}
-		m.pendingSelect = nil
 		return m.notify(noticeError, "Item not found (library may have changed)")
 	}
-	m.pendingSelect = nil
 	if !p.open {
 		return nil
 	}
@@ -123,20 +249,17 @@ func (m *Model) trySelect(key string, final bool) tea.Cmd {
 	return m.notify(noticeError, "Navigation failed")
 }
 
-// pruneNavigation revalidates the navigation ancestry when an authoritative
-// parent snapshot changes so retained columns cannot keep an orphaned parent.
+// pruneNavigation pops orphaned child columns when a parent list changed and
+// no longer contains the item that opened the child column.
 func (m *Model) pruneNavigation() {
 	for i := 1; i < len(m.columns); i++ {
-		col := m.columns[i].collection
-		expected := col.ID
-		if col.Kind == catalog.KindPlaylists {
+		child := m.columns[i]
+		expected := child.id
+		if child.kind == colPlaylists {
 			expected = playlistsLibraryID
 		}
 		parent := m.columns[i-1]
-		if !parent.hasContent {
-			continue
-		}
-		if parent.selectByID(expected) {
+		if !parent.hasContent || parent.hasItem(expected) {
 			continue
 		}
 		m.popTo(i)

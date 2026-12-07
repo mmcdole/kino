@@ -35,7 +35,7 @@ func summaryModel(t *testing.T, items ...media.ListItem) (*Model, *summaryCatalo
 // fire delivers a scheduled debounce as if its delay had passed, runs the
 // request and applies its result.
 func fire(m *Model, id string) {
-	msg := m.startSummary(summaryDebounceMsg{Seq: m.summarySeq, ID: id})
+	msg := m.startSummary(summaryDebounceMsg{seq: m.summarySeq, id: id})
 	if msg == nil {
 		return
 	}
@@ -77,8 +77,8 @@ func TestSummarySkipsItemsScrolledPast(t *testing.T) {
 		&media.Item{ID: "b", Title: "B", Type: media.TypeMovie},
 	)
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("i")})
-	stale := summaryDebounceMsg{Seq: m.summarySeq, ID: "a"}
-	m.topColumn().list.moveTo(1)
+	stale := summaryDebounceMsg{seq: m.summarySeq, id: "a"}
+	m.topColumn().moveTo(1)
 	updateModel(m, struct{}{})
 	if cmd := m.startSummary(stale); cmd != nil {
 		t.Fatal("stale debounce started a request")

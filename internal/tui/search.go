@@ -8,7 +8,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
 	"github.com/mmcdole/kino/internal/search"
 )
@@ -32,10 +31,19 @@ func (m *Model) navigateToSearchResult(item search.Entry) tea.Cmd {
 	if lib == nil {
 		return m.notify(noticeError, "Library no longer available")
 	}
-	m.libraryColumn().selectByID(lib.ID)
-	col := catalog.Library(*lib)
-	m.pendingSelect = &pendingSelect{key: col.Key(), id: item.Item.GetID(), open: item.Type == media.TypeShow}
-	return tea.Batch(m.pushColumn(col, lib.Name), m.trySelect(col.Key(), false))
+	root := m.libraryColumn()
+	root.clearFilter()
+	root.selectByID(lib.ID)
+	cmd := m.pushLibrary(*lib)
+	top := m.topColumn()
+	if top != nil && top.selectByID(item.Item.GetID()) {
+		if item.Type == media.TypeShow {
+			return tea.Batch(cmd, m.drillSelected())
+		}
+		return cmd
+	}
+	m.pendingSelect = &pendingSelect{libID: lib.ID, id: item.Item.GetID(), open: item.Type == media.TypeShow}
+	return cmd
 }
 
 // searchModal is the command-palette style fuzzy search modal.
@@ -367,7 +375,7 @@ func (m *searchModal) renderResult(result search.Result, selected bool, width in
 	prefix := indicator + tag
 	prefixW := lipgloss.Width(prefix)
 
-	year := resultYear(result.Item)
+	year := itemYear(result.Item)
 	yearStr := ""
 	if year > 0 && width-prefixW-7 >= 12 {
 		yearColor := mutedColor
@@ -388,17 +396,6 @@ func (m *searchModal) renderResult(result search.Result, selected bool, width in
 		return fillLine(left, width, bg)
 	}
 	return joinSides(left, yearStr, width, bg)
-}
-
-func resultYear(item media.ListItem) int {
-	switch v := item.(type) {
-	case *media.Item:
-		return v.Year
-	case *media.Show:
-		return v.Year
-	default:
-		return 0
-	}
 }
 
 func fillLine(s string, width int, bg lipgloss.Color) string {

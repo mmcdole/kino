@@ -1,5 +1,5 @@
-// Package catalog owns collection state, disk caching, freshness, shared
-// server fetches, pagination, and remote writes reconciled with the cache.
+// Package catalog provides cached media browsing, pagination, disk
+// persistence, and server mutations reconciled with the local cache.
 package catalog
 
 import (
@@ -7,36 +7,52 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/mmcdole/kino/internal/media"
 )
 
-// Catalog owns every collection's cached entry, server fetch, and published
-// state, and applies writes to the server and the local cache.
-type Catalog struct {
-	backend        Backend
-	playlists      PlaylistBackend // nil when the server has none
-	summaryBackend SummaryBackend  // nil when listings carry summaries
-	disk           diskStore       // nil in memory-only mode
-	ctx            context.Context
-	cancel         context.CancelFunc
-	wg             sync.WaitGroup
-	mu             sync.Mutex // request ownership and revisions; never held across I/O
-	commit         sync.Mutex // orders disk writes: fetch commits and write reconciliation
-	writes         chan struct{}
-	collections    map[string]*trackedCollection
-	changed        map[string]struct{} // keys published since the last Updates
-	signal         chan struct{}
-	now            func() time.Time
+const (
+	// maxAge bounds how long cached browse results are trusted before re-fetching.
+	maxAge = 5 * time.Minute
+
+	// contentMaxAge bounds how long a library's cached item list can be validated
+	// with an item-count check alone instead of downloading every page again.
+	contentMaxAge = 24 * time.Hour
+
+	requestTimeout = 30 * time.Second
+	contentTimeout = 10 * time.Minute
+
+	playlistCheckConcurrency = 4
+)
+
+// FetchOptions controls how LibraryItems uses the cache and reports pagination.
+type FetchOptions struct {
+	Force      bool                     // bypass cache and fetch from the server
+	CountCheck bool                     // validate cached items via LibraryItemCount when <24h old
+	OnProgress func(loaded, total int)  // optional pagination progress callback
 }
 
-// New starts a catalog whose work ends when ctx is done or Close is called.
-// Pass cacheDir == "" for memory-only mode; if cacheDir cannot be opened, New
-// logs a warning and falls back to memory-only automatically.
-func New(ctx context.Context, backend Backend, cacheDir string) *Catalog {
-	var disk diskStore
+// Catalog caches media server listings in memory and on disk and keeps the
+// cache consistent across remote writes.
+type Catalog struct {
+	backend   Backend
+	playlists PlaylistBackend // nil when the server has none
+	summaries SummaryBackend  // nil when listings already carry synopses
+	disk      *diskCache      // nil in memory-only mode
+
+	mu      sync.Mutex // protects entries and disk reads/writes; never held across HTTP
+	entries map[string]cacheEntry
+	now     func() time.Time
+}
+
+// New creates a Catalog backed by backend. Pass cacheDir == "" for memory-only
+// mode; if cacheDir cannot be opened, New logs a warning and falls back to
+// memory-only automatically.
+func New(backend Backend, cacheDir string) *Catalog {
+	var disk *diskCache
 	if cacheDir != "" {
 		if d, err := openDiskCache(cacheDir); err == nil {
 			disk = d
@@ -44,415 +60,316 @@ func New(ctx context.Context, backend Backend, cacheDir string) *Catalog {
 			slog.Warn("cache unavailable, continuing memory-only", "error", err)
 		}
 	}
-	return newCatalog(ctx, backend, disk)
-}
-
-func newCatalog(ctx context.Context, backend Backend, disk diskStore) *Catalog {
-	ctx, cancel := context.WithCancel(ctx)
 	playlists, _ := backend.(PlaylistBackend)
-	summaryBackend, _ := backend.(SummaryBackend)
+	summaries, _ := backend.(SummaryBackend)
 	return &Catalog{
-		backend:        backend,
-		playlists:      playlists,
-		summaryBackend: summaryBackend,
-		disk:           disk,
-		ctx:            ctx,
-		cancel:         cancel,
-		writes:         make(chan struct{}, 1),
-		collections:    make(map[string]*trackedCollection),
-		changed:        make(map[string]struct{}),
-		signal:         make(chan struct{}, 1),
-		now:            time.Now,
+		backend:   backend,
+		playlists: playlists,
+		summaries: summaries,
+		disk:      disk,
+		entries:   make(map[string]cacheEntry),
+		now:       time.Now,
 	}
 }
 
-// Policy says how much Load trusts cached data.
-type Policy uint8
-
-const (
-	// UseCache serves a fresh entry; otherwise it revalidates after publishing
-	// any stale entry. It joins an existing fetch for the same collection.
-	UseCache Policy = iota
-	// Revalidate checks the server even when the entry has not expired.
-	Revalidate
-	// Refresh supersedes in-flight work and fetches a complete replacement.
-	Refresh
-)
-
-// maxAge bounds stale watch state and metadata even on servers with no useful
-// revision. Reads, count checks, and local patches never extend this age.
-const maxAge = 5 * time.Minute
-
-// contentMaxAge bounds how long a library's item list is trusted on a count
-// and server version check alone. Opening the library still refreshes it once
-// maxAge has passed, so watch state stays current where it is shown.
-const contentMaxAge = 24 * time.Hour
-
-// HasPlaylists reports whether the server has playlists.
+// HasPlaylists reports whether the server supports playlists.
 func (c *Catalog) HasPlaylists() bool { return c.playlists != nil }
 
-// FetchesSummaries reports whether the inspector must ask for synopses on demand.
-func (c *Catalog) FetchesSummaries() bool { return c.summaryBackend != nil }
+// FetchesSummaries reports whether synopses must be fetched on demand.
+func (c *Catalog) FetchesSummaries() bool { return c.summaries != nil }
 
 // Summary returns an item's synopsis, empty when it has none.
 func (c *Catalog) Summary(ctx context.Context, itemID string) (string, error) {
-	if c.summaryBackend == nil {
+	if c.summaries == nil {
 		return "", ErrNoSummaries
 	}
-	ctx, finish, err := c.operation(ctx, requestTimeout)
-	if err != nil {
-		return "", err
-	}
-	defer finish()
-	return c.summaryBackend.Summary(ctx, itemID)
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	return c.summaries.Summary(ctx, itemID)
 }
 
-// Close cancels outstanding I/O and waits for in-flight catalog work to finish.
-func (c *Catalog) Close() {
-	c.mu.Lock()
-	c.cancel()
-	c.mu.Unlock()
-	c.wg.Wait()
-}
+// ----------------------------------------------------------------------------
+// Fast cache reads (memory -> disk, zero network)
+// ----------------------------------------------------------------------------
 
-// Cached returns col's cached items without hitting the server, preferring
-// in-memory state over disk.
-func (c *Catalog) Cached(col Collection) ([]media.ListItem, bool) {
-	key := col.Key()
-	c.mu.Lock()
-	tc := c.collections[key]
-	if tc != nil && tc.state.Known {
-		items := tc.state.Items
-		c.mu.Unlock()
-		return items, true
-	}
-	c.mu.Unlock()
-	if c.disk == nil {
+func (c *Catalog) CachedLibraries() ([]media.Library, bool) {
+	e, ok := c.get(keyLibraries)
+	if !ok {
 		return nil, false
 	}
-	entry, ok := c.disk.get(key)
-	return entry.Items, ok
+	return toLibraries(e.Items), true
 }
 
-// Load is the single browsing path. Cached data, foreground loads, startup
-// sync, and explicit refresh use the same ownership and persistence rules.
-// It returns when the collection settles; every intermediate state, including
-// cached data shown while the server is asked, is published through Updates.
-func (c *Catalog) Load(ctx context.Context, col Collection, policy Policy) (State, error) {
-	ctx, finish, err := c.operation(ctx, 0)
+func (c *Catalog) CachedLibraryItems(libID string) ([]media.ListItem, bool) {
+	e, ok := c.get(keyLibrary(libID))
+	if !ok {
+		return nil, false
+	}
+	return e.Items, true
+}
+
+func (c *Catalog) CachedSeasons(showID string) ([]*media.Season, bool) {
+	e, ok := c.get(keySeasons(showID))
+	if !ok {
+		return nil, false
+	}
+	return castItems[*media.Season](e.Items), true
+}
+
+func (c *Catalog) CachedEpisodes(seasonID string) ([]*media.Item, bool) {
+	e, ok := c.get(keyEpisodes(seasonID))
+	if !ok {
+		return nil, false
+	}
+	return castItems[*media.Item](e.Items), true
+}
+
+func (c *Catalog) CachedPlaylists() ([]*media.Playlist, bool) {
+	e, ok := c.get(keyPlaylists)
+	if !ok {
+		return nil, false
+	}
+	return castItems[*media.Playlist](e.Items), true
+}
+
+func (c *Catalog) CachedPlaylistItems(playlistID string) ([]*media.Item, bool) {
+	e, ok := c.get(keyPlaylist(playlistID))
+	if !ok {
+		return nil, false
+	}
+	return castItems[*media.Item](e.Items), true
+}
+
+// ----------------------------------------------------------------------------
+// Server reads (cache-aware, persisting fresh results to memory and disk)
+// ----------------------------------------------------------------------------
+
+func (c *Catalog) Libraries(ctx context.Context, force bool) ([]media.Library, error) {
+	if !force {
+		if e, ok := c.get(keyLibraries); ok && c.fresh(e, 0) {
+			return toLibraries(e.Items), nil
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	libs, err := c.backend.Libraries(ctx)
 	if err != nil {
-		return State{}, err
+		return nil, err
 	}
-	defer finish()
+	c.putIfLive(ctx, keyLibraries, cacheEntry{Items: media.LibraryItems(libs), FetchedAt: c.now()})
+	return libs, nil
+}
 
-	key := col.Key()
-	var startValidatedRev, startFullValidatedRev uint64
-	var started, superseded bool
-	for {
-		c.mu.Lock()
-		if err := c.stopped(ctx); err != nil {
-			c.mu.Unlock()
-			return State{}, err
-		}
-		tc := c.track(key)
-		if !started {
-			startValidatedRev = tc.validatedRev
-			startFullValidatedRev = tc.fullValidatedRev
-			started = true
-		}
-		if tc.requested && tc.collection.Version > col.Version {
-			col.Version = tc.collection.Version
-		}
-		tc.collection, tc.requested = col, true
-		if !tc.state.Known && c.disk != nil {
-			// Cold read from disk outside c.mu; fence against concurrent writes.
-			revision := tc.revision
-			c.mu.Unlock()
-			entry, ok := c.disk.get(key)
-			c.mu.Lock()
-			if revision != tc.revision {
-				c.mu.Unlock()
-				continue
+func (c *Catalog) LibraryItems(ctx context.Context, lib media.Library, opts FetchOptions) ([]media.ListItem, error) {
+	libType := lib.Type
+	if libType == "" {
+		libType = media.LibraryMixed
+	}
+	key := keyLibrary(lib.ID)
+
+	if !opts.Force {
+		if e, ok := c.get(key); ok {
+			if !opts.CountCheck && c.fresh(e, lib.UpdatedAt) {
+				return e.Items, nil
 			}
-			if err := c.stopped(ctx); err != nil {
-				c.mu.Unlock()
-				return State{}, err
-			}
-			if tc.collection.Version > col.Version {
-				col.Version = tc.collection.Version
-			}
-			if ok && !tc.state.Known {
-				if tc.state.Stale {
-					entry.FetchedAt = time.Time{}
+			if opts.CountCheck && c.younger(e, lib.UpdatedAt, contentMaxAge) {
+				countCtx, cancel := context.WithTimeout(ctx, requestTimeout)
+				count, err := c.backend.LibraryItemCount(countCtx, lib.ID, libType)
+				cancel()
+				if err != nil {
+					return nil, err
 				}
-				c.accept(col, entry, State{
-					Collection: col,
-					Items:      entry.Items,
-					Revision:   tc.revision,
-					Known:      true,
-					Stale:      tc.state.Stale || !c.fresh(col, entry),
-				})
+				if count == len(e.Items) {
+					// Count matched: keep existing FetchedAt so opening the library
+					// after maxAge still refreshes watch state.
+					return e.Items, nil
+				}
 			}
 		}
-		ok := tc.state.Known
-		var cached State
-		var cachedEntry cachedEntry
-		if ok {
-			cachedEntry = tc.entry
-			cached = tc.state
-			if cached.Stale || !c.fresh(col, cachedEntry) {
-				cached.Stale = true
-				cached.Validated = false
-				tc.state.Stale = true
-				tc.state.Validated = false
-			}
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, contentTimeout)
+	defer cancel()
+	items, err := fetchAll(ctx, func(ctx context.Context, offset, limit int) ([]media.ListItem, int, error) {
+		return c.backend.LibraryItems(ctx, lib.ID, libType, offset, limit)
+	}, pageSize, opts.OnProgress)
+	if err != nil {
+		return nil, err
+	}
+	c.putIfLive(ctx, key, cacheEntry{Items: items, FetchedAt: c.now(), Version: lib.UpdatedAt})
+	return items, nil
+}
+
+func (c *Catalog) Seasons(ctx context.Context, showID string, force bool) ([]*media.Season, error) {
+	key := keySeasons(showID)
+	if !force {
+		if e, ok := c.get(key); ok && c.fresh(e, 0) {
+			return castItems[*media.Season](e.Items), nil
 		}
-		satisfied := ok && !cached.Stale && (policy == UseCache ||
-			(policy == Revalidate && tc.validatedRev > startValidatedRev) ||
-			(policy == Refresh && tc.fullValidatedRev > startFullValidatedRev))
-		if !satisfied {
-			wantFull := policy == Refresh || (policy == UseCache && (!ok || cached.Stale))
-			if old := tc.flight; old != nil && ((!superseded && policy == Refresh) || old.collection.Version != col.Version || (old.countCheck && wantFull)) {
-				tc.cancelFlight()
-			}
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	items, err := c.backend.Seasons(ctx, showID)
+	if err != nil {
+		return nil, err
+	}
+	c.putIfLive(ctx, key, cacheEntry{Items: media.ListItems(items), FetchedAt: c.now()})
+	return items, nil
+}
+
+func (c *Catalog) Episodes(ctx context.Context, seasonID string, force bool) ([]*media.Item, error) {
+	key := keyEpisodes(seasonID)
+	if !force {
+		if e, ok := c.get(key); ok && c.fresh(e, 0) {
+			return castItems[*media.Item](e.Items), nil
 		}
-		current := tc.flight
-		if current == nil && satisfied {
-			c.mu.Unlock()
-			return cached, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	items, err := c.backend.Episodes(ctx, seasonID)
+	if err != nil {
+		return nil, err
+	}
+	c.putIfLive(ctx, key, cacheEntry{Items: media.ListItems(items), FetchedAt: c.now()})
+	return items, nil
+}
+
+func (c *Catalog) Playlists(ctx context.Context, force bool) ([]*media.Playlist, error) {
+	if c.playlists == nil {
+		return nil, ErrNoPlaylists
+	}
+	if !force {
+		if e, ok := c.get(keyPlaylists); ok && c.fresh(e, 0) {
+			return castItems[*media.Playlist](e.Items), nil
 		}
-		if current == nil {
-			workCtx, cancel := context.WithTimeout(c.ctx, col.timeout())
-			countCheck := policy == Revalidate && ok && c.countCheckable(col, cachedEntry)
-			current = &flight{collection: col, countCheck: countCheck, ctx: workCtx, cancel: cancel, done: make(chan struct{})}
-			tc.flight = current
-			c.startAttempt(tc)
-			c.wg.Add(1)
-			go c.run(tc, col, current, cachedEntry, countCheck)
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	items, err := c.playlists.Playlists(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c.putIfLive(ctx, keyPlaylists, cacheEntry{Items: media.ListItems(items), FetchedAt: c.now()})
+	return items, nil
+}
+
+func (c *Catalog) PlaylistItems(ctx context.Context, playlistID string, force bool) ([]*media.Item, error) {
+	if c.playlists == nil {
+		return nil, ErrNoPlaylists
+	}
+	key := keyPlaylist(playlistID)
+	if !force {
+		if e, ok := c.get(key); ok && c.fresh(e, 0) {
+			return castItems[*media.Item](e.Items), nil
 		}
-		current.subscribers++
-		c.mu.Unlock()
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	items, err := c.playlists.PlaylistItems(ctx, playlistID)
+	if err != nil {
+		return nil, err
+	}
+	c.putIfLive(ctx, key, cacheEntry{Items: media.ListItems(items), FetchedAt: c.now()})
+	return items, nil
+}
+
+// CheckPlaylists returns every playlist and whether each contains itemID.
+// Every playlist is fetched fresh from the server so stale caches never mask membership.
+func (c *Catalog) CheckPlaylists(ctx context.Context, itemID string) ([]*media.Playlist, map[string]bool, error) {
+	if c.playlists == nil {
+		return nil, nil, ErrNoPlaylists
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+
+	playlists, err := c.Playlists(ctx, true)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	contains := make(map[string]bool, len(playlists))
+	var (
+		mu       sync.Mutex
+		failures []error
+		wg       sync.WaitGroup
+		slots    = make(chan struct{}, playlistCheckConcurrency)
+	)
+	for _, pl := range playlists {
 		select {
+		case slots <- struct{}{}:
 		case <-ctx.Done():
-			c.release(tc, current)
-			return State{}, ctx.Err()
-		case <-current.done:
-			c.release(tc, current)
-			if ctx.Err() != nil {
-				return State{}, ctx.Err()
-			}
-			if errors.Is(current.err, context.Canceled) && c.ctx.Err() == nil {
-				// Another refresh or write superseded this work. Join its replacement
-				// without ping-ponging, or start a fresh fetch if validation is still needed.
-				superseded = true
-				continue
-			}
-			return current.result, current.err
 		}
+		if ctx.Err() != nil {
+			break
+		}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			items, err := c.PlaylistItems(ctx, pl.ID, true)
+			present := slices.ContainsFunc(items, func(it *media.Item) bool { return it.ID == itemID })
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				failures = append(failures, fmt.Errorf("playlist %q: %w", pl.Title, err))
+				return
+			}
+			contains[pl.ID] = present
+		})
 	}
-}
-
-// flight is one server fetch, shared by every Load waiting on it.
-type flight struct {
-	collection  Collection
-	countCheck  bool
-	ctx         context.Context
-	cancel      context.CancelFunc
-	done        chan struct{}
-	subscribers int
-	result      State
-	err         error
-}
-
-// trackedCollection is everything the catalog tracks about one collection key.
-// Entries are never removed, so a pointer stays valid; fields are guarded by
-// c.mu.
-type trackedCollection struct {
-	key              string
-	collection       Collection  // as last requested, with the newest known version
-	requested        bool        // Load has asked for it in this session
-	flight           *flight     // the in-flight server fetch, if any
-	revision         uint64      // advanced by every fetch commit and write fence
-	validatedRev     uint64      // revision of the most recent validated fetch (including count checks)
-	fullValidatedRev uint64      // revision of the most recent full server fetch
-	entry            cachedEntry // cached payload + fetch time + server version
-	state            State       // last published
-	published        bool
-}
-
-// track returns key's collection, creating it on first use. Callers hold c.mu.
-func (c *Catalog) track(key string) *trackedCollection {
-	tc := c.collections[key]
-	if tc == nil {
-		tc = &trackedCollection{key: key}
-		c.collections[key] = tc
+	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		failures = append(failures, err)
 	}
-	return tc
+	if len(failures) > 0 {
+		return nil, nil, errors.Join(failures...)
+	}
+	return playlists, contains, nil
 }
 
-// cancelFlight stops the in-flight fetch, if any, and reports whether there
-// was one.
-func (tc *trackedCollection) cancelFlight() bool {
-	if tc.flight == nil {
+// ----------------------------------------------------------------------------
+// Cache keys, freshness, and typed conversions
+// ----------------------------------------------------------------------------
+
+const (
+	keyLibraries = "libraries"
+	keyPlaylists = "playlists"
+)
+
+func keyLibrary(libID string) string       { return "library:" + libID }
+func keySeasons(showID string) string      { return "seasons:" + showID }
+func keyEpisodes(seasonID string) string   { return "episodes:" + seasonID }
+func keyPlaylist(playlistID string) string { return "playlist:" + playlistID }
+
+func (c *Catalog) fresh(e cacheEntry, version int64) bool {
+	return c.younger(e, version, maxAge)
+}
+
+func (c *Catalog) younger(e cacheEntry, version int64, limit time.Duration) bool {
+	if e.FetchedAt.IsZero() {
 		return false
 	}
-	tc.flight.cancel()
-	tc.flight = nil
-	return true
-}
-
-// fence cancels the in-flight fetch and advances the revision, so a response
-// fetched before a write cannot undo it. It returns the new revision.
-func (tc *trackedCollection) fence() uint64 {
-	tc.cancelFlight()
-	tc.revision++
-	return tc.revision
-}
-
-func (c *Catalog) fresh(col Collection, entry cachedEntry) bool {
-	return c.younger(col, entry, maxAge)
-}
-
-// countCheckable reports whether revalidation may confirm a library's cached
-// item list by its count instead of downloading it again.
-func (c *Catalog) countCheckable(col Collection, entry cachedEntry) bool {
-	return col.Kind == KindLibrary && c.younger(col, entry, contentMaxAge)
-}
-
-func (c *Catalog) younger(col Collection, entry cachedEntry, limit time.Duration) bool {
-	age := c.now().Sub(entry.FetchedAt)
-	return !entry.FetchedAt.IsZero() && age >= 0 && age < limit && (col.Version == 0 || entry.Version == col.Version)
-}
-
-// stopped reports why work under ctx must end: the catalog closed or the
-// caller gave up. The catalog context is checked first because ctx learns of
-// Close asynchronously.
-func (c *Catalog) stopped(ctx context.Context) error {
-	if err := c.ctx.Err(); err != nil {
-		return err
+	age := c.now().Sub(e.FetchedAt)
+	if age < 0 || age >= limit {
+		return false
 	}
-	return ctx.Err()
+	return version == 0 || e.Version == version
 }
 
-// release drops one subscriber. The last one leaving cancels the fetch.
-func (c *Catalog) release(tc *trackedCollection, f *flight) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	f.subscribers--
-	if f.subscribers == 0 && tc.flight == f {
-		tc.cancelFlight()
-		c.refreshState(tc, nil)
-	}
-}
-
-// run performs flight f for collection tc and commits its result.
-func (c *Catalog) run(tc *trackedCollection, col Collection, f *flight, cached cachedEntry, canCheckCount bool) {
-	defer c.wg.Done()
-	defer f.cancel()
-	progress := func(loaded, total int) {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if tc.flight == f {
-			c.refreshState(tc, func(st *State) { st.Progress = Progress{loaded, total} })
+func toLibraries(items []media.ListItem) []media.Library {
+	out := make([]media.Library, 0, len(items))
+	for _, it := range items {
+		if v, ok := it.(*media.Library); ok {
+			out = append(out, *v)
 		}
 	}
-	// Counts are only an optimization while a complete entry is young.
-	// A successful count check must not advance its fetched-at timestamp.
-	var entry cachedEntry
-	result := State{Collection: col}
-	var err error
-	countMatched := false
-	if canCheckCount {
-		var count int
-		count, err = c.backend.LibraryItemCount(f.ctx, col.LibraryID, col.LibraryType)
-		if err == nil && count == len(cached.Items) {
-			entry = cached
-			result.Items = cached.Items
-			countMatched = true
-		}
-	}
-	if err == nil && !countMatched {
-		entry.Items, err = c.fetch(f.ctx, col, progress)
-		entry.FetchedAt = c.now()
-		entry.Version = col.Version
-		result.Items = entry.Items
-	}
-	// Writes are ordered by the commit lock, so the disk write happens without
-	// holding c.mu and cache hits for other collections never wait on it.
-	c.commit.Lock()
-	defer c.commit.Unlock()
-	c.mu.Lock()
-	owned := tc.flight == f && f.ctx.Err() == nil
-	c.mu.Unlock()
-	var saveErr error
-	if owned && err == nil && !countMatched && c.disk != nil {
-		saveErr = c.disk.put(col.Key(), entry)
-	}
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if tc.flight != f {
-		err = context.Canceled
-	} else if f.ctx.Err() != nil {
-		err = f.ctx.Err()
-	} else if err == nil {
-		result.Known = true
-		result.Validated = true
-		tc.revision++
-		tc.validatedRev = tc.revision
-		if !countMatched {
-			tc.fullValidatedRev = tc.revision
-		}
-		result.Revision = tc.revision
-		if saveErr != nil {
-			result.Warning = fmt.Errorf("cache write failed: %w", saveErr)
-		}
-	}
-	if tc.flight == f {
-		tc.flight = nil
-		if err == nil {
-			c.accept(col, entry, result)
-			f.result = tc.state
-			f.result.Warning = result.Warning
-		} else {
-			c.refreshState(tc, func(st *State) {
-				if !errors.Is(err, context.Canceled) {
-					st.Err = err
-					if st.Known {
-						st.Stale = true
-					}
-				}
-			})
-			if !errors.Is(err, context.Canceled) && !errors.Is(err, media.ErrItemNotFound) {
-				f.result = tc.state
-			} else {
-				f.result = State{Collection: col, Attempt: tc.state.Attempt, Err: tc.state.Err}
-			}
-		}
-	}
-	f.err = err
-	close(f.done)
+	return out
 }
 
-// operation makes every public operation part of the catalog lifetime, including
-// cache reconciliation after a canceled remote write. Close waits for all of it.
-func (c *Catalog) operation(parent context.Context, timeout time.Duration) (context.Context, func(), error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if err := c.ctx.Err(); err != nil {
-		return nil, nil, err
+func castItems[T any](items []media.ListItem) []T {
+	out := make([]T, 0, len(items))
+	for _, it := range items {
+		if v, ok := it.(T); ok {
+			out = append(out, v)
+		}
 	}
-	if err := parent.Err(); err != nil {
-		return nil, nil, err
-	}
-	var ctx context.Context
-	var cancel context.CancelFunc
-	if timeout > 0 {
-		ctx, cancel = context.WithTimeout(parent, timeout)
-	} else {
-		ctx, cancel = context.WithCancel(parent)
-	}
-	stop := context.AfterFunc(c.ctx, cancel)
-	c.wg.Add(1)
-	return ctx, func() { stop(); cancel(); c.wg.Done() }, nil
+	return out
 }

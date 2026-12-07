@@ -21,7 +21,7 @@ type inspector struct {
 	width         int
 	height        int
 	maxVisible    int
-	libraryStates map[string]collectionFeedback
+	libraryStatus map[string]*libraryStatus
 }
 
 // setSize updates the component dimensions.
@@ -331,7 +331,7 @@ func (i inspector) renderLibraryInspector(lib *media.Library, width int) string 
 		b.WriteString("\n\n")
 		b.WriteString(dimStyle.Render("Browse and manage your playlists"))
 		b.WriteString("\n")
-		b.WriteString(i.renderLibraryFeedback(lib.ID))
+		b.WriteString(i.renderLibraryStatus(lib.ID))
 		b.WriteString("\n\n")
 		b.WriteString(subtitleStyle.Render("Press Enter to browse"))
 		return b.String()
@@ -354,7 +354,7 @@ func (i inspector) renderLibraryInspector(lib *media.Library, width int) string 
 	b.WriteString(dimStyle.Render(fmt.Sprintf("Type: %s", typeLabel)))
 	b.WriteString("\n")
 
-	b.WriteString(i.renderLibraryFeedback(lib.ID))
+	b.WriteString(i.renderLibraryStatus(lib.ID))
 
 	b.WriteString("\n")
 	b.WriteString(subtitleStyle.Render("Press Enter to browse"))
@@ -400,25 +400,27 @@ func splitLines(s string) []string {
 	return strings.Split(s, "\n")
 }
 
-// renderLibraryFeedback uses the same summary as the library row. Progress is
-// labeled separately so a partial download is never mistaken for the item count.
-func (i inspector) renderLibraryFeedback(id string) string {
-	state := i.libraryStates[id]
+// renderLibraryStatus shows a library's item count, sync progress, or error.
+func (i inspector) renderLibraryStatus(id string) string {
+	st := i.libraryStatus[id]
+	if st == nil {
+		return ""
+	}
 	var b strings.Builder
-	if state.Summary.Known {
-		label := fmt.Sprintf("Items: %d", state.Summary.Count)
-		if state.Summary.Stale {
+	if st.known {
+		label := fmt.Sprintf("Items: %d", st.count)
+		if st.stale {
 			label += " (cached)"
 		}
 		b.WriteString(dimStyle.Render(label) + "\n")
 	}
-	if state.Activity.Visible {
+	if st.syncing && st.showSpinner {
 		label := "Refreshing..."
-		if state.Activity.Total > 0 {
-			label = fmt.Sprintf("Loading: %d/%d", state.Activity.Loaded, state.Activity.Total)
+		if st.total > 0 {
+			label = fmt.Sprintf("Loading: %d/%d", st.loaded, st.total)
 		}
 		b.WriteString(dimStyle.Render(label) + "\n")
-	} else if state.Error != nil {
+	} else if st.err != nil {
 		b.WriteString(errorStyle.Render("Refresh failed · r to retry") + "\n")
 	}
 	return b.String()
