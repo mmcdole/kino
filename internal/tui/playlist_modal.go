@@ -9,13 +9,13 @@ import (
 	"github.com/mmcdole/kino/internal/media"
 )
 
-// playlistChange represents a pending change to playlist membership
+// playlistChange represents a pending change to playlist membership.
 type playlistChange struct {
 	PlaylistID string
 	Add        bool // true = add to playlist, false = remove from playlist
 }
 
-// playlistModal is a modal for managing playlist membership
+// playlistModal is a modal for managing playlist membership.
 type playlistModal struct {
 	loading    bool
 	item       *media.Item
@@ -30,7 +30,6 @@ type playlistModal struct {
 	width int
 }
 
-// newPlaylistModal creates a new playlist modal
 func newPlaylistModal() playlistModal {
 	ti := textinput.New()
 	ti.Placeholder = "Playlist name..."
@@ -45,8 +44,8 @@ func newPlaylistModal() playlistModal {
 	}
 }
 
-// Show displays the modal with the given playlists and item
-func (m *playlistModal) Show(playlists []*media.Playlist, membership map[string]bool, item *media.Item) {
+// open displays the modal with the given playlists and item.
+func (m *playlistModal) open(playlists []*media.Playlist, membership map[string]bool, item *media.Item) {
 	m.loading = false
 	m.playlists = playlists
 	m.item = item
@@ -56,31 +55,18 @@ func (m *playlistModal) Show(playlists []*media.Playlist, membership map[string]
 	m.newTitle.SetValue("")
 	m.newTitle.Blur()
 
-	// Initialize pending with current membership
-	m.pending = make(map[string]bool)
+	m.pending = make(map[string]bool, len(membership))
 	for id, isMember := range membership {
 		m.pending[id] = isMember
 	}
 }
 
-func (m *playlistModal) BeginLoading(item *media.Item) {
-	m.Show(nil, nil, item)
+func (m *playlistModal) beginLoading(item *media.Item) {
+	m.open(nil, nil, item)
 	m.loading = true
 }
-func (m playlistModal) IsLoading() bool { return m.loading }
 
-// Item returns the media item being managed
-func (m *playlistModal) Item() *media.Item {
-	return m.item
-}
-
-// NewPlaylistTitle returns the title entered for new playlist creation
-func (m *playlistModal) NewPlaylistTitle() string {
-	return m.newTitle.Value()
-}
-
-// SetWidth sets the available width for the modal.
-func (m *playlistModal) SetWidth(width int) {
+func (m *playlistModal) setWidth(width int) {
 	m.width = width
 	modalWidth := 40
 	if width > 0 && width < 60 {
@@ -89,49 +75,53 @@ func (m *playlistModal) SetWidth(width int) {
 	m.newTitle.Width = max(1, modalWidth-7)
 }
 
-// GetChanges returns the list of changes to apply (added/removed playlists)
-func (m *playlistModal) GetChanges() []playlistChange {
-	var changes []playlistChange
+// changes returns the added/removed playlist changes to apply.
+func (m *playlistModal) changes() []playlistChange {
+	var out []playlistChange
 	for id, shouldBeMember := range m.pending {
-		wasMember := m.membership[id]
-		if shouldBeMember != wasMember {
-			changes = append(changes, playlistChange{
+		if shouldBeMember != m.membership[id] {
+			out = append(out, playlistChange{
 				PlaylistID: id,
 				Add:        shouldBeMember,
 			})
 		}
 	}
-	return changes
+	return out
 }
 
-// HandleKeyMsg processes a key message. outcomeSubmit applies the checkbox changes;
+// update handles messages. outcomeSubmit applies the checkbox changes;
 // create reports that a new playlist was named.
-func (m *playlistModal) HandleKeyMsg(msg tea.KeyMsg) (outcome outcome, create bool) {
-	// Handle create mode (text input active)
+func (m *playlistModal) update(msg tea.Msg) (tea.Cmd, outcome, bool) {
 	if m.createMode {
-		switch msg.String() {
-		case "esc":
-			m.createMode = false
-			m.newTitle.Blur()
-			m.newTitle.SetValue("")
-			return outcomeContinue, false
-		case "enter":
-			if m.newTitle.Value() != "" {
+		if keyMsg, ok := msg.(tea.KeyMsg); ok {
+			switch keyMsg.String() {
+			case "esc":
 				m.createMode = false
 				m.newTitle.Blur()
-				return outcomeSubmit, true
+				m.newTitle.SetValue("")
+				return nil, outcomeContinue, false
+			case "enter":
+				if m.newTitle.Value() != "" {
+					m.createMode = false
+					m.newTitle.Blur()
+					return nil, outcomeSubmit, true
+				}
+				return nil, outcomeContinue, false
 			}
-			return outcomeContinue, false
-		default:
-			m.newTitle, _ = m.newTitle.Update(msg)
-			return outcomeContinue, false
 		}
+		var cmd tea.Cmd
+		m.newTitle, cmd = m.newTitle.Update(msg)
+		return cmd, outcomeContinue, false
 	}
 
-	// Normal navigation mode
-	switch msg.String() {
+	keyMsg, ok := msg.(tea.KeyMsg)
+	if !ok {
+		return nil, outcomeContinue, false
+	}
+
+	switch keyMsg.String() {
 	case "j", "down":
-		// +1 for the "Create new" option at the end
+		// +1 for the "Create new" option at the end.
 		if m.cursor < len(m.playlists) {
 			m.cursor++
 		}
@@ -145,23 +135,22 @@ func (m *playlistModal) HandleKeyMsg(msg tea.KeyMsg) (outcome outcome, create bo
 			m.pending[playlist.ID] = !m.pending[playlist.ID]
 		} else {
 			m.createMode = true
-			m.newTitle.Focus()
+			return m.newTitle.Focus(), outcomeContinue, false
 		}
 	case "n":
 		m.createMode = true
-		m.newTitle.Focus()
+		return m.newTitle.Focus(), outcomeContinue, false
 	case "esc", "q":
-		return outcomeSubmit, false
+		return nil, outcomeSubmit, false
 	}
-	return outcomeContinue, false
+	return nil, outcomeContinue, false
 }
 
-// View renders the playlist modal; its parent owns screen placement.
-func (m *playlistModal) View() string {
+// view renders the playlist modal; its parent owns screen placement.
+func (m *playlistModal) view() string {
 	if m.loading {
 		return modalStyle.Render("Loading playlists…\n\nEsc: Cancel")
 	}
-	// Modal width
 	modalWidth := 40
 	if m.width > 0 && m.width < 60 {
 		modalWidth = m.width - 10
@@ -170,14 +159,13 @@ func (m *playlistModal) View() string {
 	var lines []string
 
 	// Title: show which item the checkboxes affect — the modal opens async,
-	// so the cursor may have moved since it was requested
+	// so the cursor may have moved since it was requested.
 	title := "Manage Playlists"
 	if m.item != nil {
 		title = "Add to Playlist: " + truncate(m.item.Title, 25)
 	}
 	lines = append(lines, modalTitleStyle.Render(title), "")
 
-	// Playlist items with checkboxes
 	rowWidth := modalWidth - 4
 	for i, playlist := range m.playlists {
 		isMember := m.pending[playlist.ID]
@@ -189,7 +177,6 @@ func (m *playlistModal) View() string {
 		lines = append(lines, "  "+line)
 	}
 
-	// "Create new playlist" option
 	var createLine string
 	switch {
 	case m.createMode:

@@ -11,8 +11,8 @@ import (
 // Collections hold the catalog's latest published state. The catalog decides
 // ordering and freshness; the model only displays the newest state it has.
 
-func (m *Model) collection(r catalog.Collection) catalog.State {
-	return m.collections[r.Key()]
+func (m *Model) collection(col catalog.Collection) catalog.State {
+	return m.collections[col.Key()]
 }
 
 // librariesKnown reports whether the model has a library list to check
@@ -21,16 +21,16 @@ func (m *Model) librariesKnown() bool {
 	return m.collection(catalog.Libraries()).Known
 }
 
-func (m *Model) loadCollection(r catalog.Collection, policy catalog.Policy, background bool) tea.Cmd {
-	owner := viewOwner(r)
+func (m *Model) loadCollection(col catalog.Collection, policy catalog.Policy, background bool) tea.Cmd {
+	owner := viewOwner(col)
 	if background {
-		owner = syncOwner(r)
+		owner = syncOwner(col)
 	}
-	if old, ok := m.requests.active[owner]; ok && policy != catalog.Refresh && old.collection.Version == r.Version {
+	if old, ok := m.requests.active[owner]; ok && policy != catalog.Refresh && old.collection.Version == col.Version {
 		return nil
 	}
-	req := m.requests.beginLoad(owner, r)
-	m.updateCollectionFeedback(r)
+	req := m.requests.beginLoad(owner, col)
+	m.updateCollectionFeedback(col)
 	return loadCmd(m.catalog, req, policy)
 }
 
@@ -41,30 +41,30 @@ func (m *Model) handleLoadDone(msg loadDoneMsg) tea.Cmd {
 		return nil
 	}
 	m.requests.finish(msg.Request)
-	r := msg.Request.collection
+	col := msg.Request.collection
 	var cmds []tea.Cmd
 	if msg.Err != nil {
-		if p := m.pendingSelect; p != nil && p.key == r.Key() {
+		if p := m.pendingSelect; p != nil && p.key == col.Key() {
 			m.pendingSelect = nil
 		}
-		cmds = append(cmds, m.notifyError("Loading "+m.collectionName(r), msg.Err))
+		cmds = append(cmds, m.notifyError("Loading "+m.collectionName(col), msg.Err))
 	} else {
 		// The load has settled, including from a fresh cache that publishes
 		// no new state, so a pending selection is decided now.
-		cmds = append(cmds, m.trySelect(r.Key(), true))
+		cmds = append(cmds, m.trySelect(col.Key(), true))
 	}
 	if msg.Warning != nil {
-		cmds = append(cmds, m.notifyError("Loaded "+m.collectionName(r), msg.Warning))
+		cmds = append(cmds, m.notifyError("Loaded "+m.collectionName(col), msg.Warning))
 	}
-	m.updateCollectionFeedback(r)
+	m.updateCollectionFeedback(col)
 	return tea.Batch(cmds...)
 }
 
 // applyState records a published state and projects content that changed.
 func (m *Model) applyState(st catalog.State) tea.Cmd {
-	r := st.Collection
-	key := r.Key()
-	if r.LibraryID != "" && m.librariesKnown() && m.findLibrary(r.LibraryID) == nil {
+	col := st.Collection
+	key := col.Key()
+	if col.LibraryID != "" && m.librariesKnown() && m.findLibrary(col.LibraryID) == nil {
 		return nil // the library was removed; late states cannot recreate it
 	}
 	prev := m.collections[key]
@@ -76,9 +76,9 @@ func (m *Model) applyState(st catalog.State) tea.Cmd {
 	}
 	changed := st.Known && (!prev.Known || st.Revision != prev.Revision)
 	if changed {
-		m.project(r, st)
+		m.project(col, st)
 	}
-	if r.Kind == catalog.KindLibraries && changed && (!prev.Known || st.Validated) {
+	if col.Kind == catalog.KindLibraries && changed && (!prev.Known || st.Validated) {
 		if st.Validated {
 			m.pruneLibraryRequests()
 		}
@@ -90,30 +90,30 @@ func (m *Model) applyState(st catalog.State) tea.Cmd {
 	if st.Known {
 		cmds = append(cmds, m.trySelect(key, false))
 	}
-	m.updateCollectionFeedback(r)
+	m.updateCollectionFeedback(col)
 	return tea.Batch(cmds...)
 }
 
 // project shows state items in every column displaying its collection and
 // feeds library contents to the search index.
-func (m *Model) project(r catalog.Collection, st catalog.State) {
-	if r.Kind == catalog.KindLibraries {
+func (m *Model) project(col catalog.Collection, st catalog.State) {
+	if col.Kind == catalog.KindLibraries {
 		m.libraries = nil
 		for _, item := range st.Items {
 			if lib, ok := item.(*media.Library); ok {
 				m.libraries = append(m.libraries, *lib)
 			}
 		}
-		m.libraryColumn().ReplaceItems(media.LibraryItems(m.allLibraryEntries()))
+		m.libraryColumn().replaceItems(media.LibraryItems(m.allLibraryEntries()))
 	} else {
-		for _, col := range m.columns {
-			if col.collection.Key() == r.Key() {
-				col.ReplaceItems(st.Items)
+		for _, c := range m.columns {
+			if c.collection.Key() == col.Key() {
+				c.replaceItems(st.Items)
 			}
 		}
 	}
-	if r.Kind == catalog.KindMovies || r.Kind == catalog.KindShows || r.Kind == catalog.KindMixed {
-		m.searchIndex.ReplaceLibrary(r.LibraryID, st.Revision, st.Items)
+	if col.Kind == catalog.KindMovies || col.Kind == catalog.KindShows || col.Kind == catalog.KindMixed {
+		m.searchIndex.ReplaceLibrary(col.LibraryID, st.Revision, st.Items)
 		if m.overlay == overlaySearch {
 			m.refreshSearch()
 		}
@@ -127,7 +127,7 @@ func (m *Model) syncLibraries(policy catalog.Policy) tea.Cmd {
 	for _, lib := range m.libraries {
 		cmds = append(cmds, m.loadCollection(catalog.Library(lib), policy, true))
 	}
-	if !m.opts.NoPlaylists {
+	if m.opts.HasPlaylists {
 		cmds = append(cmds, m.loadCollection(catalog.Playlists(), policy, true))
 	}
 	return tea.Batch(cmds...)
@@ -140,19 +140,19 @@ func (m *Model) topCollection() (catalog.Collection, bool) {
 	return catalog.Collection{}, false
 }
 
-func (m *Model) collectionName(r catalog.Collection) string {
-	if r.Kind == catalog.KindLibraries {
+func (m *Model) collectionName(col catalog.Collection) string {
+	if col.Kind == catalog.KindLibraries {
 		return "libraries"
 	}
-	if r.Kind == catalog.KindPlaylists {
+	if col.Kind == catalog.KindPlaylists {
 		return "playlists"
 	}
-	for _, col := range m.columns {
-		if col.collection.Key() == r.Key() {
-			return col.Title()
+	for _, c := range m.columns {
+		if c.collection.Key() == col.Key() {
+			return c.title
 		}
 	}
-	if lib := m.findLibrary(r.LibraryID); lib != nil {
+	if lib := m.findLibrary(col.LibraryID); lib != nil {
 		return lib.Name
 	}
 	return "items"
@@ -192,10 +192,10 @@ func showLoadingCmd(key string, attempt uint64) tea.Cmd {
 // updateCollectionFeedback derives one feedback value from the collection's
 // state and this model's subscriptions, and hands it to every place that
 // shows the collection.
-func (m *Model) updateCollectionFeedback(r catalog.Collection) {
-	key := r.Key()
+func (m *Model) updateCollectionFeedback(col catalog.Collection) {
+	key := col.Key()
 	st := m.collections[key]
-	pending := m.pending(r)
+	pending := m.pending(col)
 
 	var activity loadActivity
 	if m.showsActivity(st) {
@@ -205,21 +205,20 @@ func (m *Model) updateCollectionFeedback(r catalog.Collection) {
 		Pending: pending, Activity: activity, Error: st.Err,
 		Summary: collectionSummary{Count: len(st.Items), Known: st.Known, Stale: st.Stale || st.Err != nil},
 	}
-	for _, col := range m.columns {
-		if col.collection.Key() == key {
-			col.SetFeedback(feedback)
+	for _, c := range m.columns {
+		if c.collection.Key() == key {
+			c.feedback = feedback
 		}
 	}
-	if id := libraryStateID(r); id != "" && (id == playlistsLibraryID || m.findLibrary(id) != nil) {
+	if id := libraryStateID(col); id != "" && (id == playlistsLibraryID || m.findLibrary(id) != nil) {
 		m.libraryStates[id] = feedback
-		m.updateLibraryStates()
 	}
 }
 
-// pending reports whether this model is waiting on a load of r.
-func (m *Model) pending(r catalog.Collection) bool {
-	_, view := m.requests.active[viewOwner(r)]
-	_, sync := m.requests.active[syncOwner(r)]
+// pending reports whether this model is waiting on a load of col.
+func (m *Model) pending(col catalog.Collection) bool {
+	_, view := m.requests.active[viewOwner(col)]
+	_, sync := m.requests.active[syncOwner(col)]
 	return view || sync
 }
 

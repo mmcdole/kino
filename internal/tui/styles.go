@@ -4,58 +4,59 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/mattn/go-runewidth"
+	"github.com/charmbracelet/x/ansi"
 )
 
-// Color palette
+// Theme color palette.
 var (
-	plexOrange = lipgloss.Color("#E5A00D")
-	slateDark  = lipgloss.Color("#1F2937")
-	slateLight = lipgloss.Color("#374151")
-	dimGray    = lipgloss.Color("#6B7280")
-	lightGray  = lipgloss.Color("#9CA3AF")
-	whiteColor      = lipgloss.Color("#F9FAFB")
-	greenColor      = lipgloss.Color("#10B981")
-	redColor        = lipgloss.Color("#EF4444")
+	accentColor    = lipgloss.Color("#E5A00D")
+	infoColor      = lipgloss.Color("#60A5FA")
+	surfaceColor   = lipgloss.Color("#1F2937")
+	highlightColor = lipgloss.Color("#374151")
+	mutedColor     = lipgloss.Color("#6B7280")
+	textColor      = lipgloss.Color("#9CA3AF")
+	brightColor    = lipgloss.Color("#F9FAFB")
+	successColor   = lipgloss.Color("#10B981")
+	errorColor     = lipgloss.Color("#EF4444")
 )
 
 // Borders
 var (
 	activeBorder = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
-			BorderForeground(plexOrange)
+			BorderForeground(accentColor)
 
 	inactiveBorder = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
-			BorderForeground(dimGray)
+			BorderForeground(mutedColor)
 )
 
 // Text styles
 var (
 	titleStyle = lipgloss.NewStyle().
-			Foreground(whiteColor).
+			Foreground(brightColor).
 			Bold(true)
 
 	subtitleStyle = lipgloss.NewStyle().
-			Foreground(lightGray)
+			Foreground(textColor)
 
 	dimStyle = lipgloss.NewStyle().
-			Foreground(dimGray)
+			Foreground(mutedColor)
 
 	accentStyle = lipgloss.NewStyle().
-			Foreground(plexOrange)
+			Foreground(accentColor)
 
 	errorStyle = lipgloss.NewStyle().
-			Foreground(redColor)
+			Foreground(errorColor)
 
 	// alertStyle marks persistent, actionable notices (bold to stand apart
-	// from transient errors)
+	// from transient errors).
 	alertStyle = lipgloss.NewStyle().
-			Foreground(redColor).
+			Foreground(errorColor).
 			Bold(true)
 
 	successStyle = lipgloss.NewStyle().
-			Foreground(greenColor)
+			Foreground(successColor)
 )
 
 // Raw watch status characters (unstyled)
@@ -69,12 +70,12 @@ const (
 var (
 	modalStyle = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
-			BorderForeground(plexOrange).
+			BorderForeground(accentColor).
 			Padding(1, 2).
-			Background(slateDark)
+			Background(surfaceColor)
 
 	modalTitleStyle = lipgloss.NewStyle().
-			Foreground(whiteColor).
+			Foreground(brightColor).
 			Bold(true).
 			MarginBottom(1)
 )
@@ -83,33 +84,30 @@ var (
 var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
 var filterPromptStyle = lipgloss.NewStyle().
-	Foreground(plexOrange).
+	Foreground(accentColor).
 	Bold(true)
 
-// Helper functions
-
 // truncate truncates a string to the given display width with ellipsis.
-// Display-width aware: byte slicing splits multibyte runes (mojibake) and
-// miscounts CJK/emoji cell widths.
 func truncate(s string, width int) string {
 	if width <= 0 {
 		return ""
 	}
-	if runewidth.StringWidth(s) <= width {
+	if ansi.StringWidth(s) <= width {
 		return s
 	}
 	if width <= 3 {
-		return runewidth.Truncate(s, width, "")
+		return ansi.Truncate(s, width, "")
 	}
-	return runewidth.Truncate(s, width, "...")
+	return ansi.Truncate(s, width, "...")
 }
 
-// pad pads a string to the given display width
+// pad pads or truncates a string to the given display width.
 func pad(s string, width int) string {
-	if runewidth.StringWidth(s) >= width {
-		return runewidth.Truncate(s, width, "")
+	w := ansi.StringWidth(s)
+	if w >= width {
+		return ansi.Truncate(s, width, "")
 	}
-	return runewidth.FillRight(s, width)
+	return s + strings.Repeat(" ", width-w)
 }
 
 // renderModalRow styles a padded row inside a modal.
@@ -117,23 +115,19 @@ func renderModalRow(text string, width int, selected, active bool) string {
 	style := lipgloss.NewStyle()
 	switch {
 	case selected:
-		style = style.Foreground(whiteColor).Background(slateLight)
+		style = style.Foreground(brightColor).Background(highlightColor)
 	case active:
-		style = style.Foreground(plexOrange)
+		style = style.Foreground(accentColor)
 	default:
-		style = style.Foreground(lightGray)
+		style = style.Foreground(textColor)
 	}
 	return style.Render(pad(text, width))
 }
 
 // renderListRow renders a complete list row with uniform background when selected.
-// This function styles each part explicitly to avoid ANSI reset code issues.
-// parts is a slice of {text, fgColor} pairs. Use nil for default foreground.
+// Each part is styled explicitly to avoid ANSI reset code issues.
+// Nil Foreground uses the default foreground color.
 func renderListRow(parts []rowPart, selected bool, width int) string {
-	bg := slateLight
-	defaultFg := lightGray
-	selectedFg := whiteColor
-
 	var result string
 	visibleLen := 0
 
@@ -142,38 +136,38 @@ func renderListRow(parts []rowPart, selected bool, width int) string {
 		if part.Foreground != nil {
 			style = style.Foreground(*part.Foreground)
 		} else if selected {
-			style = style.Foreground(selectedFg)
+			style = style.Foreground(brightColor)
 		} else {
-			style = style.Foreground(defaultFg)
+			style = style.Foreground(textColor)
 		}
 		if selected {
-			style = style.Background(bg)
+			style = style.Background(highlightColor)
 		}
 		result += style.Render(part.Text)
 		visibleLen += lipgloss.Width(part.Text)
 	}
 
-	// Add padding to fill width (subtract 2 for left/right margin)
+	// Add padding to fill width (subtract 2 for left/right margin).
 	paddingNeeded := width - visibleLen - 2
 	if paddingNeeded > 0 {
 		padStyle := lipgloss.NewStyle()
 		if selected {
-			padStyle = padStyle.Background(bg)
+			padStyle = padStyle.Background(highlightColor)
 		}
 		result += padStyle.Render(strings.Repeat(" ", paddingNeeded))
 	}
 
-	// Add margins
+	// Add margins.
 	marginStyle := lipgloss.NewStyle()
 	if selected {
-		marginStyle = marginStyle.Background(bg)
+		marginStyle = marginStyle.Background(highlightColor)
 	}
 	margin := marginStyle.Render(" ")
 
 	return margin + result + margin
 }
 
-// rowPart represents a part of a row with optional foreground color
+// rowPart represents a part of a row with optional foreground color.
 type rowPart struct {
 	Text       string
 	Foreground *lipgloss.Color

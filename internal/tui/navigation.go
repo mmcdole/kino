@@ -9,7 +9,7 @@ import (
 )
 
 func (m *Model) cancelPendingModal() {
-	if m.overlay == overlayPlaylists && m.playlistModal.IsLoading() {
+	if m.overlay == overlayPlaylists && m.playlistModal.loading {
 		m.overlay = overlayNone
 	}
 	m.requests.stop("playlist-modal")
@@ -39,25 +39,25 @@ func columnOptions(kind catalog.Kind) columnConfig {
 	}
 }
 
-func (m *Model) pushColumn(r catalog.Collection, title string) tea.Cmd {
-	col := newListColumn(title, columnOptions(r.Kind))
-	col.collection = r
-	col.SetShowWatchStatus(m.opts.ShowWatchStatus)
-	m.columns = append(m.columns, col)
-	if st := m.collection(r); st.Known {
-		col.ReplaceItems(st.Items)
+func (m *Model) pushColumn(col catalog.Collection, title string) tea.Cmd {
+	c := newListColumn(title, columnOptions(col.Kind))
+	c.collection = col
+	c.showWatchStatus = m.opts.ShowWatchStatus
+	m.columns = append(m.columns, c)
+	if st := m.collection(col); st.Known {
+		c.replaceItems(st.Items)
 	}
 	m.updateLayout()
-	return m.loadCollection(r, catalog.UseCache, false)
+	return m.loadCollection(col, catalog.UseCache, false)
 }
 
 func (m *Model) drillSelected() tea.Cmd {
 	top := m.topColumn()
-	if top == nil || !top.CanDrillInto() {
+	if top == nil || !top.canDrillInto() {
 		return nil
 	}
 	parent, _ := m.topCollection()
-	switch item := top.SelectedItem().(type) {
+	switch item := top.selectedItem().(type) {
 	case *media.Library:
 		if item.ID == playlistsLibraryID {
 			return m.pushColumn(catalog.Playlists(), "Playlists")
@@ -89,10 +89,10 @@ func (m *Model) handleBack() tea.Cmd {
 func (m *Model) popTo(depth int) {
 	keep := max(depth, 1)
 	for len(m.columns) > keep {
-		col := m.columns[len(m.columns)-1]
+		c := m.columns[len(m.columns)-1]
 		m.columns = m.columns[:len(m.columns)-1]
-		m.requests.stop(viewOwner(col.collection))
-		m.updateCollectionFeedback(col.collection)
+		m.requests.stop(viewOwner(c.collection))
+		m.updateCollectionFeedback(c.collection)
 	}
 	m.updateLayout()
 }
@@ -101,11 +101,11 @@ func (m *Model) popTo(depth int) {
 // the load is final the item may still arrive, so a miss keeps waiting.
 func (m *Model) trySelect(key string, final bool) tea.Cmd {
 	p := m.pendingSelect
-	col := m.topColumn()
-	if p == nil || p.key != key || col == nil || col.collection.Key() != key {
+	c := m.topColumn()
+	if p == nil || p.key != key || c == nil || c.collection.Key() != key {
 		return nil
 	}
-	if !col.SetSelectedByID(p.id) {
+	if !c.selectByID(p.id) {
 		if !final {
 			return nil
 		}
@@ -122,20 +122,20 @@ func (m *Model) trySelect(key string, final bool) tea.Cmd {
 	return m.notify(noticeError, "Navigation failed")
 }
 
-// Revalidate the navigation ancestry when an authoritative parent snapshot
-// changes. Retained columns cannot silently acquire a different parent.
+// pruneNavigation revalidates the navigation ancestry when an authoritative
+// parent snapshot changes so retained columns cannot keep an orphaned parent.
 func (m *Model) pruneNavigation() {
 	for i := 1; i < len(m.columns); i++ {
-		r := m.columns[i].collection
-		expected := r.ID
-		if r.Kind == catalog.KindPlaylists {
+		col := m.columns[i].collection
+		expected := col.ID
+		if col.Kind == catalog.KindPlaylists {
 			expected = playlistsLibraryID
 		}
 		parent := m.columns[i-1]
-		if !parent.HasContent() {
+		if !parent.hasContent {
 			continue
 		}
-		if parent.SetSelectedByID(expected) {
+		if parent.selectByID(expected) {
 			continue
 		}
 		m.popTo(i)

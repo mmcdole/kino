@@ -20,7 +20,7 @@ func TestMutationAdvancesPendingNavigation(t *testing.T) {
 	m = await(t, m, svc, start(m.pushColumn(r, "A")))
 	m.pendingSelect = &pendingSelect{key: r.Key(), id: "movie"}
 	m = await(t, m, svc, start(m.beginSetWatched(media.Item{ID: "movie"}, r.LibraryID, true)))
-	if !m.topColumn().SelectedMediaItem().IsPlayed {
+	if !m.topColumn().selectedMediaItem().IsPlayed {
 		t.Fatal("mutation did not reach the open column")
 	}
 	if m.pendingSelect != nil {
@@ -63,7 +63,7 @@ func TestWatchCompletionAfterBackUpdatesParent(t *testing.T) {
 	cmd := m.beginSetWatched(media.Item{ID: "episode", ShowID: "show", ParentID: "season"}, "a", true)
 	m.handleBack()
 	m = await(t, m, svc, start(cmd))
-	if m.topColumn().SelectedItem().(*media.Season).UnwatchedCount != 0 || m.columns[1].SelectedItem().(*media.Show).UnwatchedCount != 0 {
+	if m.topColumn().selectedItem().(*media.Season).UnwatchedCount != 0 || m.columns[1].selectedItem().(*media.Show).UnwatchedCount != 0 {
 		t.Fatal("successful episode watch after Back leaves visible parent counts unchanged")
 	}
 }
@@ -73,17 +73,17 @@ func TestFilterKeepsInspectorOnSelectedItem(t *testing.T) {
 	r := catalog.Library(m.libraries[0])
 	m.pushColumn(r, "A")
 	m = publish(m, state(r, 1, "Alpha", "Beta"))
-	m.inspector.SetSize(40, 20)
+	m.inspector.setSize(40, 20)
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("B")})
-	if m.topColumn().SelectedItem().GetID() != "Beta" {
+	if m.topColumn().selectedItem().GetID() != "Beta" {
 		t.Fatal("filter did not select Beta")
 	}
-	if !strings.Contains(m.inspector.View(), "Beta") {
+	if !strings.Contains(m.inspector.view(), "Beta") {
 		t.Fatal("selected Beta at cursor 0 but inspector still renders Alpha")
 	}
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyEsc})
-	if !strings.Contains(m.inspector.View(), "Alpha") {
+	if !strings.Contains(m.inspector.view(), "Alpha") {
 		t.Fatal("clearing the filter did not restore inspector selection")
 	}
 }
@@ -93,14 +93,14 @@ func TestSameRevisionDoesNotRebuildColumn(t *testing.T) {
 	r := catalog.Library(m.libraries[0])
 	m.pushColumn(r, "A")
 	m = publish(m, state(r, 2, "movie"))
-	selected := m.topColumn().SelectedItem()
+	selected := m.topColumn().selectedItem()
 	m = publish(m, state(r, 2, "movie"))
-	if m.topColumn().SelectedItem() != selected {
+	if m.topColumn().selectedItem() != selected {
 		t.Fatal("an unchanged revision rebuilt the column")
 	}
 	m.handleBack()
 	m.pushColumn(r, "A")
-	if !m.topColumn().HasContent() {
+	if !m.topColumn().hasContent {
 		t.Fatal("reopened column did not show the retained snapshot")
 	}
 }

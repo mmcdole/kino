@@ -9,7 +9,7 @@ import (
 func TestModalDismissalAndReplacementRejectLateResponses(t *testing.T) {
 	m := testModel(t)
 	old := m.requests.begin("playlist-modal")
-	m.playlistModal.BeginLoading(&media.Item{ID: "old"})
+	m.playlistModal.beginLoading(&media.Item{ID: "old"})
 	m.overlay = overlayPlaylists
 	m.cancelPendingModal()
 	m = updateModel(m, playlistModalDataMsg{Request: old, Item: media.Item{ID: "old"}})
@@ -19,7 +19,7 @@ func TestModalDismissalAndReplacementRejectLateResponses(t *testing.T) {
 	newer := m.requests.begin("playlist-modal")
 	m = updateModel(m, playlistModalDataMsg{Request: newer, Item: media.Item{ID: "new"}})
 	m = updateModel(m, playlistModalDataMsg{Request: old, Item: media.Item{ID: "old"}})
-	if m.playlistModal.Item().ID != "new" {
+	if m.playlistModal.item.ID != "new" {
 		t.Fatal("late response reset active modal")
 	}
 }

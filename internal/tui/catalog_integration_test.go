@@ -143,8 +143,8 @@ func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 
 	view := start(m.pushColumn(r, "A"))
 	col := m.topColumn()
-	m = pumpUntil(t, m, svc, func(*Model) bool { return col.HasContent() })
-	if col.SelectedMediaItem().Title != "Cached title" || !col.IsRefreshing() {
+	m = pumpUntil(t, m, svc, func(*Model) bool { return col.hasContent })
+	if col.selectedMediaItem().Title != "Cached title" || !col.isRefreshing() {
 		t.Fatal("cached snapshot not shown during network load")
 	}
 
@@ -153,7 +153,7 @@ func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 	close(backend.gate)
 	m = await(t, m, svc, view)
 	m = await(t, m, svc, shared)
-	if col.SelectedMediaItem().Title != "Fresh title" || col.IsRefreshing() {
+	if col.selectedMediaItem().Title != "Fresh title" || col.isRefreshing() {
 		t.Fatal("shared completion did not update open view and stop loading")
 	}
 
@@ -161,7 +161,7 @@ func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 	peek := catalog.New(context.Background(), backend, dir)
 	persisted, ok := peek.Cached(r)
 	peek.Close()
-	if !ok || !persisted[0].(*media.Item).IsPlayed || !col.SelectedMediaItem().IsPlayed {
+	if !ok || !persisted[0].(*media.Item).IsPlayed || !col.selectedMediaItem().IsPlayed {
 		t.Fatal("watch change did not reconcile persistence and view")
 	}
 
@@ -169,7 +169,7 @@ func TestCatalogDiskCacheAndTUIRequestLifecycle(t *testing.T) {
 	backend.offline = true
 	backend.mu.Unlock()
 	m = await(t, m, svc, start(m.loadCollection(r, catalog.Refresh, false)))
-	if !col.SelectedMediaItem().IsPlayed || !col.HasLoadFailed() || col.IsRefreshing() {
+	if !col.selectedMediaItem().IsPlayed || !col.hasLoadFailed() || col.isRefreshing() {
 		t.Fatal("offline refresh lost watch change or retry state")
 	}
 	// Offline fallback must survive reopening the disk cache.

@@ -9,7 +9,7 @@ import (
 // row, which shows playlist load state as if it were a library.
 const playlistsLibraryID = "__playlists__"
 
-// playlistsLibraryEntry returns the synthetic library entry for playlists
+// playlistsLibraryEntry returns the synthetic library entry for playlists.
 func playlistsLibraryEntry() media.Library {
 	return media.Library{
 		ID:   playlistsLibraryID,
@@ -23,7 +23,7 @@ func playlistsLibraryEntry() media.Library {
 func (m *Model) allLibraryEntries() []media.Library {
 	entries := make([]media.Library, 0, len(m.libraries)+1)
 	entries = append(entries, m.libraries...)
-	if m.opts.NoPlaylists {
+	if !m.opts.HasPlaylists {
 		return entries
 	}
 	return append(entries, playlistsLibraryEntry())
@@ -31,10 +31,10 @@ func (m *Model) allLibraryEntries() []media.Library {
 
 // libraryStateID returns the library row that shows a collection's load state,
 // or "" when the collection is not shown in the library column.
-func libraryStateID(r catalog.Collection) string {
-	switch r.Kind {
+func libraryStateID(col catalog.Collection) string {
+	switch col.Kind {
 	case catalog.KindMovies, catalog.KindShows, catalog.KindMixed:
-		return r.LibraryID
+		return col.LibraryID
 	case catalog.KindPlaylists:
 		return playlistsLibraryID
 	default:
@@ -56,13 +56,6 @@ func (m *Model) findLibrary(id string) *media.Library {
 		}
 	}
 	return nil
-}
-
-func (m *Model) updateLibraryStates() {
-	if col := m.libraryColumn(); col != nil {
-		col.SetLibraryStates(m.libraryStates)
-	}
-	m.inspector.SetLibraryStates(m.libraryStates)
 }
 
 func (m *Model) activeSyncCount() int {
@@ -98,5 +91,4 @@ func (m *Model) pruneLibraryRequests() {
 			delete(m.libraryStates, libID)
 		}
 	}
-	m.updateLibraryStates()
 }

@@ -92,12 +92,12 @@ type sortModal struct {
 	activeDir   sortDirection
 }
 
-// Show displays the modal with the given options and current sort state
-func (m *sortModal) Show(options []sortField, activeField sortField, activeDir sortDirection) {
+// open displays the modal with the given options and current sort state.
+func (m *sortModal) open(options []sortField, activeField sortField, activeDir sortDirection) {
 	m.options = options
 	m.activeField = activeField
 	m.activeDir = activeDir
-	// Position cursor on the active field
+	// Position cursor on the active field.
 	m.cursor = 0
 	for i, opt := range options {
 		if opt == activeField {
@@ -107,8 +107,8 @@ func (m *sortModal) Show(options []sortField, activeField sortField, activeDir s
 	}
 }
 
-// HandleKeyMsg processes a key press. outcomeSubmit carries the chosen sort.
-func (m *sortModal) HandleKeyMsg(msg tea.KeyMsg) (outcome, sortSelection) {
+// update processes a key press. outcomeSubmit carries the chosen sort.
+func (m *sortModal) update(msg tea.KeyMsg) (outcome, sortSelection) {
 	switch msg.String() {
 	case "j", "down":
 		if m.cursor < len(m.options)-1 {
@@ -141,8 +141,8 @@ func (m *sortModal) HandleKeyMsg(msg tea.KeyMsg) (outcome, sortSelection) {
 	return outcomeContinue, sortSelection{}
 }
 
-// View renders the sort modal
-func (m sortModal) View() string {
+// view renders the sort modal.
+func (m *sortModal) view() string {
 	if len(m.options) == 0 {
 		return ""
 	}

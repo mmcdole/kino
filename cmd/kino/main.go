@@ -21,11 +21,6 @@ import (
 // Version is set at build time via -ldflags
 var Version = "dev"
 
-// session signs out by clearing the credentials in the loaded config file.
-type session struct{ cfg *config.Config }
-
-func (s session) Logout() error { return s.cfg.ClearServer() }
-
 func main() {
 	// Handle version flag
 	var showVersion bool
@@ -60,20 +55,24 @@ func main() {
 	}
 }
 
-func run() error {
-	// Load configuration
+func loadConfig() (*config.Config, *slog.Logger, error) {
 	cfg, err := config.Load()
 	if err != nil {
-		return fmt.Errorf("failed to load config: %w", err)
+		return nil, nil, fmt.Errorf("failed to load config: %w", err)
 	}
-
-	// Setup logger
 	logger, err := openLogger(&cfg.Logging)
 	if err != nil {
-		// Fall back to null logger if file logging fails
 		logger = slog.New(slog.DiscardHandler)
 	}
 	slog.SetDefault(logger)
+	return cfg, logger, nil
+}
+
+func run() error {
+	cfg, logger, err := loadConfig()
+	if err != nil {
+		return err
+	}
 
 	logger.Info("starting kino", "version", Version)
 
@@ -97,10 +96,10 @@ func run() error {
 	opts := tui.Options{
 		ShowWatchStatus:   cfg.UI.ShowWatchStatus,
 		ShowLibraryCounts: cfg.UI.ShowLibraryCounts,
-		NoPlaylists:       !cat.HasPlaylists(),
+		HasPlaylists:      cat.HasPlaylists(),
 		FetchSummaries:    cat.FetchesSummaries(),
 	}
-	model := tui.NewModel(ctx, cat, playback, session{cfg}, search.NewIndex(), opts)
+	model := tui.NewModel(ctx, cat, playback, cfg.ClearServer, search.NewIndex(), opts)
 
 	// Run the TUI
 	p := tea.NewProgram(
@@ -127,10 +126,9 @@ func run() error {
 	return nil
 }
 
-// app is a configured server client with its catalog and player.
+// app is a configured server's catalog and player.
 type app struct {
 	cfg      *config.Config
-	client   server
 	catalog  *catalog.Catalog
 	playback *player.Player
 	cancel   context.CancelFunc
@@ -145,7 +143,6 @@ func newApp(cfg *config.Config, logger *slog.Logger) (*app, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &app{
 		cfg:      cfg,
-		client:   client,
 		catalog:  catalog.New(ctx, client, catalog.CacheDir(cfg.Server.URL, cfg.Server.UserID)),
 		playback: player.New(cfg.Player.Command, cfg.Player.Args, cfg.Player.StartFlag, client, logger),
 		cancel:   cancel,
@@ -155,15 +152,10 @@ func newApp(cfg *config.Config, logger *slog.Logger) (*app, error) {
 // openApp loads the config and opens the app for a command that can't run
 // kino's interactive sign-in.
 func openApp() (*app, error) {
-	cfg, err := config.Load()
+	cfg, logger, err := loadConfig()
 	if err != nil {
-		return nil, fmt.Errorf("failed to load config: %w", err)
+		return nil, err
 	}
-	logger, err := openLogger(&cfg.Logging)
-	if err != nil {
-		logger = slog.New(slog.DiscardHandler)
-	}
-	slog.SetDefault(logger)
 	if !cfg.IsConfigured() {
 		return nil, fmt.Errorf("not signed in: run kino once to set up a server")
 	}
@@ -180,16 +172,11 @@ func (a *app) Close() {
 // to its exit, reporting progress to the server. The TUI starts it with the
 // play on stdin; it outlives the TUI as the player does.
 func runPlaySession() error {
-	cfg, err := config.Load()
+	cfg, logger, err := loadConfig()
 	if err != nil {
 		fmt.Println("error " + strings.ReplaceAll(err.Error(), "\n", " "))
-		return fmt.Errorf("failed to load config: %w", err)
+		return err
 	}
-	logger, err := openLogger(&cfg.Logging)
-	if err != nil {
-		logger = slog.New(slog.DiscardHandler)
-	}
-	slog.SetDefault(logger)
 	logger = logger.With("component", "play-session")
 
 	client, err := newServer(cfg, logger)

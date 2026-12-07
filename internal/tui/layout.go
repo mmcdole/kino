@@ -70,8 +70,8 @@ func (m *Model) updateLayout() {
 	}
 
 	contentHeight := m.height - chromeHeight
-	m.globalSearch.SetSize(m.width, m.height)
-	m.playlistModal.SetWidth(m.width)
+	m.searchModal.setSize(m.width, m.height)
+	m.playlistModal.setWidth(m.width)
 
 	stackLen := len(m.columns)
 	if stackLen == 0 {
@@ -82,13 +82,13 @@ func (m *Model) updateLayout() {
 	topIdx := stackLen - 1
 
 	if layout.grandparentWidth > 0 {
-		m.columns[topIdx-2].SetSize(layout.grandparentWidth, contentHeight)
+		m.columns[topIdx-2].setSize(layout.grandparentWidth, contentHeight)
 	}
 	if layout.parentWidth > 0 {
-		m.columns[topIdx-1].SetSize(layout.parentWidth, contentHeight)
+		m.columns[topIdx-1].setSize(layout.parentWidth, contentHeight)
 	}
-	m.columns[topIdx].SetSize(layout.activeWidth, contentHeight)
+	m.columns[topIdx].setSize(layout.activeWidth, contentHeight)
 	if layout.inspectorWidth > 0 {
-		m.inspector.SetSize(layout.inspectorWidth, contentHeight)
+		m.inspector.setSize(layout.inspectorWidth, contentHeight)
 	}
 }

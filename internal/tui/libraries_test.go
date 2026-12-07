@@ -35,7 +35,10 @@ func TestRemovedLibraryDetachesRequestsAndNavigation(t *testing.T) {
 }
 
 func TestAllLibraryEntriesDoesNotAliasLibraries(t *testing.T) {
-	m := &Model{libraries: make([]media.Library, 1, 2)}
+	m := &Model{
+		libraries: make([]media.Library, 1, 2),
+		opts:      Options{HasPlaylists: true},
+	}
 	m.libraries[0] = media.Library{ID: "movies"}
 
 	entries := m.allLibraryEntries()

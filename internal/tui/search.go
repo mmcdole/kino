@@ -16,12 +16,12 @@ import (
 // refreshSearch updates global search results synchronously from the in-memory
 // index for the current query.
 func (m *Model) refreshSearch() {
-	query := m.globalSearch.Query()
+	query := m.searchModal.query()
 	if query == "" {
-		m.globalSearch.SetResults(nil)
+		m.searchModal.setResults(nil)
 		return
 	}
-	m.globalSearch.SetResults(m.searchIndex.Search(query, m.libraries))
+	m.searchModal.setResults(m.searchIndex.Search(query, m.libraries))
 }
 
 func (m *Model) navigateToSearchResult(item search.Entry) tea.Cmd {
@@ -32,14 +32,14 @@ func (m *Model) navigateToSearchResult(item search.Entry) tea.Cmd {
 	if lib == nil {
 		return m.notify(noticeError, "Library no longer available")
 	}
-	m.libraryColumn().SetSelectedByID(lib.ID)
-	r := catalog.Library(*lib)
-	m.pendingSelect = &pendingSelect{key: r.Key(), id: item.Item.GetID(), open: item.Type == media.TypeShow}
-	return tea.Batch(m.pushColumn(r, lib.Name), m.trySelect(r.Key(), false))
+	m.libraryColumn().selectByID(lib.ID)
+	col := catalog.Library(*lib)
+	m.pendingSelect = &pendingSelect{key: col.Key(), id: item.Item.GetID(), open: item.Type == media.TypeShow}
+	return tea.Batch(m.pushColumn(col, lib.Name), m.trySelect(col.Key(), false))
 }
 
-// globalSearch is the command-palette style fuzzy search modal.
-type globalSearch struct {
+// searchModal is the command-palette style fuzzy search modal.
+type searchModal struct {
 	resultsQuery string
 	input        textinput.Model
 	results      []search.Result
@@ -47,177 +47,149 @@ type globalSearch struct {
 	offset       int
 	width        int
 	height       int
-	prevQuery    string
 }
 
 var (
-	searchBlue = lipgloss.Color("#60A5FA")
-
-	searchBgStyle             = lipgloss.NewStyle().Background(slateDark)
-	searchTitleStyle          = lipgloss.NewStyle().Foreground(whiteColor).Bold(true).Background(slateDark)
-	searchDimStyle            = lipgloss.NewStyle().Foreground(dimGray).Background(slateDark)
-	searchHintKeyStyle        = lipgloss.NewStyle().Foreground(lightGray).Background(slateDark)
-	searchAccentBgStyle       = lipgloss.NewStyle().Foreground(plexOrange).Background(slateDark)
-	searchNormalStyle         = lipgloss.NewStyle().Foreground(lightGray).Background(slateDark)
-	searchMatchStyle          = lipgloss.NewStyle().Foreground(plexOrange).Background(slateDark).Bold(true)
-	searchSelectedNormalStyle = lipgloss.NewStyle().Foreground(whiteColor).Background(slateLight)
-	searchSelectedMatchStyle  = lipgloss.NewStyle().Foreground(plexOrange).Background(slateLight).Bold(true)
+	searchBgStyle             = lipgloss.NewStyle().Background(surfaceColor)
+	searchTitleStyle          = lipgloss.NewStyle().Foreground(brightColor).Bold(true).Background(surfaceColor)
+	searchDimStyle            = lipgloss.NewStyle().Foreground(mutedColor).Background(surfaceColor)
+	searchHintKeyStyle        = lipgloss.NewStyle().Foreground(textColor).Background(surfaceColor)
+	searchAccentBgStyle       = lipgloss.NewStyle().Foreground(accentColor).Background(surfaceColor)
+	searchNormalStyle         = lipgloss.NewStyle().Foreground(textColor).Background(surfaceColor)
+	searchMatchStyle          = lipgloss.NewStyle().Foreground(accentColor).Background(surfaceColor).Bold(true)
+	searchSelectedNormalStyle = lipgloss.NewStyle().Foreground(brightColor).Background(highlightColor)
+	searchSelectedMatchStyle  = lipgloss.NewStyle().Foreground(accentColor).Background(highlightColor).Bold(true)
 )
 
-// newGlobalSearch creates a new global search component.
-func newGlobalSearch() globalSearch {
+func newSearchModal() searchModal {
 	ti := textinput.New()
 	ti.Placeholder = "Search movies & shows..."
 	ti.CharLimit = 100
 	ti.Prompt = "❯ "
-	ti.PromptStyle = lipgloss.NewStyle().Foreground(plexOrange).Bold(true).Background(slateDark)
-	ti.TextStyle = lipgloss.NewStyle().Foreground(whiteColor).Background(slateDark)
+	ti.PromptStyle = lipgloss.NewStyle().Foreground(accentColor).Bold(true).Background(surfaceColor)
+	ti.TextStyle = lipgloss.NewStyle().Foreground(brightColor).Background(surfaceColor)
 	ti.PlaceholderStyle = searchDimStyle
 	ti.Cursor.TextStyle = ti.TextStyle
 
-	return globalSearch{
+	return searchModal{
 		input: ti,
 	}
 }
 
-// Reset clears the query and results and focuses the input.
-func (o *globalSearch) Reset() {
-	o.resultsQuery = ""
-	o.input.Focus()
-	o.input.SetValue("")
-	o.SetSize(o.width, o.height)
-	o.results = nil
-	o.cursor = 0
-	o.offset = 0
-	o.prevQuery = ""
+// reset clears the query and results, focuses the input, and starts cursor blink.
+func (m *searchModal) reset() tea.Cmd {
+	m.resultsQuery = ""
+	m.input.Focus()
+	m.input.SetValue("")
+	m.setSize(m.width, m.height)
+	m.results = nil
+	m.cursor = 0
+	m.offset = 0
+	return textinput.Blink
 }
 
-// SetResults replaces the results, preserving selection when the same query is reindexed.
-func (o *globalSearch) SetResults(results []search.Result) {
+// setResults replaces the results, preserving selection when the same query is reindexed.
+func (m *searchModal) setResults(results []search.Result) {
 	var selected *search.Entry
-	if o.resultsQuery == o.Query() && o.cursor < len(o.results) {
-		selected = &o.results[o.cursor].Entry
+	if m.resultsQuery == m.query() && m.cursor < len(m.results) {
+		selected = &m.results[m.cursor].Entry
 	}
-	o.results = results
-	o.resultsQuery = o.Query()
-	o.cursor = 0
+	m.results = results
+	m.resultsQuery = m.query()
+	m.cursor = 0
 	if selected != nil {
 		for i, result := range results {
 			if result.LibraryID == selected.LibraryID && result.Type == selected.Type && result.Item.GetID() == selected.Item.GetID() {
-				o.cursor = i
+				m.cursor = i
 				break
 			}
 		}
 	} else {
-		o.offset = 0
+		m.offset = 0
 	}
-	o.ensureVisible(o.layout().rows)
+	m.ensureVisible(m.layout().rows)
 }
 
-// SetSize fits the input and result viewport to the terminal.
-func (o *globalSearch) SetSize(width, height int) {
-	o.width = max(0, width)
-	o.height = max(0, height)
-	layout := o.layout()
-	o.input.Width = max(1, layout.width-lipgloss.Width(o.input.Prompt)-1)
-	o.input.SetCursor(o.input.Position())
-	o.ensureVisible(layout.rows)
+// setSize fits the input and result viewport to the terminal.
+func (m *searchModal) setSize(width, height int) {
+	m.width = max(0, width)
+	m.height = max(0, height)
+	layout := m.layout()
+	m.input.Width = max(1, layout.width-lipgloss.Width(m.input.Prompt)-1)
+	m.input.SetCursor(m.input.Position())
+	m.ensureVisible(layout.rows)
 }
 
-// Query returns the current search query.
-func (o globalSearch) Query() string {
-	return o.input.Value()
-}
+func (m *searchModal) query() string { return m.input.Value() }
 
-// QueryChanged returns true if the query changed since last check and updates prevQuery.
-func (o *globalSearch) QueryChanged() bool {
-	current := o.input.Value()
-	if current != o.prevQuery {
-		o.prevQuery = current
-		return true
-	}
-	return false
-}
-
-// Selected returns the selected result's Entry.
-func (o globalSearch) Selected() *search.Entry {
-	if len(o.results) == 0 || o.cursor >= len(o.results) {
+func (m *searchModal) selected() *search.Entry {
+	if len(m.results) == 0 || m.cursor >= len(m.results) {
 		return nil
 	}
-	return &o.results[o.cursor].Entry
+	return &m.results[m.cursor].Entry
 }
 
-// ResultCount returns the number of results.
-func (o globalSearch) ResultCount() int {
-	return len(o.results)
-}
-
-// Init initializes the component.
-func (o globalSearch) Init() tea.Cmd {
-	return textinput.Blink
-}
-
-// Update handles messages. outcomeSubmit means a result was chosen.
-func (o globalSearch) Update(msg tea.Msg) (globalSearch, tea.Cmd, outcome) {
-	var cmd tea.Cmd
-	resultCount := o.ResultCount()
+// update handles messages. outcomeSubmit means a result was chosen.
+func (m *searchModal) update(msg tea.Msg) (tea.Cmd, outcome) {
+	resultCount := len(m.results)
 
 	if keyMsg, ok := msg.(tea.KeyMsg); ok {
 		switch keyMsg.String() {
 		case "esc":
-			o.input.Blur()
-			return o, nil, outcomeCancel
+			m.input.Blur()
+			return nil, outcomeCancel
 
 		case "enter":
-			if o.Selected() != nil {
-				return o, nil, outcomeSubmit
+			if m.selected() != nil {
+				return nil, outcomeSubmit
 			}
-			return o, nil, outcomeContinue
+			return nil, outcomeContinue
 
 		case "down", "ctrl+n":
-			if o.cursor < resultCount-1 {
-				o.cursor++
-				o.ensureVisible(o.layout().rows)
+			if m.cursor < resultCount-1 {
+				m.cursor++
+				m.ensureVisible(m.layout().rows)
 			}
-			return o, nil, outcomeContinue
+			return nil, outcomeContinue
 
 		case "up", "ctrl+p":
-			if o.cursor > 0 {
-				o.cursor--
-				o.ensureVisible(o.layout().rows)
+			if m.cursor > 0 {
+				m.cursor--
+				m.ensureVisible(m.layout().rows)
 			}
-			return o, nil, outcomeContinue
+			return nil, outcomeContinue
 
 		case "pgdown":
 			if resultCount > 0 {
-				rows := max(1, o.layout().rows)
-				o.cursor = min(resultCount-1, o.cursor+rows)
-				o.ensureVisible(rows)
+				rows := max(1, m.layout().rows)
+				m.cursor = min(resultCount-1, m.cursor+rows)
+				m.ensureVisible(rows)
 			}
-			return o, nil, outcomeContinue
+			return nil, outcomeContinue
 
 		case "pgup":
 			if resultCount > 0 {
-				rows := max(1, o.layout().rows)
-				o.cursor = max(0, o.cursor-rows)
-				o.ensureVisible(rows)
+				rows := max(1, m.layout().rows)
+				m.cursor = max(0, m.cursor-rows)
+				m.ensureVisible(rows)
 			}
-			return o, nil, outcomeContinue
+			return nil, outcomeContinue
 		}
 	}
 
-	o.input, cmd = o.input.Update(msg)
-	return o, cmd, outcomeContinue
+	var cmd tea.Cmd
+	m.input, cmd = m.input.Update(msg)
+	return cmd, outcomeContinue
 }
 
-func (o *globalSearch) ensureVisible(maxVisible int) {
+func (m *searchModal) ensureVisible(maxVisible int) {
 	maxVisible = max(1, maxVisible)
-	o.offset = min(o.offset, max(0, len(o.results)-maxVisible))
-	if o.cursor < o.offset {
-		o.offset = o.cursor
+	m.offset = min(m.offset, max(0, len(m.results)-maxVisible))
+	if m.cursor < m.offset {
+		m.offset = m.cursor
 	}
-	if o.cursor >= o.offset+maxVisible {
-		o.offset = o.cursor - maxVisible + 1
+	if m.cursor >= m.offset+maxVisible {
+		m.offset = m.cursor - maxVisible + 1
 	}
 }
 
@@ -230,10 +202,10 @@ type searchLayout struct {
 }
 
 // Geometry depends on terminal size so query and result changes cannot move the modal.
-func (o globalSearch) layout() searchLayout {
+func (m *searchModal) layout() searchLayout {
 	frameWidth, frameHeight := modalStyle.GetFrameSize()
-	width := min(76, max(44, o.width*2/3), max(0, o.width-4))
-	height := min(23, max(0, o.height-2))
+	width := min(76, max(44, m.width*2/3), max(0, m.width-4))
+	height := min(23, max(0, m.height-2))
 	l := searchLayout{
 		width:  max(1, width-frameWidth),
 		height: max(1, height-frameHeight),
@@ -253,15 +225,15 @@ func (o globalSearch) layout() searchLayout {
 	return l
 }
 
-// View renders the modal; its parent owns placement on the screen.
-func (o globalSearch) View() string {
-	if o.width == 0 || o.height == 0 {
+// view renders the modal; its parent owns placement on the screen.
+func (m *searchModal) view() string {
+	if m.width == 0 || m.height == 0 {
 		return ""
 	}
-	if o.width < 12 || o.height < 9 {
-		return ansi.Truncate("Global Search", o.width, "")
+	if m.width < 12 || m.height < 9 {
+		return ansi.Truncate("Global Search", m.width, "")
 	}
-	l := o.layout()
+	l := m.layout()
 	blank := searchBgStyle.Render(strings.Repeat(" ", l.width))
 	divider := searchDimStyle.Render(strings.Repeat("─", l.width))
 
@@ -270,27 +242,27 @@ func (o globalSearch) View() string {
 		lines[i] = blank
 	}
 
-	lines[0] = o.renderHeader(l.width)
-	lines[l.inputRow] = fillLine(o.input.View(), l.width, slateDark)
+	lines[0] = m.renderHeader(l.width)
+	lines[l.inputRow] = fillLine(m.input.View(), l.width, surfaceColor)
 	if l.dividers {
 		lines[l.resultsStart-1] = divider
 		lines[l.height-2] = divider
 	}
 
 	switch {
-	case len(o.results) > 0:
-		for row := 0; row < l.rows && o.offset+row < len(o.results); row++ {
-			i := o.offset + row
-			lines[l.resultsStart+row] = o.renderResult(o.results[i], i == o.cursor, l.width)
+	case len(m.results) > 0:
+		for row := 0; row < l.rows && m.offset+row < len(m.results); row++ {
+			i := m.offset + row
+			lines[l.resultsStart+row] = m.renderResult(m.results[i], i == m.cursor, l.width)
 		}
-	case l.rows > 0 && o.Query() != "":
-		msg := fmt.Sprintf("  No matches for %q", truncate(o.Query(), max(8, l.width-20)))
-		lines[l.resultsStart] = fillLine(searchDimStyle.Render(msg), l.width, slateDark)
+	case l.rows > 0 && m.query() != "":
+		msg := fmt.Sprintf("  No matches for %q", truncate(m.query(), max(8, l.width-20)))
+		lines[l.resultsStart] = fillLine(searchDimStyle.Render(msg), l.width, surfaceColor)
 	case l.rows > 0:
-		lines[l.resultsStart] = fillLine(searchDimStyle.Render("  Type to search across all libraries"), l.width, slateDark)
+		lines[l.resultsStart] = fillLine(searchDimStyle.Render("  Type to search across all libraries"), l.width, surfaceColor)
 	}
 
-	lines[l.height-1] = o.renderFooter(l)
+	lines[l.height-1] = m.renderFooter(l)
 
 	for i, line := range lines {
 		lines[i] = ansi.Truncate(line, l.width, "…")
@@ -299,20 +271,20 @@ func (o globalSearch) View() string {
 	return modalStyle.Render(content)
 }
 
-func (o globalSearch) renderHeader(width int) string {
+func (m *searchModal) renderHeader(width int) string {
 	left := searchTitleStyle.Render("Global Search")
 	var right string
 	switch {
-	case len(o.results) > 0:
-		right = searchAccentBgStyle.Render(fmt.Sprintf("%d", o.cursor+1)) +
-			searchDimStyle.Render(fmt.Sprintf(" / %d", len(o.results)))
-	case o.Query() != "":
+	case len(m.results) > 0:
+		right = searchAccentBgStyle.Render(fmt.Sprintf("%d", m.cursor+1)) +
+			searchDimStyle.Render(fmt.Sprintf(" / %d", len(m.results)))
+	case m.query() != "":
 		right = searchDimStyle.Render("0 matches")
 	}
-	return joinSides(left, right, width, slateDark)
+	return joinSides(left, right, width, surfaceColor)
 }
 
-func (o globalSearch) renderFooter(l searchLayout) string {
+func (m *searchModal) renderFooter(l searchLayout) string {
 	var left string
 	switch {
 	case l.width >= 48:
@@ -326,16 +298,16 @@ func (o globalSearch) renderFooter(l searchLayout) string {
 	}
 
 	var right string
-	remaining := len(o.results) - (o.offset + l.rows)
+	remaining := len(m.results) - (m.offset + l.rows)
 	switch {
-	case o.offset > 0 && remaining > 0:
-		right = searchDimStyle.Render(fmt.Sprintf("↑ %d · ↓ %d", o.offset, remaining))
+	case m.offset > 0 && remaining > 0:
+		right = searchDimStyle.Render(fmt.Sprintf("↑ %d · ↓ %d", m.offset, remaining))
 	case remaining > 0:
 		right = searchDimStyle.Render(fmt.Sprintf("↓ %d more", remaining))
-	case o.offset > 0:
-		right = searchDimStyle.Render(fmt.Sprintf("↑ %d above", o.offset))
+	case m.offset > 0:
+		right = searchDimStyle.Render(fmt.Sprintf("↑ %d above", m.offset))
 	}
-	return joinSides(left, right, l.width, slateDark)
+	return joinSides(left, right, l.width, surfaceColor)
 }
 
 // highlightMatches renders text with matched rune positions highlighted.
@@ -370,24 +342,24 @@ func highlightMatches(text string, matchedIndexes []int, selected bool) string {
 	return result.String()
 }
 
-func (o globalSearch) renderResult(result search.Result, selected bool, width int) string {
-	bg := slateDark
+func (m *searchModal) renderResult(result search.Result, selected bool, width int) string {
+	bg := surfaceColor
 	if selected {
-		bg = slateLight
+		bg = highlightColor
 	}
 
 	var indicator string
 	if selected {
-		indicator = lipgloss.NewStyle().Foreground(plexOrange).Background(bg).Render("▌ ")
+		indicator = lipgloss.NewStyle().Foreground(accentColor).Background(bg).Render("▌ ")
 	} else {
 		indicator = lipgloss.NewStyle().Background(bg).Render("  ")
 	}
 
-	tagText, tagColor := "MOV ", dimGray
+	tagText, tagColor := "MOV ", mutedColor
 	if result.Type == media.TypeShow {
-		tagText, tagColor = "SHOW", searchBlue
+		tagText, tagColor = "SHOW", infoColor
 	} else if selected {
-		tagColor = lightGray
+		tagColor = textColor
 	}
 	tag := lipgloss.NewStyle().Foreground(tagColor).Background(bg).Render(tagText) +
 		lipgloss.NewStyle().Background(bg).Render("  ")
@@ -398,9 +370,9 @@ func (o globalSearch) renderResult(result search.Result, selected bool, width in
 	year := resultYear(result.Item)
 	yearStr := ""
 	if year > 0 && width-prefixW-7 >= 12 {
-		yearColor := dimGray
+		yearColor := mutedColor
 		if selected {
-			yearColor = lightGray
+			yearColor = textColor
 		}
 		yearStr = lipgloss.NewStyle().Foreground(yearColor).Background(bg).Render(fmt.Sprintf("%d", year)) +
 			lipgloss.NewStyle().Background(bg).Render(" ")

@@ -14,14 +14,14 @@ func TestLibraryCountVisibilityIsIndependentOfActivity(t *testing.T) {
 		for _, count := range []int{0, 12} {
 			for _, active := range []bool{false, true} {
 				c := newListColumn("Libraries", columnConfig{})
-				c.SetShowLibraryCounts(show)
-				c.SetItems([]media.ListItem{&media.Library{ID: "lib", Name: "Movies"}})
-				c.SetSize(40, 20)
-				c.SetLibraryStates(map[string]collectionFeedback{"lib": {
+				c.showLibraryCounts = show
+				c.replaceItems([]media.ListItem{&media.Library{ID: "lib", Name: "Movies"}})
+				c.setSize(40, 20)
+				c.libraryStates = map[string]collectionFeedback{"lib": {
 					Summary:  collectionSummary{Known: true, Count: count},
 					Activity: loadActivity{Visible: active, Loaded: 3, Total: 20},
-				}})
-				view := c.View(true)
+				}}
+				view := c.view(true)
 				if strings.Contains(view, "Movies (") != show || strings.Contains(view, "3/20") || strings.Contains(view, "✓") {
 					t.Fatalf("count visibility depends on activity: show=%v active=%v count=%d: %s", show, active, count, view)
 				}
@@ -32,28 +32,28 @@ func TestLibraryCountVisibilityIsIndependentOfActivity(t *testing.T) {
 
 func TestColumnIndicatorDoesNotMoveTitleOrHideContent(t *testing.T) {
 	c := newListColumn("Movies", columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle})
-	c.SetSize(40, 20)
-	c.SetItems(testMovies("Alpha"))
-	c.SetFeedback(collectionFeedback{Pending: true})
+	c.setSize(40, 20)
+	c.replaceItems(testMovies("Alpha"))
+	c.feedback = collectionFeedback{Pending: true}
 	before := strings.Split(c.renderContent(), "\n")[0]
-	c.SetFeedback(collectionFeedback{Pending: true, Activity: loadActivity{Visible: true}})
+	c.feedback = collectionFeedback{Pending: true, Activity: loadActivity{Visible: true}}
 	during := strings.Split(c.renderContent(), "\n")[0]
 	beforePrefix := before[:strings.Index(before, "Movies")]
 	duringPrefix := during[:strings.Index(during, "Movies")]
 	if lipgloss.Width(beforePrefix) != lipgloss.Width(duringPrefix) {
 		t.Fatal("loading indicator moved the title")
 	}
-	if !strings.Contains(c.View(true), "Alpha") {
+	if !strings.Contains(c.view(true), "Alpha") {
 		t.Fatal("refresh hides cached items")
 	}
 }
 
 func TestFailedRefreshKeepsKnownEmptyCollectionAndRetry(t *testing.T) {
 	c := newListColumn("Movies", columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle})
-	c.SetSize(40, 20)
-	c.SetItems(nil)
-	c.SetFeedback(collectionFeedback{Error: errors.New("offline")})
-	view := c.View(true)
+	c.setSize(40, 20)
+	c.replaceItems(nil)
+	c.feedback = collectionFeedback{Error: errors.New("offline")}
+	view := c.view(true)
 	if !strings.Contains(view, "No items") || !strings.Contains(view, "Refresh failed") || !strings.Contains(view, "r to retry") {
 		t.Fatal("known empty collection lost its meaning after failed refresh")
 	}
@@ -69,32 +69,32 @@ func testMovies(titles ...string) []media.ListItem {
 
 func selectedID(t *testing.T, c *listColumn) string {
 	t.Helper()
-	item := c.SelectedMediaItem()
+	item := c.selectedMediaItem()
 	if item == nil {
 		t.Fatal("no selected media item")
 	}
 	return item.ID
 }
 
-// ReplaceItems must keep the cursor on the same item when content is swapped
+// replaceItems must keep the cursor on the same item when content is swapped
 // (background refresh), even when new items shift its position.
 func TestReplaceItemsPreservesCursorByID(t *testing.T) {
 	c := newListColumn("Movies", columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle})
-	c.SetSize(40, 20)
-	c.SetItems(testMovies("Alpha", "Bravo", "Charlie"))
+	c.setSize(40, 20)
+	c.replaceItems(testMovies("Alpha", "Bravo", "Charlie"))
 
-	c.SetSelectedIndex(1) // Bravo
+	c.list.moveTo(1) // Bravo
 	if got := selectedID(t, c); got != "id-Bravo" {
 		t.Fatalf("setup: selected %q", got)
 	}
 
-	// Refresh adds a new item that sorts before Bravo
-	c.ReplaceItems(testMovies("Alpha", "Anchor", "Bravo", "Charlie"))
+	// Refresh adds a new item that sorts before Bravo.
+	c.replaceItems(testMovies("Alpha", "Anchor", "Bravo", "Charlie"))
 
 	if got := selectedID(t, c); got != "id-Bravo" {
 		t.Fatalf("cursor moved off Bravo after refresh: selected %q", got)
 	}
-	if c.IsRefreshing() {
+	if c.isRefreshing() {
 		t.Fatal("refreshing flag not cleared")
 	}
 }
@@ -103,13 +103,13 @@ func TestReplaceItemsPreservesCursorByID(t *testing.T) {
 // rather than jumping to the top.
 func TestReplaceItemsFallbackClampedIndex(t *testing.T) {
 	c := newListColumn("Movies", columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle})
-	c.SetSize(40, 20)
-	c.SetItems(testMovies("Alpha", "Bravo", "Charlie"))
-	c.SetSelectedIndex(2) // Charlie
+	c.setSize(40, 20)
+	c.replaceItems(testMovies("Alpha", "Bravo", "Charlie"))
+	c.list.moveTo(2) // Charlie
 
-	c.ReplaceItems(testMovies("Alpha", "Bravo"))
+	c.replaceItems(testMovies("Alpha", "Bravo"))
 
-	if idx := c.SelectedIndex(); idx != 1 {
+	if idx := c.list.cursor; idx != 1 {
 		t.Fatalf("expected clamped cursor 1, got %d", idx)
 	}
 }
@@ -117,36 +117,35 @@ func TestReplaceItemsFallbackClampedIndex(t *testing.T) {
 // Sort survives a refresh swap.
 func TestReplaceItemsPreservesSort(t *testing.T) {
 	c := newListColumn("Movies", columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle})
-	c.SetSize(40, 20)
-	c.SetItems(testMovies("Alpha", "Bravo"))
-	c.ApplySort(sortTitle, sortDesc)
+	c.setSize(40, 20)
+	c.replaceItems(testMovies("Alpha", "Bravo"))
+	c.applySort(sortTitle, sortDesc)
 
-	c.ReplaceItems(testMovies("Alpha", "Bravo", "Charlie"))
+	c.replaceItems(testMovies("Alpha", "Bravo", "Charlie"))
 
-	field, dir := c.SortState()
-	if field != sortTitle || dir != sortDesc {
-		t.Fatalf("sort state lost: field=%v dir=%v", field, dir)
+	if c.list.sortField != sortTitle || c.list.sortDir != sortDesc {
+		t.Fatalf("sort state lost: field=%v dir=%v", c.list.sortField, c.list.sortDir)
 	}
-	// Descending: Charlie should be first
-	c.SetSelectedIndex(0)
+	// Descending: Charlie should be first.
+	c.list.moveTo(0)
 	if got := selectedID(t, c); got != "id-Charlie" {
 		t.Fatalf("descending sort not applied to new items: first is %q", got)
 	}
 }
 
-// An empty column (fresh drill-in) behaves exactly like SetItems.
+// An empty column (fresh drill-in) initializes with default sort at cursor 0.
 func TestReplaceItemsOnEmptyColumn(t *testing.T) {
 	c := newListColumn("Movies", columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle})
-	c.SetSize(40, 20)
-	c.SetFeedback(collectionFeedback{Pending: true})
+	c.setSize(40, 20)
+	c.feedback = collectionFeedback{Pending: true}
 
-	c.ReplaceItems(testMovies("Alpha", "Bravo"))
+	c.replaceItems(testMovies("Alpha", "Bravo"))
 
-	if c.IsLoading() {
+	if c.isLoading() {
 		t.Fatal("loading flag not cleared")
 	}
-	if c.SelectedIndex() != 0 || c.ItemCount() != 2 {
-		t.Fatalf("expected fresh load semantics, cursor=%d count=%d", c.SelectedIndex(), c.ItemCount())
+	if c.list.cursor != 0 || c.list.len() != 2 {
+		t.Fatalf("expected fresh load semantics, cursor=%d count=%d", c.list.cursor, c.list.len())
 	}
 }
 
@@ -160,10 +159,10 @@ func TestRowsFollowItemTypeNotColumn(t *testing.T) {
 		{columnConfig{ShowParent: true}, "Show - S01E01 Pilot"},
 	} {
 		c := newListColumn("test", test.opts)
-		c.SetSize(60, 10)
-		c.SetItems(nil)
-		c.ReplaceItems([]media.ListItem{episode, &media.Show{ID: "s", Title: "Mixed Show", Year: 2020}})
-		view := c.View(true)
+		c.setSize(60, 10)
+		c.replaceItems(nil)
+		c.replaceItems([]media.ListItem{episode, &media.Show{ID: "s", Title: "Mixed Show", Year: 2020}})
+		view := c.view(true)
 		if !strings.Contains(view, test.want) || !strings.Contains(view, "Mixed Show (2020)") {
 			t.Fatalf("rows ignored item types: %s", view)
 		}
@@ -172,29 +171,29 @@ func TestRowsFollowItemTypeNotColumn(t *testing.T) {
 
 func TestLoadFailureAndRetryKeepCachedContentVisible(t *testing.T) {
 	c := newListColumn("Movies", columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle})
-	c.SetSize(50, 20)
-	c.SetFeedback(collectionFeedback{Pending: true})
-	c.SetFeedback(collectionFeedback{Error: errors.New("offline")})
-	if c.IsLoading() || !strings.Contains(c.View(true), "press r to retry") {
+	c.setSize(50, 20)
+	c.feedback = collectionFeedback{Pending: true}
+	c.feedback = collectionFeedback{Error: errors.New("offline")}
+	if c.isLoading() || !strings.Contains(c.view(true), "press r to retry") {
 		t.Fatal("cold failure did not become retryable")
 	}
-	c.SetFeedback(collectionFeedback{Pending: true})
-	if !c.IsLoading() || c.HasLoadFailed() {
+	c.feedback = collectionFeedback{Pending: true}
+	if !c.isLoading() || c.hasLoadFailed() {
 		t.Fatal("retry retained failure")
 	}
-	c.SetItems(testMovies("Alpha"))
-	c.SetFeedback(collectionFeedback{Pending: true})
-	c.SetFeedback(collectionFeedback{Error: errors.New("offline")})
-	if !strings.Contains(c.View(true), "Refresh failed") || !strings.Contains(c.View(true), "Alpha") {
+	c.replaceItems(testMovies("Alpha"))
+	c.feedback = collectionFeedback{Pending: true}
+	c.feedback = collectionFeedback{Error: errors.New("offline")}
+	if !strings.Contains(c.view(true), "Refresh failed") || !strings.Contains(c.view(true), "Alpha") {
 		t.Fatal("refresh failure hid cached content or retry state")
 	}
-	c.SetFeedback(collectionFeedback{Pending: true})
-	if !c.IsRefreshing() || c.HasLoadFailed() {
+	c.feedback = collectionFeedback{Pending: true}
+	if !c.isRefreshing() || c.hasLoadFailed() {
 		t.Fatal("refresh retry state inconsistent")
 	}
-	c.ReplaceItems(nil)
-	c.SetFeedback(collectionFeedback{Pending: true})
-	if c.IsLoading() || !c.IsRefreshing() {
+	c.replaceItems(nil)
+	c.feedback = collectionFeedback{Pending: true}
+	if c.isLoading() || !c.isRefreshing() {
 		t.Fatal("empty snapshot treated as no snapshot")
 	}
 }

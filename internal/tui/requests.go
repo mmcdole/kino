@@ -33,19 +33,19 @@ func (rs *requests) begin(owner string) request {
 	return rs.start(owner, catalog.Collection{}, false)
 }
 
-func (rs *requests) beginLoad(owner string, r catalog.Collection) request {
-	return rs.start(owner, r, false)
+func (rs *requests) beginLoad(owner string, col catalog.Collection) request {
+	return rs.start(owner, col, false)
 }
 
 func (rs *requests) beginAction(owner string) request {
 	return rs.start(owner, catalog.Collection{}, true)
 }
 
-func (rs *requests) start(owner string, r catalog.Collection, action bool) request {
+func (rs *requests) start(owner string, col catalog.Collection, action bool) request {
 	rs.stop(owner)
 	rs.next++
 	ctx, cancel := context.WithCancel(rs.ctx)
-	req := request{ID: rs.next, Owner: owner, collection: r, action: action, ctx: ctx, cancel: cancel}
+	req := request{ID: rs.next, Owner: owner, collection: col, action: action, ctx: ctx, cancel: cancel}
 	rs.active[owner] = req
 	return req
 }
@@ -68,6 +68,6 @@ func (rs *requests) finish(req request) {
 	}
 }
 
-func viewOwner(r catalog.Collection) string { return "view:" + r.Key() }
+func viewOwner(col catalog.Collection) string { return "view:" + col.Key() }
 
-func syncOwner(r catalog.Collection) string { return "sync:" + r.Key() }
+func syncOwner(col catalog.Collection) string { return "sync:" + col.Key() }

@@ -9,9 +9,9 @@ import (
 
 func TestOverlayReceivesKeysBeforeColumnsAndGlobalKeys(t *testing.T) {
 	m := testModel(t)
-	m.handleGlobalSearch()
+	m.openSearch()
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
-	if m.overlay != overlaySearch || m.globalSearch.Query() != "q" {
+	if m.overlay != overlaySearch || m.searchModal.query() != "q" {
 		t.Fatal("q quit or left search instead of typing into it")
 	}
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyEsc})

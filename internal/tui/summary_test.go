@@ -26,7 +26,7 @@ func summaryModel(t *testing.T, items ...media.ListItem) (*Model, *summaryCatalo
 	m.catalog = svc
 	m.opts.FetchSummaries = true
 	col := newListColumn("A", columnConfig{})
-	col.SetItems(items)
+	col.replaceItems(items)
 	m.columns = append(m.columns, col)
 	updateModel(m, tea.WindowSizeMsg{Width: 200, Height: 50})
 	return m, svc
@@ -49,24 +49,22 @@ func TestInspectorFetchesMissingSummary(t *testing.T) {
 		t.Fatal("asked for a summary with the inspector closed")
 	}
 
-	m.handleToggleInspector()
+	m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("i")})
 	updateModel(m, tea.WindowSizeMsg{Width: 200, Height: 50})
 	if m.summaryWanted != "m1" {
 		t.Fatalf("wanted = %q", m.summaryWanted)
 	}
 	fire(m, "m1")
-	if len(svc.asked) != 1 || !strings.Contains(m.inspector.View(), "Synopsis of m1") {
-		t.Fatalf("asked %v; inspector:\n%s", svc.asked, m.inspector.View())
+	if len(svc.asked) != 1 || !strings.Contains(m.inspector.view(), "Synopsis of m1") {
+		t.Fatalf("asked %v; inspector:\n%s", svc.asked, m.inspector.view())
 	}
 	if movie.Summary != "" {
 		t.Fatal("the column's item was changed")
 	}
 
 	// Remembered: closing and reopening doesn't ask again.
-	m.handleToggleInspector()
-	updateModel(m, struct{}{})
-	m.handleToggleInspector()
-	updateModel(m, struct{}{})
+	m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("i")})
+	m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("i")})
 	if m.summaryWanted != "" || len(svc.asked) != 1 {
 		t.Fatalf("asked again: %v", svc.asked)
 	}
@@ -78,10 +76,9 @@ func TestSummarySkipsItemsScrolledPast(t *testing.T) {
 		&media.Item{ID: "a", Title: "A", Type: media.TypeMovie},
 		&media.Item{ID: "b", Title: "B", Type: media.TypeMovie},
 	)
-	m.handleToggleInspector()
-	updateModel(m, struct{}{})
+	m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("i")})
 	stale := summaryDebounceMsg{Seq: m.summarySeq, ID: "a"}
-	m.topColumn().SetSelectedIndex(1)
+	m.topColumn().list.moveTo(1)
 	updateModel(m, struct{}{})
 	if cmd := m.startSummary(stale); cmd != nil {
 		t.Fatal("stale debounce started a request")
@@ -94,13 +91,12 @@ func TestSummarySkipsItemsScrolledPast(t *testing.T) {
 
 func TestSummaryNotFetchedWhenListed(t *testing.T) {
 	m, _ := summaryModel(t, &media.Show{ID: "s", Title: "S", Summary: "Already here"})
-	m.handleToggleInspector()
-	updateModel(m, struct{}{})
+	m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("i")})
 	if m.summaryWanted != "" {
 		t.Fatal("asked for a summary the listing carried")
 	}
 	m.opts.FetchSummaries = false
-	m.topColumn().SetItems([]media.ListItem{&media.Item{ID: "x", Title: "X"}})
+	m.topColumn().replaceItems([]media.ListItem{&media.Item{ID: "x", Title: "X"}})
 	updateModel(m, struct{}{})
 	if m.summaryWanted != "" {
 		t.Fatal("asked a server whose listings carry summaries")

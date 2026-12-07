@@ -24,26 +24,16 @@ type inspector struct {
 	libraryStates map[string]collectionFeedback
 }
 
-// SetItem sets the item to display.
-func (i *inspector) SetItem(item media.ListItem) {
-	i.item = item
-}
-
-// SetLibraryStates sets the library summaries and activity for displaying item counts.
-func (i *inspector) SetLibraryStates(states map[string]collectionFeedback) {
-	i.libraryStates = states
-}
-
-// SetSize updates the component dimensions.
-func (i *inspector) SetSize(width, height int) {
+// setSize updates the component dimensions.
+func (i *inspector) setSize(width, height int) {
 	i.width = width
 	i.height = height
 	// Reserve border, title line, and blank line below title.
 	i.maxVisible = max(1, height-borderHeight-2)
 }
 
-// View renders the component.
-func (i inspector) View() string {
+// view renders the component.
+func (i *inspector) view() string {
 	style := inactiveBorder
 
 	// Border takes 2 chars (1 each side), leave 1 char safety margin.

@@ -12,10 +12,10 @@ import (
 
 func testModel(t *testing.T) *Model {
 	t.Helper()
-	m := NewModel(context.Background(), nil, nil, nil, search.NewIndex(), Options{})
+	m := NewModel(context.Background(), nil, nil, nil, search.NewIndex(), Options{HasPlaylists: true})
 	t.Cleanup(m.requests.cancel)
 	m.libraries = []media.Library{{ID: "a", Name: "A", Type: media.LibraryMovie}, {ID: "b", Name: "B", Type: media.LibraryMovie}}
-	m.libraryColumn().SetItems(media.LibraryItems(m.allLibraryEntries()))
+	m.libraryColumn().replaceItems(media.LibraryItems(m.allLibraryEntries()))
 	return m
 }
 

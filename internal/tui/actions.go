@@ -76,25 +76,25 @@ func (m *Model) handleAction(msg actionMsg) tea.Cmd {
 		return m.notify(noticeSuccess, "Launched: "+msg.Item.Title)
 	}
 	var cmds []tea.Cmd
-	for _, r := range msg.Write.Revalidate {
-		if r.LibraryID != "" && m.findLibrary(r.LibraryID) == nil {
+	for _, col := range msg.Write.Revalidate {
+		if col.LibraryID != "" && m.findLibrary(col.LibraryID) == nil {
 			continue
 		}
 		visible := false
-		for _, col := range m.columns {
-			if col.collection.Key() == r.Key() {
+		for _, c := range m.columns {
+			if c.collection.Key() == col.Key() {
 				visible = true
 				break
 			}
 		}
-		if _, tracked := m.collections[r.Key()]; !tracked && !visible && r.Kind != catalog.KindPlaylists {
+		if _, tracked := m.collections[col.Key()]; !tracked && !visible && col.Kind != catalog.KindPlaylists {
 			continue
 		}
 		// Reconciled states arrive through Updates. Collections the write
 		// may have changed on the server revalidate if anything shows them.
-		background := libraryStateID(r) != ""
+		background := libraryStateID(col) != ""
 		if background || visible {
-			cmds = append(cmds, m.loadCollection(r, catalog.Revalidate, background))
+			cmds = append(cmds, m.loadCollection(col, catalog.Revalidate, background))
 		}
 	}
 
@@ -102,7 +102,7 @@ func (m *Model) handleAction(msg actionMsg) tea.Cmd {
 		cmds = append(cmds, m.notifyError("Update failed", msg.Err))
 	} else {
 		if msg.DeletedPlaylist != "" {
-			if r, ok := m.topCollection(); ok && r.Kind == catalog.KindPlaylistItems && r.ID == msg.DeletedPlaylist {
+			if col, ok := m.topCollection(); ok && col.Kind == catalog.KindPlaylistItems && col.ID == msg.DeletedPlaylist {
 				cmds = append(cmds, m.handleBack())
 			}
 		}

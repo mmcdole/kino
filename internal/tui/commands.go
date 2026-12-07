@@ -47,17 +47,17 @@ type logoutCompleteMsg struct{ Error error }
 // loadCmd asks the catalog to load a collection. Its content and
 // progress arrive through the catalog's published state; the result message
 // carries only what the request itself needs to report.
-func loadCmd(svc Catalog, req request, policy catalog.Policy) tea.Cmd {
+func loadCmd(cat Catalog, req request, policy catalog.Policy) tea.Cmd {
 	return func() tea.Msg {
-		res, err := svc.Load(req.ctx, req.collection, policy)
+		res, err := cat.Load(req.ctx, req.collection, policy)
 		return loadDoneMsg{Request: req, Warning: res.Warning, Err: err}
 	}
 }
 
 // listen waits for the catalog's next published states.
-func listen(svc Catalog, ctx context.Context) tea.Cmd {
+func listen(cat Catalog, ctx context.Context) tea.Cmd {
 	return func() tea.Msg {
-		states, err := svc.Updates(ctx)
+		states, err := cat.Updates(ctx)
 		if err != nil {
 			return nil
 		}
@@ -80,22 +80,22 @@ func writeCmd(req request, successText, deletedPlaylist string, fn func(context.
 }
 
 // playCmd resolves an item's stream and hands it to the player.
-func playCmd(svc Playback, req request, item media.Item, resume bool) tea.Cmd {
+func playCmd(playback Playback, req request, item media.Item, resume bool) tea.Cmd {
 	return func() tea.Msg {
 		var err error
 		if resume {
-			err = svc.Resume(req.ctx, item)
+			err = playback.Resume(req.ctx, item)
 		} else {
-			err = svc.Play(req.ctx, item)
+			err = playback.Play(req.ctx, item)
 		}
 		return actionMsg{Request: req, Item: item, Playback: true, Err: err}
 	}
 }
 
 // checkPlaylistsCmd loads the playlists and which of them contain item.
-func checkPlaylistsCmd(svc Catalog, req request, item media.Item) tea.Cmd {
+func checkPlaylistsCmd(cat Catalog, req request, item media.Item) tea.Cmd {
 	return func() tea.Msg {
-		playlists, contains, err := svc.CheckPlaylists(req.ctx, item.ID)
+		playlists, contains, err := cat.CheckPlaylists(req.ctx, item.ID)
 		return playlistModalDataMsg{Request: req, Playlists: playlists, Contains: contains, Item: item, Err: err}
 	}
 }
@@ -106,6 +106,11 @@ func tick() tea.Cmd {
 }
 
 // logoutCmd ends the signed-in session.
-func logoutCmd(session Session) tea.Cmd {
-	return func() tea.Msg { return logoutCompleteMsg{Error: session.Logout()} }
+func logoutCmd(logout func() error) tea.Cmd {
+	return func() tea.Msg {
+		if logout == nil {
+			return logoutCompleteMsg{}
+		}
+		return logoutCompleteMsg{Error: logout()}
+	}
 }

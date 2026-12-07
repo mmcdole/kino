@@ -19,7 +19,7 @@ func TestFailureFromAbandonedViewCannotFailCurrentLoad(t *testing.T) {
 	m.handleBack()
 	m.pushColumn(b, "B")
 	m = updateModel(m, loadDoneMsg{Request: old, Err: errors.New("A failed")})
-	if !m.topColumn().IsLoading() {
+	if !m.topColumn().isLoading() {
 		t.Fatal("abandoned request failed the current view")
 	}
 	if m.notice.Text != "" {
@@ -36,21 +36,21 @@ func TestBackgroundCompletionUpdatesOpenCachedView(t *testing.T) {
 	cached.Validated, cached.Fetching, cached.Attempt = false, true, 1
 	m = publish(m, cached)
 	col := m.topColumn()
-	if col.IsLoading() || !col.IsRefreshing() || col.ItemCount() != 1 {
+	if col.isLoading() || !col.isRefreshing() || col.list.len() != 1 {
 		t.Fatal("cached refresh hid content or lost its indicator")
 	}
 	m.loadCollection(r, catalog.Revalidate, true)
 	background := m.requests.active[syncOwner(r)]
 	m = publish(m, state(r, 1, "new", "old"))
 	m = updateModel(m, loadDoneMsg{Request: background})
-	if col.ItemCount() != 2 || col.SelectedMediaItem().ID != "old" {
+	if col.list.len() != 2 || col.selectedMediaItem().ID != "old" {
 		t.Fatal("sync did not update and preserve selection")
 	}
-	if !col.IsRefreshing() {
+	if !col.isRefreshing() {
 		t.Fatal("one completion cleared another pending request")
 	}
 	m = updateModel(m, loadDoneMsg{Request: view})
-	if col.IsRefreshing() {
+	if col.isRefreshing() {
 		t.Fatal("completed refresh left spinner running")
 	}
 }
@@ -65,7 +65,7 @@ func TestRefreshFailureRetainsContentAndStopsSpinner(t *testing.T) {
 	m = publish(m, failed)
 	m = updateModel(m, loadDoneMsg{Request: req, Err: media.ErrServerOffline})
 	col := m.topColumn()
-	if col.IsLoading() || col.IsRefreshing() || col.ItemCount() != 1 || !col.HasLoadFailed() {
+	if col.isLoading() || col.isRefreshing() || col.list.len() != 1 || !col.hasLoadFailed() {
 		t.Fatal("failed refresh discarded usable view, left spinner, or hid retry")
 	}
 	if m.notice.Kind != noticeError {
@@ -80,7 +80,7 @@ func TestColdStartupFailureKeepsRetryableRoot(t *testing.T) {
 	r := catalog.Libraries()
 	req := m.requests.active[viewOwner(r)]
 	m = updateModel(m, loadDoneMsg{Request: req, Err: media.ErrServerOffline})
-	if m.topColumn() == nil || m.topColumn().IsLoading() {
+	if m.topColumn() == nil || m.topColumn().isLoading() {
 		t.Fatal("failed startup has no retryable root")
 	}
 	cmd := m.handleRefresh()
@@ -104,8 +104,8 @@ func showSpinner(m *Model, st catalog.State) *Model {
 func TestCachedNavigationIsQuietAndHonorsCountPreference(t *testing.T) {
 	for _, showCounts := range []bool{false, true} {
 		m := testModel(t)
-		m.libraryColumn().SetSize(40, 20)
-		m.libraryColumn().SetShowLibraryCounts(showCounts)
+		m.libraryColumn().setSize(40, 20)
+		m.libraryColumn().showLibraryCounts = showCounts
 		r := catalog.Library(m.libraries[0])
 		m.pushColumn(r, "A")
 		req := m.requests.active[viewOwner(r)]
@@ -113,7 +113,7 @@ func TestCachedNavigationIsQuietAndHonorsCountPreference(t *testing.T) {
 		cached.Validated = false
 		m = publish(m, cached)
 		m = updateModel(m, loadDoneMsg{Request: req})
-		row := m.libraryColumn().View(true)
+		row := m.libraryColumn().view(true)
 		if strings.Contains(row, "✓") || strings.Contains(row, spinnerFrames[0]) || m.activeSyncCount() != 0 {
 			t.Fatal("cache hit announced synchronization")
 		}
@@ -178,11 +178,11 @@ func TestErrorShowsRetryUntilValidatedResult(t *testing.T) {
 	failed := state(r, 4, "one", "two")
 	failed.Err = media.ErrItemNotFound
 	m = publish(m, failed)
-	if lib := m.libraryStates[r.LibraryID]; lib.Summary.Count != 2 || lib.Error == nil || !m.topColumn().HasLoadFailed() {
+	if lib := m.libraryStates[r.LibraryID]; lib.Summary.Count != 2 || lib.Error == nil || !m.topColumn().hasLoadFailed() {
 		t.Fatal("failure replaced cached summary or lost its retry state")
 	}
 	m = publish(m, state(r, 5, "one", "two"))
-	if m.libraryStates[r.LibraryID].Error != nil || m.topColumn().HasLoadFailed() {
+	if m.libraryStates[r.LibraryID].Error != nil || m.topColumn().hasLoadFailed() {
 		t.Fatal("validated result did not clear error")
 	}
 }

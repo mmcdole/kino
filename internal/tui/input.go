@@ -5,9 +5,9 @@ import (
 	"github.com/mmcdole/kino/internal/catalog"
 )
 
-// handleKeyMsg handles keyboard input
+// handleKeyMsg handles keyboard input.
 func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
-	// Ctrl+C always quits, even inside modals and text inputs
+	// Ctrl+C always quits, even inside modals and text inputs.
 	if msg.String() == "ctrl+c" {
 		m.requests.cancel()
 		return tea.Quit
@@ -15,14 +15,14 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 
 	switch m.overlay {
 	case overlayHelp:
-		// Any key returns to browsing, as the help screen promises
+		// Any key returns to browsing, as the help screen promises.
 		m.overlay = overlayNone
 		return nil
 	case overlayConfirmLogout:
 		switch msg.String() {
 		case "y", "Y":
 			m.loggingOut = true
-			return logoutCmd(m.session)
+			return logoutCmd(m.logout)
 		case "n", "N", "esc":
 			m.overlay = overlayNone
 		}
@@ -38,7 +38,7 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 		}
 		return nil
 	case overlaySearch:
-		return m.handleGlobalSearchInput(msg)
+		return m.handleSearchInput(msg)
 	case overlaySort:
 		return m.handleSortModalInput(msg)
 	case overlayPlaylists:
@@ -46,24 +46,28 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 	case overlayInput:
 		return m.handleInputModalInput(msg)
 	}
-	if top := m.topColumn(); top != nil && top.IsFilterTyping() {
-		top.Update(msg)
+	if top := m.topColumn(); top != nil && top.isFilterTyping() {
+		top.update(msg)
 		return nil
 	}
 
-	// Global keys
+	// Global keys.
 	switch msg.String() {
 	case "q":
 		m.requests.cancel()
 		return tea.Quit
 	case "?":
-		return m.handleHelp()
+		m.overlay = overlayHelp
+		return nil
 	case "esc":
 		return m.handleEscape()
 	case "/":
-		return m.handleFilter()
+		if top := m.topColumn(); top != nil {
+			top.toggleFilter()
+		}
+		return nil
 	case "f":
-		return m.handleGlobalSearch()
+		return m.openSearch()
 	case "s":
 		return m.handleSort()
 	case "h", "left", "backspace":
@@ -81,9 +85,12 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 	case "p":
 		return m.handlePlay()
 	case "i":
-		return m.handleToggleInspector()
+		m.showInspector = !m.showInspector
+		m.updateLayout()
+		return nil
 	case "L":
-		return m.handleLogout()
+		m.overlay = overlayConfirmLogout
+		return nil
 	case " ":
 		return m.handlePlaylistModal()
 	case "x":
@@ -92,10 +99,9 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 		return m.handleNewPlaylist()
 	}
 
-	// Let the focused column handle remaining keys (j/k/g/G navigation)
+	// Let the focused column handle remaining keys (j/k/g/G navigation).
 	if top := m.topColumn(); top != nil {
-		_, cmd := top.Update(msg)
-		return cmd
+		return top.update(msg)
 	}
 
 	return nil
@@ -105,23 +111,17 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 // Global key handlers
 // ----------------------------------------------------------------------------
 
-// handleHelp shows the help screen
-func (m *Model) handleHelp() tea.Cmd {
-	m.overlay = overlayHelp
-	return nil
-}
-
-// handleEscape clears active filter or cancels a pending search selection
+// handleEscape clears active filter or cancels a pending search selection.
 func (m *Model) handleEscape() tea.Cmd {
-	if top := m.topColumn(); top != nil && top.IsFiltering() {
-		top.ClearFilter()
+	if top := m.topColumn(); top != nil && top.filterActive {
+		top.clearFilter()
 		return nil
 	}
 	if m.pendingSelect != nil {
 		m.pendingSelect = nil
 		return m.notify(noticeInfo, "Navigation cancelled")
 	}
-	// Esc dismisses a persistent alert once the user has read it
+	// Esc dismisses a persistent alert once the user has read it.
 	if m.notice.Kind == noticeAlert && m.notice.Text != "" {
 		m.clearNotice()
 		return nil
@@ -129,20 +129,11 @@ func (m *Model) handleEscape() tea.Cmd {
 	return nil
 }
 
-// handleFilter toggles filter mode in the current column
-func (m *Model) handleFilter() tea.Cmd {
-	if top := m.topColumn(); top != nil {
-		top.ToggleFilter()
-	}
-	return nil
-}
-
-// handleGlobalSearch opens the global search modal
-func (m *Model) handleGlobalSearch() tea.Cmd {
-	m.globalSearch.Reset()
-	m.globalSearch.SetSize(m.width, m.height)
+func (m *Model) openSearch() tea.Cmd {
+	cmd := m.searchModal.reset()
+	m.searchModal.setSize(m.width, m.height)
 	m.overlay = overlaySearch
-	return m.globalSearch.Init()
+	return cmd
 }
 
 // handleOpen drills into a container or plays/resumes the selected item (l/→/Enter).
@@ -154,50 +145,49 @@ func (m *Model) handleOpen() tea.Cmd {
 	if top == nil {
 		return nil
 	}
-	if top.CanDrillInto() {
+	if top.canDrillInto() {
 		return m.drillSelected()
 	}
-	if item := top.SelectedMediaItem(); item != nil {
+	if item := top.selectedMediaItem(); item != nil {
 		return m.beginPlayback(*item, item.ShouldResume())
 	}
 	return nil
 }
 
-// handleSort opens the sort modal for movies/shows columns
+// handleSort opens the sort modal for movies/shows columns.
 func (m *Model) handleSort() tea.Cmd {
 	top := m.topColumn()
 	if top == nil {
 		return nil
 	}
-	opts := top.SortFields()
+	opts := top.opts.SortFields
 	if opts == nil {
 		return m.notAvailableHere("Sort (s)")
 	}
-	field, dir := top.SortState()
-	m.sortModal.Show(opts, field, dir)
+	m.sortModal.open(opts, top.list.sortField, top.list.sortDir)
 	m.overlay = overlaySort
 	return nil
 }
 
-// Refresh uses the same collection path as browsing, preserving visible data.
+// handleRefresh uses the same collection path as browsing, preserving visible data.
 func (m *Model) handleRefresh() tea.Cmd {
-	r, ok := m.topCollection()
+	col, ok := m.topCollection()
 	if !ok {
 		return nil
 	}
-	if r.Kind == catalog.KindLibraries {
-		lib := m.topColumn().SelectedLibrary()
+	if col.Kind == catalog.KindLibraries {
+		lib := m.topColumn().selectedLibrary()
 		if lib == nil {
-			return m.loadCollection(r, catalog.Refresh, false)
+			return m.loadCollection(col, catalog.Refresh, false)
 		}
 		if lib.ID == playlistsLibraryID {
-			r = catalog.Playlists()
+			col = catalog.Playlists()
 		} else {
-			r = catalog.Library(*lib)
+			col = catalog.Library(*lib)
 		}
-		return m.loadCollection(r, catalog.Refresh, true)
+		return m.loadCollection(col, catalog.Refresh, true)
 	}
-	return m.loadCollection(r, catalog.Refresh, false)
+	return m.loadCollection(col, catalog.Refresh, false)
 }
 
 func (m *Model) handleRefreshAll() tea.Cmd {
@@ -206,10 +196,10 @@ func (m *Model) handleRefreshAll() tea.Cmd {
 		m.loadCollection(catalog.Libraries(), catalog.Refresh, false),
 		m.syncLibraries(catalog.Refresh),
 	}
-	for _, col := range m.columns[1:] {
-		r := col.collection
-		if r.Kind == catalog.KindSeasons || r.Kind == catalog.KindEpisodes || r.Kind == catalog.KindPlaylistItems {
-			cmds = append(cmds, m.loadCollection(r, catalog.Refresh, false))
+	for _, c := range m.columns[1:] {
+		col := c.collection
+		if col.Kind == catalog.KindSeasons || col.Kind == catalog.KindEpisodes || col.Kind == catalog.KindPlaylistItems {
+			cmds = append(cmds, m.loadCollection(col, catalog.Refresh, false))
 		}
 	}
 	return tea.Batch(cmds...)
@@ -221,24 +211,24 @@ func (m *Model) handleSetWatched(played bool) tea.Cmd {
 	if top == nil {
 		return nil
 	}
-	item := top.SelectedMediaItem()
+	item := top.selectedMediaItem()
 	if item == nil {
 		if played {
 			return m.notAvailableHere("Mark watched (w)")
 		}
 		return m.notAvailableHere("Mark unwatched (u)")
 	}
-	r, _ := m.topCollection()
-	return m.beginSetWatched(*item, r.LibraryID, played)
+	col, _ := m.topCollection()
+	return m.beginSetWatched(*item, col.LibraryID, played)
 }
 
-// handlePlay plays the selected item from the beginning
+// handlePlay plays the selected item from the beginning.
 func (m *Model) handlePlay() tea.Cmd {
 	top := m.topColumn()
 	if top == nil {
 		return nil
 	}
-	item := top.SelectedMediaItem()
+	item := top.selectedMediaItem()
 	if item == nil {
 		return m.notAvailableHere("Play (p)")
 	}
@@ -246,59 +236,46 @@ func (m *Model) handlePlay() tea.Cmd {
 }
 
 // notAvailableHere emits a short status explaining that a key does nothing
-// for the current selection, instead of silently ignoring it
+// for the current selection, instead of silently ignoring it.
 func (m *Model) notAvailableHere(action string) tea.Cmd {
 	return m.notify(noticeInfo, action+" is not available for this item")
 }
 
-// handleToggleInspector toggles the inspector panel visibility
-func (m *Model) handleToggleInspector() tea.Cmd {
-	m.showInspector = !m.showInspector
-	m.updateLayout()
-	return nil
-}
-
-// handleLogout shows the logout confirmation
-func (m *Model) handleLogout() tea.Cmd {
-	m.overlay = overlayConfirmLogout
-	return nil
-}
-
-// handlePlaylistModal opens the playlist modal for the selected item
+// handlePlaylistModal opens the playlist modal for the selected item.
 func (m *Model) handlePlaylistModal() tea.Cmd {
 	top := m.topColumn()
 	if top == nil {
 		return nil
 	}
-	if m.opts.NoPlaylists {
+	if !m.opts.HasPlaylists {
 		return m.notify(noticeInfo, "This server has no playlists")
 	}
-	item := top.SelectedMediaItem()
+	item := top.selectedMediaItem()
 	if item == nil {
 		return m.notAvailableHere("Playlists (space)")
 	}
-	m.playlistModal.BeginLoading(item)
-	m.playlistModal.SetWidth(m.width)
+	m.playlistModal.beginLoading(item)
+	m.playlistModal.setWidth(m.width)
 	m.overlay = overlayPlaylists
 	req := m.requests.begin("playlist-modal")
 	return checkPlaylistsCmd(m.catalog, req, *item)
 }
 
-// handleDelete handles deletion of playlists or playlist items
+// handleDelete handles deletion of playlists or playlist items.
 func (m *Model) handleDelete() tea.Cmd {
 	top := m.topColumn()
-	r, ok := m.topCollection()
+	col, ok := m.topCollection()
 	if top == nil || !ok {
 		return nil
 	}
-	switch r.Kind {
+	switch col.Kind {
 	case catalog.KindPlaylistItems:
-		if item := top.SelectedMediaItem(); item != nil {
-			return m.beginRemoveFromPlaylist(r.ID, item.ID)
+		if item := top.selectedMediaItem(); item != nil {
+			return m.beginRemoveFromPlaylist(col.ID, item.ID)
 		}
 	case catalog.KindPlaylists:
-		// Deleting a playlist is irreversible and server-side: confirm first
-		if playlist := top.SelectedPlaylist(); playlist != nil {
+		// Deleting a playlist is irreversible and server-side: confirm first.
+		if playlist := top.selectedPlaylist(); playlist != nil {
 			m.overlay, m.confirmDelete = overlayConfirmDelete, playlist
 			return nil
 		}
@@ -308,49 +285,44 @@ func (m *Model) handleDelete() tea.Cmd {
 	return nil
 }
 
-// handleNewPlaylist opens the new-playlist name input (playlists column only)
+// handleNewPlaylist opens the new-playlist name input (playlists column only).
 func (m *Model) handleNewPlaylist() tea.Cmd {
-	if r, ok := m.topCollection(); !ok || r.Kind != catalog.KindPlaylists {
+	if col, ok := m.topCollection(); !ok || col.Kind != catalog.KindPlaylists {
 		return nil
 	}
-	m.inputModal.Show("New Playlist")
 	m.overlay = overlayInput
-	return nil
+	return m.inputModal.open("New Playlist")
 }
 
 // ----------------------------------------------------------------------------
 // Modal input handlers
 // ----------------------------------------------------------------------------
 
-// handleGlobalSearchInput handles input while global search is open
-func (m *Model) handleGlobalSearchInput(msg tea.KeyMsg) tea.Cmd {
-	var cmd tea.Cmd
-	var outcome outcome
-	m.globalSearch, cmd, outcome = m.globalSearch.Update(msg)
-	switch outcome {
+func (m *Model) handleSearchInput(msg tea.KeyMsg) tea.Cmd {
+	cmd, res := m.searchModal.update(msg)
+	switch res {
 	case outcomeCancel:
 		m.overlay = overlayNone
 	case outcomeSubmit:
-		result := m.globalSearch.Selected()
+		result := m.searchModal.selected()
 		m.overlay = overlayNone
 		return tea.Batch(cmd, m.navigateToSearchResult(*result))
 	default:
-		if m.globalSearch.QueryChanged() {
+		if m.searchModal.query() != m.searchModal.resultsQuery {
 			m.refreshSearch()
 		}
 	}
 	return cmd
 }
 
-// handleSortModalInput handles input while the sort modal is open
 func (m *Model) handleSortModalInput(msg tea.KeyMsg) tea.Cmd {
-	outcome, selection := m.sortModal.HandleKeyMsg(msg)
-	if outcome == outcomeSubmit {
+	res, selection := m.sortModal.update(msg)
+	if res == outcomeSubmit {
 		if top := m.topColumn(); top != nil {
-			top.ApplySort(selection.Field, selection.Direction)
+			top.applySort(selection.Field, selection.Direction)
 		}
 	}
-	if outcome != outcomeContinue {
+	if res != outcomeContinue {
 		m.overlay = overlayNone
 	}
 	return nil
@@ -359,34 +331,34 @@ func (m *Model) handleSortModalInput(msg tea.KeyMsg) tea.Cmd {
 // handlePlaylistModalInput handles input while the playlist modal is open.
 // Closing the modal applies its checkbox changes.
 func (m *Model) handlePlaylistModalInput(msg tea.KeyMsg) tea.Cmd {
-	if m.playlistModal.IsLoading() {
+	if m.playlistModal.loading {
 		if msg.String() == "esc" {
 			m.cancelPendingModal()
 		}
 		return nil
 	}
-	outcome, create := m.playlistModal.HandleKeyMsg(msg)
-	if outcome != outcomeSubmit {
-		return nil
+	cmd, res, create := m.playlistModal.update(msg)
+	if res != outcomeSubmit {
+		return cmd
 	}
 	m.overlay = overlayNone
-	return m.applyPlaylistModal(create)
+	return tea.Batch(cmd, m.applyPlaylistModal(create))
 }
 
 func (m *Model) applyPlaylistModal(create bool) tea.Cmd {
-	item := m.playlistModal.Item()
+	item := m.playlistModal.item
 	if item == nil {
 		return nil
 	}
 	var cmds []tea.Cmd
 	if create {
-		title := m.playlistModal.NewPlaylistTitle()
+		title := m.playlistModal.newTitle.Value()
 		if title == "" {
 			return nil
 		}
 		cmds = append(cmds, m.beginCreatePlaylist(title, item.ID))
 	}
-	for _, change := range m.playlistModal.GetChanges() {
+	for _, change := range m.playlistModal.changes() {
 		if change.Add {
 			cmds = append(cmds, m.beginAddToPlaylist(change.PlaylistID, item.ID))
 		} else {
@@ -396,15 +368,12 @@ func (m *Model) applyPlaylistModal(create bool) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// handleInputModalInput handles input while the new-playlist input is open
 func (m *Model) handleInputModalInput(msg tea.KeyMsg) tea.Cmd {
-	var cmd tea.Cmd
-	var outcome outcome
-	m.inputModal, cmd, outcome = m.inputModal.Update(msg)
-	switch outcome {
+	cmd, res := m.inputModal.update(msg)
+	switch res {
 	case outcomeSubmit:
 		m.overlay = overlayNone
-		if title := m.inputModal.Value(); title != "" {
+		if title := m.inputModal.value(); title != "" {
 			return m.beginCreatePlaylist(title, "")
 		}
 		return nil

@@ -72,7 +72,7 @@ func (m *Model) wantSummary() tea.Cmd {
 	id := ""
 	if m.opts.FetchSummaries && m.showInspector {
 		if col := m.topColumn(); col != nil {
-			id = m.missingSummary(col.SelectedItem())
+			id = m.missingSummary(col.selectedItem())
 		}
 	}
 	if id == m.summaryWanted {
@@ -93,9 +93,9 @@ func (m *Model) startSummary(msg summaryDebounceMsg) tea.Cmd {
 		return nil
 	}
 	req := m.requests.begin(summaryOwner)
-	svc := m.catalog
+	cat := m.catalog
 	return func() tea.Msg {
-		text, err := svc.Summary(req.ctx, msg.ID)
+		text, err := cat.Summary(req.ctx, msg.ID)
 		return summaryMsg{Request: req, ID: msg.ID, Text: text, Err: err}
 	}
 }

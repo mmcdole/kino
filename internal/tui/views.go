@@ -37,20 +37,20 @@ func (m *Model) View() string {
 
 		// Add grandparent column if visible (3+ columns, inspector hidden)
 		if layout.grandparentWidth > 0 {
-			columnViews = append(columnViews, m.columns[topIdx-2].View(false))
+			columnViews = append(columnViews, m.columns[topIdx-2].view(false))
 		}
 
 		// Add parent column if visible (2+ columns)
 		if layout.parentWidth > 0 {
-			columnViews = append(columnViews, m.columns[topIdx-1].View(false))
+			columnViews = append(columnViews, m.columns[topIdx-1].view(false))
 		}
 
 		// Active column is always visible
-		columnViews = append(columnViews, currentCol.View(true))
+		columnViews = append(columnViews, currentCol.view(true))
 
 		// Add inspector if visible
 		if layout.inspectorWidth > 0 {
-			columnViews = append(columnViews, m.inspector.View())
+			columnViews = append(columnViews, m.inspector.view())
 		}
 
 		content = lipgloss.JoinHorizontal(lipgloss.Top, columnViews...)
@@ -68,13 +68,13 @@ func (m *Model) renderOverlay() string {
 	case overlayConfirmDelete:
 		return m.renderDeletePlaylistConfirmation()
 	case overlaySearch:
-		return m.globalSearch.View()
+		return m.searchModal.view()
 	case overlaySort:
-		return m.sortModal.View()
+		return m.sortModal.view()
 	case overlayPlaylists:
-		return m.playlistModal.View()
+		return m.playlistModal.view()
 	case overlayInput:
-		return m.inputModal.View()
+		return m.inputModal.view()
 	default:
 		return ""
 	}
@@ -106,8 +106,8 @@ func (m *Model) renderFooter() string {
 
 	// Center section: context-specific hints based on column type
 	var center string
-	if r, ok := m.topCollection(); ok {
-		switch r.Kind {
+	if col, ok := m.topCollection(); ok {
+		switch col.Kind {
 		case catalog.KindPlaylists:
 			center = accentStyle.Render("x") + dimStyle.Render(" Delete")
 		case catalog.KindPlaylistItems:

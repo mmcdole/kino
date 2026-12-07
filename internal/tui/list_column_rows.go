@@ -54,13 +54,13 @@ func (c *listColumn) renderLibraryItem(lib media.Library, selected bool, width i
 	switch {
 	case state.Activity.Visible:
 		prefix = spinnerFrames[c.spinnerFrame%len(spinnerFrames)] + " "
-		prefixFg = plexOrange
+		prefixFg = accentColor
 	case state.Error != nil:
 		prefix = "✗ "
-		prefixFg = redColor
+		prefixFg = errorColor
 	default:
 		prefix = "  "
-		prefixFg = dimGray
+		prefixFg = mutedColor
 	}
 
 	title := lib.Name
@@ -114,7 +114,7 @@ func (c *listColumn) renderEpisodeItem(item media.Item, selected bool, width int
 
 	parts := appendSortTag([]rowPart{
 		c.watchPart(item.WatchStatus()),
-		{Text: " " + code, Foreground: &plexOrange},
+		{Text: " " + code, Foreground: &accentColor},
 		{Text: " " + title, Foreground: nil},
 	}, tag, width)
 
@@ -128,9 +128,9 @@ func (c *listColumn) renderPlaylistItem(playlist media.Playlist, selected bool, 
 	title := truncate(playlist.Title, max(5, width-4-len(countStr)))
 
 	parts := []rowPart{
-		{Text: "▶ ", Foreground: &plexOrange},
+		{Text: "▶ ", Foreground: &accentColor},
 		{Text: title, Foreground: nil},
-		{Text: countStr, Foreground: &dimGray},
+		{Text: countStr, Foreground: &mutedColor},
 	}
 
 	return renderListRow(parts, selected, width)
@@ -140,18 +140,18 @@ func (c *listColumn) renderPlaylistItem(playlist media.Playlist, selected bool, 
 func watchIndicator(status media.WatchStatus) (string, lipgloss.Color) {
 	switch status {
 	case media.WatchStatusWatched:
-		return playedChar, greenColor
+		return playedChar, successColor
 	case media.WatchStatusInProgress:
-		return inProgressChar, plexOrange
+		return inProgressChar, accentColor
 	default:
-		return unplayedChar, plexOrange
+		return unplayedChar, accentColor
 	}
 }
 
 // sortTag returns a right-aligned tag string for the current sort field, or "" if
 // sorting by the default field or the value is zero/empty.
 func (c *listColumn) sortTag(item media.ListItem) string {
-	switch c.view.sortField {
+	switch c.list.sortField {
 	case sortDuration:
 		d := present(item).Duration
 		if d <= 0 {
@@ -166,7 +166,7 @@ func (c *listColumn) sortTag(item media.ListItem) string {
 		return fmt.Sprintf("%.1f", r)
 	case sortDateAdded, sortLastUpdated:
 		var ts int64
-		if c.view.sortField == sortDateAdded {
+		if c.list.sortField == sortDateAdded {
 			ts = present(item).AddedAt
 		} else {
 			ts = present(item).UpdatedAt
@@ -200,7 +200,7 @@ func appendSortTag(parts []rowPart, tag string, width int) []rowPart {
 		used += lipgloss.Width(p.Text)
 	}
 	gap := max(1, width-used-len(tag))
-	return append(parts, rowPart{Text: strings.Repeat(" ", gap) + tag, Foreground: &dimGray})
+	return append(parts, rowPart{Text: strings.Repeat(" ", gap) + tag, Foreground: &mutedColor})
 }
 
 // formatMonthYear formats a unix timestamp as "Jan 2006"

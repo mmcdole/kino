@@ -29,17 +29,11 @@ type Playback interface {
 	Resume(context.Context, media.Item) error
 }
 
-// Session ends the signed-in session. The cache is cleared by the caller
-// after catalog work has drained.
-type Session interface {
-	Logout() error
-}
-
-// Options are the user's display preferences.
+// Options are the user's display preferences and server capabilities.
 type Options struct {
 	ShowWatchStatus   bool
 	ShowLibraryCounts bool
-	NoPlaylists       bool // the server has none: no Playlists row or playlist actions
+	HasPlaylists      bool // server supports playlists: show Playlists row and playlist actions
 	FetchSummaries    bool // listings leave out synopses: the inspector asks for them
 }
 
@@ -83,12 +77,12 @@ type Model struct {
 	catalog     Catalog
 	playback    Playback
 	searchIndex *search.Index
-	session     Session
+	logout      func() error
 	opts        Options
 
 	columns       []*listColumn
 	inspector     inspector
-	globalSearch  globalSearch
+	searchModal   searchModal
 	sortModal     sortModal
 	playlistModal playlistModal
 	inputModal    inputModal
@@ -109,13 +103,15 @@ type Model struct {
 	summarySeq    uint64
 }
 
-func NewModel(ctx context.Context, svc Catalog, playback Playback, session Session, index *search.Index, opts Options) *Model {
+func NewModel(ctx context.Context, cat Catalog, playback Playback, logout func() error, index *search.Index, opts Options) *Model {
+	libraryStates := make(map[string]collectionFeedback)
 	m := &Model{
-		catalog: svc, playback: playback, session: session, searchIndex: index, opts: opts,
-		globalSearch:  newGlobalSearch(),
+		catalog: cat, playback: playback, logout: logout, searchIndex: index, opts: opts,
+		inspector:     inspector{libraryStates: libraryStates},
+		searchModal:   newSearchModal(),
 		playlistModal: newPlaylistModal(),
 		inputModal:    newInputModal(),
-		libraryStates: make(map[string]collectionFeedback),
+		libraryStates: libraryStates,
 		requests:      newRequests(ctx),
 		collections:   make(map[string]catalog.State),
 		indicators:    make(map[string]uint64),
@@ -124,9 +120,10 @@ func NewModel(ctx context.Context, svc Catalog, playback Playback, session Sessi
 	root := catalog.Libraries()
 	col := newListColumn("Libraries", columnConfig{})
 	col.collection = root
-	col.SetFeedback(collectionFeedback{Pending: true})
-	col.SetShowWatchStatus(opts.ShowWatchStatus)
-	col.SetShowLibraryCounts(opts.ShowLibraryCounts)
+	col.feedback = collectionFeedback{Pending: true}
+	col.libraryStates = libraryStates
+	col.showWatchStatus = opts.ShowWatchStatus
+	col.showLibraryCounts = opts.ShowLibraryCounts
 	m.columns = []*listColumn{col}
 	return m
 }
@@ -182,7 +179,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tickMsg:
 		m.spinnerFrame++
 		for _, col := range m.columns {
-			col.SetSpinnerFrame(m.spinnerFrame)
+			col.spinnerFrame = m.spinnerFrame
 		}
 		if !m.animating() {
 			m.ticking = false
@@ -208,8 +205,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.overlay = overlayNone
 			return m.notifyError("Loading playlists", msg.Err)
 		}
-		m.playlistModal.Show(msg.Playlists, msg.Contains, &msg.Item)
-		m.playlistModal.SetWidth(m.width)
+		m.playlistModal.open(msg.Playlists, msg.Contains, &msg.Item)
+		m.playlistModal.setWidth(m.width)
 		return nil
 	case clearNoticeMsg:
 		m.expireNotice(msg.Seq)
@@ -227,14 +224,18 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return nil
 	}
 	// Bubble Tea text-input cursor messages belong to the open overlay too.
-	var cmd tea.Cmd
 	switch m.overlay {
 	case overlaySearch:
-		m.globalSearch, cmd, _ = m.globalSearch.Update(msg)
+		cmd, _ := m.searchModal.update(msg)
+		return cmd
 	case overlayInput:
-		m.inputModal, cmd, _ = m.inputModal.Update(msg)
+		cmd, _ := m.inputModal.update(msg)
+		return cmd
+	case overlayPlaylists:
+		cmd, _, _ := m.playlistModal.update(msg)
+		return cmd
 	}
-	return cmd
+	return nil
 }
 
 // animating reports whether any spinner is on screen.
@@ -260,8 +261,8 @@ func (m *Model) pendingActions() int {
 
 func (m *Model) updateInspector() {
 	if col := m.topColumn(); col != nil {
-		m.inspector.SetItem(m.withSummary(col.SelectedItem()))
+		m.inspector.item = m.withSummary(col.selectedItem())
 	} else {
-		m.inspector.SetItem(nil)
+		m.inspector.item = nil
 	}
 }

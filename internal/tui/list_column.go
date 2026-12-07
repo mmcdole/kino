@@ -10,17 +10,17 @@ import (
 	"github.com/mmcdole/kino/internal/media"
 )
 
-// Layout constants for list columns
+// Layout constants for list columns.
 const (
-	// Border adds 1 char on each side (left+right for width, top+bottom for height)
+	// Border adds 1 char on each side (left+right for width, top+bottom for height).
 	borderWidth  = 2
 	borderHeight = 2
 
-	// Scroll indicators ("↑ more" and "↓ more") each take 1 line
+	// Scroll indicators ("↑ more" and "↓ more") each take 1 line.
 	scrollIndicatorLines = 2
 )
 
-// columnConfig describe what a column offers. The zero value is a list in
+// columnConfig describes what a column offers. The zero value is a list in
 // the server's natural order.
 type columnConfig struct {
 	SortFields  []sortField // sorts the user can choose; none means natural order only
@@ -30,7 +30,7 @@ type columnConfig struct {
 
 // listColumn is a scrollable, filterable list of collection items.
 type listColumn struct {
-	view       listView
+	list       listView
 	opts       columnConfig
 	hasContent bool
 
@@ -49,7 +49,6 @@ type listColumn struct {
 	showLibraryCounts bool
 }
 
-// newListColumn creates an empty column
 func newListColumn(title string, opts columnConfig) *listColumn {
 	ti := textinput.New()
 	ti.Placeholder = "type to filter..."
@@ -58,69 +57,68 @@ func newListColumn(title string, opts columnConfig) *listColumn {
 	ti.TextStyle = accentStyle
 
 	return &listColumn{
-		view:        listView{sortField: opts.DefaultSort},
+		list:        listView{sortField: opts.DefaultSort},
 		opts:        opts,
 		title:       title,
 		filterInput: ti,
 	}
 }
 
-func (c *listColumn) Update(msg tea.Msg) (*listColumn, tea.Cmd) {
+func (c *listColumn) update(msg tea.Msg) tea.Cmd {
 	keyMsg, ok := msg.(tea.KeyMsg)
 	if !ok {
-		return c, nil
+		return nil
 	}
 
-	// Typing into the filter
-	if c.IsFilterTyping() {
+	if c.isFilterTyping() {
 		switch keyMsg.String() {
 		case "esc":
-			c.ClearFilter()
-			return c, nil
+			c.clearFilter()
+			return nil
 		case "enter":
-			// Accept filter, blur input to allow navigation
+			// Accept filter, blur input to allow navigation.
 			c.filterInput.Blur()
-			return c, nil
+			return nil
 		case "backspace":
 			if c.filterInput.Value() == "" {
-				c.ClearFilter()
-				return c, nil
+				c.clearFilter()
+				return nil
 			}
 		}
 		var cmd tea.Cmd
 		c.filterInput, cmd = c.filterInput.Update(msg)
-		c.view.filter(c.filterInput.Value())
-		return c, cmd
+		c.list.filter(c.filterInput.Value())
+		return cmd
 	}
 
-	page := c.view.rows
+	page := c.list.rows
 	switch keyMsg.String() {
 	case "j", "down":
-		c.view.move(1)
+		c.list.move(1)
 	case "k", "up":
-		c.view.move(-1)
+		c.list.move(-1)
 	case "g", "home":
-		c.view.moveTo(0)
+		c.list.moveTo(0)
 	case "G", "end":
-		c.view.moveTo(c.view.len() - 1)
+		c.list.moveTo(c.list.len() - 1)
 	case "ctrl+d":
-		c.view.move(page / 2)
+		c.list.move(page / 2)
 	case "ctrl+u":
-		c.view.move(-page / 2)
+		c.list.move(-page / 2)
 	case "pgdown":
-		c.view.move(page)
+		c.list.move(page)
 	case "pgup":
-		c.view.move(-page)
+		c.list.move(-page)
 	}
-	return c, nil
+	return nil
 }
 
-func (c *listColumn) View(focused bool) string {
+func (c *listColumn) view(focused bool) string {
 	style := inactiveBorder
 	if focused {
 		style = activeBorder
 	}
-	// Subtract frame (border) size so total rendered size equals c.width x c.height
+	// Subtract frame (border) size so total rendered size equals c.width x c.height.
 	frameW, frameH := style.GetFrameSize()
 	return style.
 		Width(c.width - frameW).
@@ -128,22 +126,31 @@ func (c *listColumn) View(focused bool) string {
 		Render(c.renderContent())
 }
 
-func (c *listColumn) SetSize(width, height int) {
+func (c *listColumn) setSize(width, height int) {
 	c.width = width
 	c.height = height
 	c.resizeRows()
 }
 
-func (c *listColumn) Title() string { return c.title }
+func (c *listColumn) selectedItem() media.ListItem { return c.list.selected() }
 
-// SelectedItem returns the item under the cursor, or nil.
-func (c *listColumn) SelectedItem() media.ListItem { return c.view.selected() }
-func (c *listColumn) SelectedIndex() int           { return c.view.cursor }
-func (c *listColumn) SetSelectedIndex(pos int)     { c.view.moveTo(pos) }
-func (c *listColumn) ItemCount() int               { return c.view.len() }
+func (c *listColumn) selectedLibrary() *media.Library {
+	lib, _ := c.selectedItem().(*media.Library)
+	return lib
+}
 
-func (c *listColumn) CanDrillInto() bool {
-	switch c.SelectedItem().(type) {
+func (c *listColumn) selectedMediaItem() *media.Item {
+	item, _ := c.selectedItem().(*media.Item)
+	return item
+}
+
+func (c *listColumn) selectedPlaylist() *media.Playlist {
+	playlist, _ := c.selectedItem().(*media.Playlist)
+	return playlist
+}
+
+func (c *listColumn) canDrillInto() bool {
+	switch c.selectedItem().(type) {
 	case *media.Library, *media.Show, *media.Season, *media.Playlist:
 		return true
 	default:
@@ -151,91 +158,43 @@ func (c *listColumn) CanDrillInto() bool {
 	}
 }
 
-// SetFeedback receives the same presentation value used by library rows and the inspector.
-func (c *listColumn) SetFeedback(feedback collectionFeedback) { c.feedback = feedback }
-func (c *listColumn) IsLoading() bool                         { return c.feedback.Pending && !c.hasContent }
-func (c *listColumn) IsRefreshing() bool                      { return c.feedback.Pending && c.hasContent }
-func (c *listColumn) HasLoadFailed() bool                     { return !c.feedback.Pending && c.feedback.Error != nil }
-func (c *listColumn) HasContent() bool                        { return c.hasContent }
+func (c *listColumn) isLoading() bool     { return c.feedback.Pending && !c.hasContent }
+func (c *listColumn) isRefreshing() bool  { return c.feedback.Pending && c.hasContent }
+func (c *listColumn) hasLoadFailed() bool { return !c.feedback.Pending && c.feedback.Error != nil }
 
-// SetItems shows items as a fresh list: default sort, no filter, cursor at the top.
-func (c *listColumn) SetItems(items []media.ListItem) {
-	c.hasContent = true
-	c.ClearFilter()
-	c.view = listView{rows: c.view.rows, sortField: c.opts.DefaultSort}
-	c.view.setItems(items)
-}
-
-// ReplaceItems swaps the column's content while preserving the user's view
-// state: the selected item, sort, and filter all survive. On a column with no
-// prior content it behaves like SetItems.
-func (c *listColumn) ReplaceItems(items []media.ListItem) {
+// replaceItems swaps the column's content while preserving the user's view
+// state: the selected item, sort, and filter all survive. On an empty column
+// it initializes the default sort with the cursor at the top.
+func (c *listColumn) replaceItems(items []media.ListItem) {
 	if !c.hasContent {
-		c.SetItems(items)
-		return
+		c.hasContent = true
+		c.clearFilter()
+		c.list = listView{rows: c.list.rows, sortField: c.opts.DefaultSort}
 	}
-	c.view.setItems(items)
+	c.list.setItems(items)
 }
 
-// SortFields returns the sorts this column offers; nil means none.
-func (c *listColumn) SortFields() []sortField { return c.opts.SortFields }
+// applySort orders the column. An active filter survives the re-sort.
+func (c *listColumn) applySort(field sortField, dir sortDirection) { c.list.sortBy(field, dir) }
 
-// ApplySort orders the column. An active filter survives the re-sort.
-func (c *listColumn) ApplySort(field sortField, dir sortDirection) { c.view.sortBy(field, dir) }
-
-// SortState returns the current sort field and direction
-func (c *listColumn) SortState() (sortField, sortDirection) { return c.view.sortField, c.view.sortDir }
-
-// SetLibraryStates updates the library summaries and activity (for library rows)
-func (c *listColumn) SetLibraryStates(states map[string]collectionFeedback) {
-	c.libraryStates = states
+// selectByID selects the item with id. An empty id always succeeds.
+func (c *listColumn) selectByID(id string) bool {
+	return id == "" || c.list.selectID(id)
 }
 
-func (c *listColumn) SetSpinnerFrame(frame int)    { c.spinnerFrame = frame }
-func (c *listColumn) SetShowWatchStatus(show bool) { c.showWatchStatus = show }
-
-// SetShowLibraryCounts sets whether to keep library item counts visible after sync
-func (c *listColumn) SetShowLibraryCounts(show bool) { c.showLibraryCounts = show }
-
-// SelectedLibrary returns the selected library, if a library is selected.
-func (c *listColumn) SelectedLibrary() *media.Library {
-	lib, _ := c.SelectedItem().(*media.Library)
-	return lib
-}
-
-// SelectedMediaItem returns the selected movie or episode, if one is selected.
-func (c *listColumn) SelectedMediaItem() *media.Item {
-	item, _ := c.SelectedItem().(*media.Item)
-	return item
-}
-
-// SelectedPlaylist returns the selected playlist, if one is selected.
-func (c *listColumn) SelectedPlaylist() *media.Playlist {
-	playlist, _ := c.SelectedItem().(*media.Playlist)
-	return playlist
-}
-
-// SetSelectedByID selects the item with id. An empty id always succeeds.
-func (c *listColumn) SetSelectedByID(id string) bool {
-	return id == "" || c.view.selectID(id)
-}
-
-// ToggleFilter activates the filter input
-func (c *listColumn) ToggleFilter() {
+func (c *listColumn) toggleFilter() {
 	c.filterActive = true
 	c.filterInput.Focus()
 	c.resizeRows()
 }
 
-func (c *listColumn) IsFiltering() bool    { return c.filterActive }
-func (c *listColumn) IsFilterTyping() bool { return c.filterActive && c.filterInput.Focused() }
+func (c *listColumn) isFilterTyping() bool { return c.filterActive && c.filterInput.Focused() }
 
-// ClearFilter deactivates the filter and shows all items.
-func (c *listColumn) ClearFilter() {
+func (c *listColumn) clearFilter() {
 	c.filterActive = false
 	c.filterInput.SetValue("")
 	c.filterInput.Blur()
-	c.view.filter("")
+	c.list.filter("")
 	c.resizeRows()
 }
 
@@ -245,22 +204,22 @@ func (c *listColumn) resizeRows() {
 	if c.filterActive {
 		rows--
 	}
-	c.view.setRows(rows)
+	c.list.setRows(rows)
 }
 
 func (c *listColumn) renderContent() string {
-	// Content width = column width - border (2 chars for left+right border)
+	// Content width = column width - border (2 chars for left+right border).
 	itemWidth := max(c.width-borderWidth, 10)
 
 	// Title line; background refreshes show a spinner next to the title
-	// while items stay visible
+	// while items stay visible.
 	title := "  " + c.title
-	if c.IsRefreshing() && c.feedback.Activity.Visible {
+	if c.isRefreshing() && c.feedback.Activity.Visible {
 		title = spinnerFrames[c.spinnerFrame%len(spinnerFrames)] + " " + c.title
 	}
 	titleLine := accentStyle.Render(truncate(title, itemWidth))
 
-	if c.IsLoading() {
+	if c.isLoading() {
 		spinner := spinnerFrames[c.spinnerFrame%len(spinnerFrames)]
 		loadingLine := " "
 		if c.feedback.Activity.Visible {
@@ -269,43 +228,42 @@ func (c *listColumn) renderContent() string {
 		return titleLine + "\n" + " " + "\n" + loadingLine + "\n" + " "
 	}
 
-	// Failed load: actionable dead-end instead of an infinite spinner
-	if c.HasLoadFailed() && !c.hasContent {
+	// Failed load: actionable dead-end instead of an infinite spinner.
+	if c.hasLoadFailed() && !c.hasContent {
 		failedLine := errorStyle.Render("✗ Failed to load")
 		retryLine := dimStyle.Render("press r to retry")
 		return titleLine + "\n" + " " + "\n" + failedLine + "\n" + retryLine
 	}
 
-	count := c.view.len()
+	count := c.list.len()
 	if count == 0 {
 		emptyMsg := dimStyle.Render("No items")
-		if c.filterActive && c.view.query != "" {
+		if c.filterActive && c.list.query != "" {
 			emptyMsg = dimStyle.Render("No matches")
 		}
 		header, footer := " ", " "
-		if c.HasLoadFailed() {
+		if c.hasLoadFailed() {
 			header = errorStyle.Render("Refresh failed")
 			footer = dimStyle.Render("press r to retry")
 		}
 		content := titleLine + "\n" + header + "\n" + emptyMsg + "\n" + footer
-		// Show the filter bar so the user can see what they're typing
 		if c.filterActive {
 			content += "\n" + c.renderFilterBar()
 		}
 		return content
 	}
 
-	end := min(c.view.offset+c.view.rows, count)
-	lines := make([]string, 0, end-c.view.offset)
-	for pos := c.view.offset; pos < end; pos++ {
-		lines = append(lines, c.renderRow(c.view.at(pos), pos == c.view.cursor, itemWidth))
+	end := min(c.list.offset+c.list.rows, count)
+	lines := make([]string, 0, end-c.list.offset)
+	for pos := c.list.offset; pos < end; pos++ {
+		lines = append(lines, c.renderRow(c.list.at(pos), pos == c.list.cursor, itemWidth))
 	}
 
-	// Header and footer lines are always reserved to prevent layout shifts
+	// Header and footer lines are always reserved to prevent layout shifts.
 	header := " "
-	if c.HasLoadFailed() {
+	if c.hasLoadFailed() {
 		header = errorStyle.Render(truncate("Refresh failed · r to retry", itemWidth))
-	} else if c.view.offset > 0 {
+	} else if c.list.offset > 0 {
 		header = dimStyle.Render("↑ more")
 	}
 	footer := " "
@@ -322,8 +280,8 @@ func (c *listColumn) renderContent() string {
 
 func (c *listColumn) renderFilterBar() string {
 	input := c.filterInput.View()
-	if c.view.query == "" {
+	if c.list.query == "" {
 		return input
 	}
-	return input + dimStyle.Render(fmt.Sprintf(" [%d/%d]", c.view.len(), len(c.view.items)))
+	return input + dimStyle.Render(fmt.Sprintf(" [%d/%d]", c.list.len(), len(c.list.items)))
 }

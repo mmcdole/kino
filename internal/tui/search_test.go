@@ -26,7 +26,7 @@ func TestGlobalSearchTypingUpdatesImmediatelyAndStaysAnchored(t *testing.T) {
 	st.Items = items
 	m = publish(m, st)
 
-	m.handleGlobalSearch()
+	m.openSearch()
 	position := func() int { return strings.Index(ansi.Strip(m.View()), "Global Search") }
 	anchor := position()
 	assertStable := func() {
@@ -38,8 +38,8 @@ func TestGlobalSearchTypingUpdatesImmediatelyAndStaysAnchored(t *testing.T) {
 
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("mov")})
 	assertStable()
-	if m.globalSearch.ResultCount() != 15 || !strings.Contains(ansi.Strip(m.View()), "Movie 00") {
-		t.Fatalf("expected immediate results, got count=%d", m.globalSearch.ResultCount())
+	if len(m.searchModal.results) != 15 || !strings.Contains(ansi.Strip(m.View()), "Movie 00") {
+		t.Fatalf("expected immediate results, got count=%d", len(m.searchModal.results))
 	}
 
 	// Background snapshot arrival updates an open search in place.
@@ -53,7 +53,7 @@ func TestGlobalSearchTypingUpdatesImmediatelyAndStaysAnchored(t *testing.T) {
 
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyCtrlU})
 	assertStable()
-	if m.globalSearch.ResultCount() != 0 || m.globalSearch.Query() != "" {
+	if len(m.searchModal.results) != 0 || m.searchModal.query() != "" {
 		t.Fatal("clearing the query left old results")
 	}
 
@@ -88,7 +88,7 @@ func TestSearchNavigationCompletesFromFreshCache(t *testing.T) {
 	if m.pendingSelect != nil {
 		t.Fatal("navigation still waiting for a state the catalog never publishes")
 	}
-	if got := m.topColumn().SelectedMediaItem(); got == nil || got.ID != "target" {
+	if got := m.topColumn().selectedMediaItem(); got == nil || got.ID != "target" {
 		t.Fatalf("search result not selected: %+v", got)
 	}
 }
@@ -133,14 +133,14 @@ func searchTitlePosition(t *testing.T, view string) (int, int) {
 }
 
 func TestSearchModalStaysAnchoredAcrossResultStates(t *testing.T) {
-	m := newGlobalSearch()
-	m.Reset()
-	m.SetSize(120, 40)
-	row, col := searchTitlePosition(t, lipgloss.Place(120, 40, lipgloss.Center, lipgloss.Center, m.View()))
+	m := newSearchModal()
+	m.reset()
+	m.setSize(120, 40)
+	row, col := searchTitlePosition(t, lipgloss.Place(120, 40, lipgloss.Center, lipgloss.Center, m.view()))
 	for _, count := range []int{1, 10, 15, 0} {
 		m.input.SetValue("movie")
-		m.SetResults(searchResults(count))
-		r, c := searchTitlePosition(t, lipgloss.Place(120, 40, lipgloss.Center, lipgloss.Center, m.View()))
+		m.setResults(searchResults(count))
+		r, c := searchTitlePosition(t, lipgloss.Place(120, 40, lipgloss.Center, lipgloss.Center, m.view()))
 		if r != row || c != col {
 			t.Errorf("%d results: modal moved from (%d,%d) to (%d,%d)", count, row, col, r, c)
 		}
@@ -149,12 +149,12 @@ func TestSearchModalStaysAnchoredAcrossResultStates(t *testing.T) {
 
 func TestSearchFitsTerminalWithLongInput(t *testing.T) {
 	for _, size := range [][2]int{{180, 50}, {80, 24}, {40, 16}, {24, 10}} {
-		m := newGlobalSearch()
-		m.Reset()
-		m.SetSize(size[0], size[1])
+		m := newSearchModal()
+		m.reset()
+		m.setSize(size[0], size[1])
 		m.input.SetValue(strings.Repeat("界", 80))
-		m.SetResults(searchResults(20))
-		view := m.View()
+		m.setResults(searchResults(20))
+		view := m.view()
 		if lipgloss.Width(view) > size[0] || lipgloss.Height(view) > size[1] {
 			t.Errorf("terminal %dx%d: rendered %dx%d", size[0], size[1], lipgloss.Width(view), lipgloss.Height(view))
 		}
@@ -162,36 +162,36 @@ func TestSearchFitsTerminalWithLongInput(t *testing.T) {
 }
 
 func TestSearchScrollingSurvivesResizeAndReindex(t *testing.T) {
-	m := newGlobalSearch()
-	m.Reset()
-	m.SetSize(120, 40)
+	m := newSearchModal()
+	m.reset()
+	m.setSize(120, 40)
 	m.input.SetValue("movie")
 	results := searchResults(20)
-	m.SetResults(results)
+	m.setResults(results)
 	for range 15 {
-		m, _, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		m.update(tea.KeyMsg{Type: tea.KeyDown})
 	}
-	m.SetSize(40, 12)
-	if !strings.Contains(ansi.Strip(m.View()), "Movie 15") {
+	m.setSize(40, 12)
+	if !strings.Contains(ansi.Strip(m.view()), "Movie 15") {
 		t.Fatal("resize scrolled the selection out of view")
 	}
-	m.SetResults(append(results[10:], results[:10]...))
-	if m.Selected() == nil || m.Selected().Item.GetID() != "Movie 15" || !strings.Contains(ansi.Strip(m.View()), "Movie 15") {
+	m.setResults(append(results[10:], results[:10]...))
+	if m.selected() == nil || m.selected().Item.GetID() != "Movie 15" || !strings.Contains(ansi.Strip(m.view()), "Movie 15") {
 		t.Fatal("reindex changed the selection or scrolled it out of view")
 	}
 	m.input.SetValue("different")
-	m.SetResults(results)
-	if m.Selected().Item.GetID() != "Movie 00" {
+	m.setResults(results)
+	if m.selected().Item.GetID() != "Movie 00" {
 		t.Fatal("a different query did not select its best match")
 	}
 }
 
 func TestSearchModalAlignmentHeaderAndPaging(t *testing.T) {
-	m := newGlobalSearch()
-	m.Reset()
-	m.SetSize(100, 36)
+	m := newSearchModal()
+	m.reset()
+	m.setSize(100, 36)
 
-	emptyView := ansi.Strip(m.View())
+	emptyView := ansi.Strip(m.view())
 	if !strings.Contains(emptyView, "Type to search across all libraries") {
 		t.Fatalf("missing empty state hint:\n%s", emptyView)
 	}
@@ -202,9 +202,9 @@ func TestSearchModalAlignmentHeaderAndPaging(t *testing.T) {
 		{Entry: search.Entry{Item: &media.Show{ID: "s1", Title: "Invincible", Year: 2021}, Title: "Invincible", Type: media.TypeShow, LibraryID: "lib"}, MatchedIndexes: []int{0, 1}},
 	}
 	results = append(results, searchResults(20)...)
-	m.SetResults(results)
+	m.setResults(results)
 
-	view := ansi.Strip(m.View())
+	view := ansi.Strip(m.view())
 	if !strings.Contains(view, "1 / 22") || !strings.Contains(view, "2010") || !strings.Contains(view, "2021") {
 		t.Fatalf("missing counter or years:\n%s", view)
 	}
@@ -223,11 +223,11 @@ func TestSearchModalAlignmentHeaderAndPaging(t *testing.T) {
 	}
 
 	// PgDown / PgUp move by page.
-	m, _, _ = m.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	m.update(tea.KeyMsg{Type: tea.KeyPgDown})
 	if m.cursor == 0 {
 		t.Fatal("pgdown did not advance cursor")
 	}
-	m, _, _ = m.Update(tea.KeyMsg{Type: tea.KeyPgUp})
+	m.update(tea.KeyMsg{Type: tea.KeyPgUp})
 	if m.cursor != 0 {
 		t.Fatalf("pgup returned cursor to %d, want 0", m.cursor)
 	}
