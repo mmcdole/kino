@@ -84,8 +84,7 @@ kino menu | fuzzel --dmenu | kino play
 mpv "$(kino url 'Heat (1995)')"
 ```
 
-`kino menu` reads the local cache. Use `--refresh` to fetch from the server.
-If the TUI is open, the cache is locked and `kino menu` fetches from the server.
+`kino menu` reads the local cache (shared lock-free with the TUI). Use `--refresh` to fetch from the server.
 
 URLs printed by `kino url` don't report progress. On Kivo the URL expires two
 minutes after the player stops requesting it.
