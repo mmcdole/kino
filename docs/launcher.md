@@ -86,8 +86,9 @@ mpv "$(kino url 'Heat (1995)')"
 
 `kino menu` reads the local cache (shared lock-free with the TUI). Use `--refresh` to fetch from the server.
 
-URLs printed by `kino url` don't report progress. On Kivo the URL expires two
-minutes after the player stops requesting it.
+URLs printed by `kino url` don't report progress. On Kivo, direct-file plays
+keep a 12-hour dormant lease while transcoded HLS plays expire two minutes
+after the player stops requesting them.
 
 Errors are written to stderr and also sent as a desktop notification, since a
 launcher doesn't show stderr.

@@ -14,16 +14,17 @@ A Kivo play is something the server keeps:
   `stream` HLS playlist at `url`), relative to `/api/v1/`. The play ID in
   those URLs is their credential, so the player needs no auth header.
 - `PATCH /plays/{id}` is the heartbeat: every 10 s, and on pause, seek and end.
-- A play with no heartbeat **and** no media request for 2 minutes expires, and
-  its media URLs stop working. A player paused past that on a buffered file
-  makes no requests, so without heartbeats pausing breaks playback, and every
-  resume point is lost.
+- A transcoded HLS play with no heartbeat **and** no media request for 2
+  minutes expires, and its media URLs stop working. Direct-file plays move into
+  a 12-hour dormant lease on Kivo after 2 minutes idle (waking on the next media
+  request or heartbeat), while `kino play-session` keeps active Now Playing,
+  resume-point sync, and automatic transcode fallback working.
 - `POST /plays/{id}/stop` saves the position. `POST /plays/{id}/fallback`
   retries a play the player couldn't open as a full transcode, once.
 
 ### How kino follows a play
 
-`player.Starter.StartPlay` returns a `media.Stream`: the parts, the start
+`player.Starter.StartPlay` returns a `media.Stream`: the stream URL, the start
 position and, for a server that keeps plays, a `PlayID`. Plex and Jellyfin
 return a single URL with no ID and launch as before. A stream with an ID goes to
 `kino play-session`, a hidden subcommand. It takes the stream as JSON on stdin
@@ -31,10 +32,9 @@ and lives as long as the player, whether or not the TUI is still running. It:
 
 1. launches the player, giving mpv, IINA and Celluloid an IPC socket
    (`--input-ipc-server`) in a directory whose socket paths fit the unix limit;
-2. watches `time-pos`, `pause` and `playlist-pos`, plus the `seek`,
-   `playback-restart` and `end-file` events. It reports at the first
-   position, every 10 s, on pause and resume, after a seek (with the time to
-   its first frame), and at the end;
+2. watches `time-pos` and `pause`, plus the `seek`, `playback-restart` and
+   `end-file` events. It reports at the first position, every 10 s, on pause and
+   resume, after a seek (with the time to its first frame), and at the end;
 3. on `end-file` with an error before any position, asks for one fallback
    with mpv's `file_error` and relaunches on the new play;
 4. on the player's exit or a signal, stops the play with the last position.
@@ -46,10 +46,10 @@ failed, so a refusal such as a failed fallback shows in the footer instead of
 "Launched". After 10 s it stops waiting. It never kills the session, because
 that would orphan a running player.
 
-A player without IPC (VLC, PotPlayer, the system handler) still gets a play
-kept alive by heartbeats that repeat the start position, and is stopped there,
-so the resume point stays where it was. A launch that can't be followed at all
-(`open -a`, a URL handler) is left to expire on its own.
+A player without IPC (VLC, PotPlayer) still gets a play kept alive by heartbeats
+that repeat the start position, and is stopped there, so the resume point stays
+where it was. A launch that can't be followed at all (`open -a`) relies on the
+server's idle lease.
 
 The first mpv socket ran 114 bytes in a long runtime directory, and mpv failed
 to create it. The session now picks the first of `XDG_RUNTIME_DIR`, the temp
@@ -74,19 +74,13 @@ connect", so a play for it declares only `file` delivery on every codec.
 A work that requires streamed delivery is refused rather than sent as a
 stream PotPlayer can't open.
 
-Multi-part `file` plays start at the part holding the position, using mpv's
-per-file options (`--{ --start=S part --}`). Heartbeats are on the joined
-timeline. This is covered by tests; there was no multi-part video on the test
-server.
-
 ## Catalog
 
 | kino | Kivo |
 | --- | --- |
 | libraries | `GET /libraries`: `movies` and `shows`. `audiobooks` and `videos` (folders of loose videos) have no columns in kino and are left out. |
-| movies, shows | `POST /works/query` with `library`, `query.kinds`, `offset` and `limit`. The total comes on the first page only, so the client keeps it for later pages; there is no `next` cursor. |
+| movies, shows | `POST /works/query` with `library`, `query.kinds`, `offset` and `limit`. The total comes on the first page only, and `catalog.fetchAll` retains it for later pages. |
 | seasons, episodes | `GET /works/{id}/children`; episode metadata uses `seasonNumber`. |
-| item count | `Library.workCount` |
 | mark played, unplayed | `PATCH /works/{id}/user-state {played}` |
 | synopsis | Episodes: `episode.overview` in a season's children. Movies and shows: `GET /works/{id}`, while the inspector is open. |
 
@@ -147,8 +141,7 @@ log play IDs.
 - **Lifecycle:** session tests run a scripted fake mpv on a real unix socket
   with a controlled clock. They cover the normal run, connecting after the
   first frame, pause, seek timing, end, one fallback then a stop, no fallback
-  left, a play the server ended, a signal, multi-part positions, a blind
-  player and a failed launch.
+  left, a play the server ended, a signal, a blind player and a failed launch.
 - **Original live-server verification**, with mpv 0.41 (before the API update):
   - setup detected Kivo and approved the device code;
   - the TUI listed only the video libraries;

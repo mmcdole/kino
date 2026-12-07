@@ -55,16 +55,10 @@ flowchart LR
   locks. Memory-only mode (`cacheDir == ""` or an unwritable directory) is the
   automatic fallback. Opening the cache removes any leftover `kino.db` file from
   older BoltDB versions.
-- **Browse freshness (`5m`):** non-forced reads (`Libraries`, `LibraryItems`,
+- **Freshness (`5m`):** non-forced reads (`Libraries`, `LibraryItems`,
   `Seasons`, `Episodes`, `Playlists`, `PlaylistItems`) return cached items when
   younger than 5 minutes (and matching `Library.UpdatedAt` when the server
   provides one).
-- **Startup library sync (`24h` count check):** background `LibraryItems` sync
-  calls pass `FetchOptions{CountCheck: true}`. When a cached library is younger
-  than 24 hours and its server version matches, `Catalog` checks
-  `LibraryItemCount` first and skips paginating if the count matches (without
-  extending `FetchedAt`, so opening the library after 5 minutes still refreshes
-  watch state).
 - **Timeouts:** paginated library fetches use a 10-minute deadline; all other
   catalog reads and mutations use a 30-second deadline.
 - **Offline fallback:** failed refreshes never discard cached items; columns and
@@ -82,12 +76,11 @@ flowchart LR
   playlists) when the user opens it, the open column attaches to that in-flight
   load instead of issuing a duplicate server fetch.
 - **Direct column state:** each `listColumn` owns its own items, cursor, sort,
-  filter, loading state, error, and monotonic `loadID` (stale responses from
-  superseded loads are ignored). Delayed spinners appear after 200 ms so quick
+  and filter, and holds a `*loadState` pointer (shared directly with
+  `libraryStatus` for libraries and playlists, or column-owned for seasons,
+  episodes, and playlist items). Stale responses from superseded loads are
+  ignored via monotonic `loadID`; delayed spinners appear after 200 ms so quick
   loads never flash.
-- **Pagination progress:** `LibraryItems` accepts an optional `OnProgress`
-  callback; while any library is syncing, the TUI listens on a small buffered
-  channel and cancels the listener as soon as all library syncs finish.
 - **Navigation pruning:** when a parent list refreshes and removes an item that
   opened a child column, orphaned columns are popped and an alert explains why.
 
@@ -99,8 +92,7 @@ flowchart LR
   parent shows and seasons when an episode's watched flag flips. On success, the
   TUI refreshes open columns synchronously from the local cache. On failure,
   affected cache keys are expired (keeping items for offline display while
-  forcing the next read/count-check to fetch fresh) and the active column
-  reloads.
+  forcing the next read to fetch fresh) and the active column reloads.
 - **Playlists (`CreatePlaylist`, `AddToPlaylist`, `RemoveFromPlaylist`,
   `DeletePlaylist`):** apply the remote write and expire the cached playlist
   list (and affected playlist's items); the TUI then reloads playlists and any
