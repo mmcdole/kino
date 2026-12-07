@@ -169,8 +169,7 @@ func TestStartPlayFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := base + "/api/v1/plays/" + playFile + "/files/0"
-	if stream.PlayID != playFile || len(stream.Parts) != 1 || stream.Parts[0].URL != want ||
-		stream.Parts[0].Duration != 2502848*time.Millisecond || stream.Start != 730956*time.Millisecond {
+	if stream.PlayID != playFile || stream.URL != want || stream.Start != 730956*time.Millisecond {
 		t.Fatalf("stream = %+v", stream)
 	}
 	var sent playCreate
@@ -199,7 +198,7 @@ func TestStartPlayHLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(stream.Parts) != 1 || stream.Parts[0].URL != base+"/api/v1/plays/01a14d87-7637-70cf-8ea0-9b4e5599a774/hls/index.m3u8" || stream.Parts[0].Duration != 2502848*time.Millisecond || stream.Start != 730956*time.Millisecond {
+	if stream.URL != base+"/api/v1/plays/01a14d87-7637-70cf-8ea0-9b4e5599a774/hls/index.m3u8" || stream.Start != 730956*time.Millisecond {
 		t.Fatalf("hls stream = %+v", stream)
 	}
 }

@@ -103,18 +103,17 @@ func (c *Client) FallbackPlay(ctx context.Context, playID string, at time.Durati
 	return c.stream(resp), nil
 }
 
-// stream resolves a play's media URLs, which are relative to /api/v1/.
+// stream resolves a play's media URL, which is relative to /api/v1/.
 func (c *Client) stream(p playStarted) media.Stream {
-	abs := func(u string) string { return c.baseURL + apiPrefix + "/" + strings.TrimPrefix(u, "/") }
-	s := media.Stream{PlayID: p.ID, Start: millis(p.StartMs)}
+	rel := p.URL
 	if p.Delivery == "file" && len(p.Parts) > 0 {
-		for _, part := range p.Parts {
-			s.Parts = append(s.Parts, media.StreamPart{URL: abs(part.URL), Duration: millis(part.DurationMs)})
-		}
-		return s
+		rel = p.Parts[0].URL
 	}
-	s.Parts = []media.StreamPart{{URL: abs(p.URL), Duration: millis(p.DurationMs)}}
-	return s
+	u := ""
+	if rel != "" {
+		u = c.baseURL + apiPrefix + "/" + strings.TrimPrefix(rel, "/")
+	}
+	return media.Stream{PlayID: p.ID, URL: u, Start: millis(p.StartMs)}
 }
 
 // problemError turns the problem documents a user can act on into errors

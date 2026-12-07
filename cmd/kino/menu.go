@@ -267,17 +267,15 @@ func loadEpisodes(ctx context.Context, a *app, show *media.Show) ([]*media.Item,
 	return episodes, nil
 }
 
-// printStream starts a play and prints its URLs, one per part. Nothing
-// reports progress for it: a Kivo play stays open while the player keeps
-// fetching, and expires two minutes after it stops.
+// printStream starts a play and prints its URL. Nothing reports progress for
+// it: Kivo direct-file plays keep a dormant lease, while transcodes expire
+// after two minutes of inactivity.
 func printStream(ctx context.Context, a *app, item *media.Item, at time.Duration) error {
-	urls, err := a.playback.StreamURLs(ctx, *item, at)
+	u, err := a.playback.StreamURL(ctx, *item, at)
 	if err != nil {
 		return err
 	}
-	for _, u := range urls {
-		fmt.Println(u)
-	}
+	fmt.Println(u)
 	return nil
 }
 

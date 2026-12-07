@@ -5,14 +5,8 @@ import "time"
 // Stream is what a player opens for one play of an item.
 type Stream struct {
 	PlayID string        // the server's play to report on; empty when the server keeps none
-	Parts  []StreamPart  // in order; one for most media
-	Start  time.Duration // where to start, on the parts' joined timeline
-}
-
-// StreamPart is one file or playlist of a stream.
-type StreamPart struct {
-	URL      string
-	Duration time.Duration // zero when unknown, which only a single part may be
+	URL    string        // stream or file URL to open
+	Start  time.Duration // where to start playback
 }
 
 // PlayState is what the player is doing, as a progress report gives it.

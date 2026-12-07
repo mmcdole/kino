@@ -27,7 +27,7 @@ type mpvConn struct {
 }
 
 // mpvProperties are what a play session follows.
-var mpvProperties = []string{"time-pos", "pause", "playlist-pos"}
+var mpvProperties = []string{"time-pos", "pause"}
 
 // dialMPV connects to the socket mpv was told to listen on, retrying while mpv
 // starts, and observes mpvProperties.

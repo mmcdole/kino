@@ -67,12 +67,12 @@ const startTimeout = 15 * time.Second
 func (p *Player) Play(ctx context.Context, item media.Item, at time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
-	stream, err := p.starter.StartPlay(ctx, item.ID, at, p.launcher.playsHLS(ctx))
+	stream, err := p.starter.StartPlay(ctx, item.ID, at, p.launcher.playsHLS())
 	if err != nil {
 		p.logger.Error("failed to start play", "error", err, "itemID", item.ID)
 		return err
 	}
-	if len(stream.Parts) == 0 {
+	if stream.URL == "" {
 		return media.ErrItemNotFound
 	}
 
@@ -82,7 +82,7 @@ func (p *Player) Play(ctx context.Context, item media.Item, at time.Duration) er
 	p.logger.Info("launching playback", "title", item.Title, "itemID", item.ID, "offset", stream.Start, "tracked", stream.PlayID != "")
 
 	if stream.PlayID == "" {
-		return p.launcher.launch(ctx, stream.Parts[0].URL, stream.Start)
+		return p.launcher.launch(ctx, stream.URL, stream.Start)
 	}
 	started, err := spawnSession(ctx, stream)
 	if err != nil {
@@ -101,23 +101,19 @@ func (p *Player) Play(ctx context.Context, item media.Item, at time.Duration) er
 	return nil
 }
 
-// StreamURLs starts a play for item at offset at and returns its part URLs
+// StreamURL starts a play for item at offset at and returns its stream URL
 // without launching a player or reporting progress.
-func (p *Player) StreamURLs(ctx context.Context, item media.Item, at time.Duration) ([]string, error) {
+func (p *Player) StreamURL(ctx context.Context, item media.Item, at time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
 	stream, err := p.starter.StartPlay(ctx, item.ID, at, true)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	if len(stream.Parts) == 0 {
-		return nil, media.ErrItemNotFound
+	if stream.URL == "" {
+		return "", media.ErrItemNotFound
 	}
-	urls := make([]string, len(stream.Parts))
-	for i, part := range stream.Parts {
-		urls[i] = part.URL
-	}
-	return urls, nil
+	return stream.URL, nil
 }
 
 // spawnSession starts `kino play-session` with stream on its stdin and waits
@@ -185,7 +181,7 @@ func (p *Player) RunSession(ctx context.Context, in io.Reader, out io.Writer) er
 		return errors.New("server keeps no plays")
 	}
 	var stream media.Stream
-	if err := json.NewDecoder(in).Decode(&stream); err != nil || stream.PlayID == "" || len(stream.Parts) == 0 {
+	if err := json.NewDecoder(in).Decode(&stream); err != nil || stream.PlayID == "" || stream.URL == "" {
 		fmt.Fprintln(out, "error no play to follow")
 		return fmt.Errorf("reading the play: %v", err)
 	}

@@ -93,16 +93,15 @@ func (s *session) run(ctx context.Context, stream media.Stream, ready func(error
 
 	fellBack := false
 	for launch := 0; ; launch++ {
-		part, offset := partAt(stream)
 		sock := filepath.Join(s.ipcDir, socketName(os.Getpid(), launch))
 		_ = os.Remove(sock)
-		spec := launchSpec{urls: partURLs(stream)[part:], offset: offset, ipc: sock}
+		spec := launchSpec{url: stream.URL, offset: stream.Start, ipc: sock}
 		p, err := s.start(ctx, spec)
 		if err != nil {
 			s.stop(ctx, stream.PlayID, stream.Start)
 			return err
 		}
-		out := s.follow(ctx, stream, part, p, sock, playing)
+		out := s.follow(ctx, stream, p, sock, playing)
 		_ = os.Remove(sock)
 
 		switch {
@@ -128,7 +127,7 @@ func (s *session) run(ctx context.Context, stream media.Stream, ready func(error
 
 // follow reports on a launched player until it exits, calling playing once
 // it has a position.
-func (s *session) follow(ctx context.Context, stream media.Stream, part int, p running, sock string, playing func()) outcome {
+func (s *session) follow(ctx context.Context, stream media.Stream, p running, sock string, playing func()) outcome {
 	if !p.ipc {
 		playing()
 		return s.followBlind(ctx, stream, p)
@@ -144,14 +143,12 @@ func (s *session) follow(ctx context.Context, stream media.Stream, part int, p r
 	defer conn.Close()
 	go p.wait()
 
-	offsets := partOffsets(stream)
 	out := outcome{position: stream.Start}
 	var (
-		playlistPos int
-		paused      bool
-		shown       bool      // playback has a position: the file opened and is playing
-		seekAt      time.Time // when the seek in progress began
-		ended       bool
+		paused bool
+		shown  bool      // playback has a position: the file opened and is playing
+		seekAt time.Time // when the seek in progress began
+		ended  bool
 	)
 	report := func(state media.PlayState, seekToFrame time.Duration) {
 		if out.gone {
@@ -190,8 +187,7 @@ func (s *session) follow(ctx context.Context, stream media.Stream, part int, p r
 				switch e.Name {
 				case "time-pos":
 					if secs, ok := e.seconds(); ok {
-						i := min(part+playlistPos, len(offsets)-1)
-						out.position = offsets[i] + time.Duration(secs*float64(time.Second))
+						out.position = time.Duration(secs * float64(time.Second))
 						// Observing sends the current value, so this
 						// also covers a first frame shown before the
 						// session connected, whose playback-restart it
@@ -206,10 +202,6 @@ func (s *session) follow(ctx context.Context, stream media.Stream, part int, p r
 					paused = e.flag()
 					if shown {
 						report(state(), 0)
-					}
-				case "playlist-pos":
-					if secs, ok := e.seconds(); ok && secs >= 0 {
-						playlistPos = int(secs)
 					}
 				}
 			case "seek":
@@ -227,7 +219,7 @@ func (s *session) follow(ctx context.Context, stream media.Stream, part int, p r
 				switch {
 				case e.Reason == "error" && !shown:
 					out.failed, out.detail = true, e.FileError
-				case e.Reason == "eof" && part+playlistPos >= len(offsets)-1:
+				case e.Reason == "eof":
 					ended = true
 					report(media.PlayEnded, 0)
 				}
@@ -290,32 +282,4 @@ func (s *session) fallback(ctx context.Context, playID string, at time.Duration,
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), trackerTimeout)
 	defer cancel()
 	return s.tracker.FallbackPlay(ctx, playID, at, detail)
-}
-
-func partURLs(stream media.Stream) []string {
-	urls := make([]string, len(stream.Parts))
-	for i, p := range stream.Parts {
-		urls[i] = p.URL
-	}
-	return urls
-}
-
-// partOffsets returns where each part begins on the joined timeline.
-func partOffsets(stream media.Stream) []time.Duration {
-	offsets := make([]time.Duration, len(stream.Parts))
-	for i := 1; i < len(stream.Parts); i++ {
-		offsets[i] = offsets[i-1] + stream.Parts[i-1].Duration
-	}
-	return offsets
-}
-
-// partAt returns the part holding the stream's start and the offset into it.
-func partAt(stream media.Stream) (int, time.Duration) {
-	offsets := partOffsets(stream)
-	for i := len(offsets) - 1; i > 0; i-- {
-		if stream.Start >= offsets[i] {
-			return i, stream.Start - offsets[i]
-		}
-	}
-	return 0, stream.Start
 }

@@ -241,7 +241,7 @@ func (c *Client) StartPlay(ctx context.Context, itemID string, at time.Duration,
 	if err != nil {
 		return media.Stream{}, err
 	}
-	return media.Stream{Parts: []media.StreamPart{{URL: u}}, Start: at}, nil
+	return media.Stream{URL: u, Start: at}, nil
 }
 
 // playableURL returns a direct playback URL for an item.

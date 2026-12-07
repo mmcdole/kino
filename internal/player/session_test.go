@@ -213,7 +213,7 @@ func (r *sessionRig) settle(t *testing.T, m *fakeMPV) {
 }
 
 func oneFile(id string) media.Stream {
-	return media.Stream{PlayID: id, Parts: []media.StreamPart{{URL: "http://kivo/" + id, Duration: time.Hour}}, Start: 10 * time.Minute}
+	return media.Stream{PlayID: id, URL: "http://kivo/" + id, Start: 10 * time.Minute}
 }
 
 func expect(t *testing.T, c call, kind string, pos time.Duration, state media.PlayState) {
@@ -234,7 +234,7 @@ func TestSessionReportsUntilPlayerExits(t *testing.T) {
 	rig, s := newRig(t, true)
 	rig.run(s, context.Background(), oneFile("p1"))
 	m := rig.launch(t)
-	if m.spec.offset != 10*time.Minute || m.spec.urls[0] != "http://kivo/p1" {
+	if m.spec.offset != 10*time.Minute || m.spec.url != "http://kivo/p1" {
 		t.Fatalf("launched %+v", m.spec)
 	}
 
@@ -300,7 +300,7 @@ func TestSessionFallsBackOnce(t *testing.T) {
 	}
 
 	m2 := rig.launch(t)
-	if m2.spec.urls[0] != "http://kivo/p2" || m2.spec.offset != 10*time.Minute {
+	if m2.spec.url != "http://kivo/p2" || m2.spec.offset != 10*time.Minute {
 		t.Fatalf("relaunched %+v", m2.spec)
 	}
 	// The transcode fails too: no second fallback, and the play is stopped.
@@ -362,32 +362,6 @@ func TestSessionStopsOnSignal(t *testing.T) {
 	cancel()
 	expect(t, rig.tracker.next(t), "stop", 700*time.Second, "")
 	rig.finish(t)
-}
-
-// Positions are on the parts' joined timeline: a start in the second part
-// launches from it, and the playlist position moves the base.
-func TestSessionMultiPartPositions(t *testing.T) {
-	rig, s := newRig(t, true)
-	stream := media.Stream{PlayID: "p1", Start: 70 * time.Minute, Parts: []media.StreamPart{
-		{URL: "http://kivo/0", Duration: time.Hour},
-		{URL: "http://kivo/1", Duration: time.Hour},
-		{URL: "http://kivo/2", Duration: time.Hour},
-	}}
-	rig.run(s, context.Background(), stream)
-	m := rig.launch(t)
-	if len(m.spec.urls) != 2 || m.spec.urls[0] != "http://kivo/1" || m.spec.offset != 10*time.Minute {
-		t.Fatalf("launched %+v", m.spec)
-	}
-	m.prop(t, "time-pos", 900.0)
-	m.send(t, map[string]any{"event": "playback-restart"})
-	expect(t, rig.tracker.next(t), "report", 75*time.Minute, media.PlayPlaying)
-	m.prop(t, "playlist-pos", 1)
-	m.prop(t, "time-pos", 60.0)
-	rig.settle(t, m)
-	rig.beat <- time.Now()
-	expect(t, rig.tracker.next(t), "report", 121*time.Minute, media.PlayPlaying)
-	m.quit()
-	expect(t, rig.tracker.next(t), "stop", 121*time.Minute, "")
 }
 
 // A player without IPC keeps the play alive with heartbeats that repeat the
