@@ -14,7 +14,6 @@ import (
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/config"
 	"github.com/mmcdole/kino/internal/player"
-	"github.com/mmcdole/kino/internal/search"
 	"github.com/mmcdole/kino/internal/tui"
 )
 
@@ -98,8 +97,9 @@ func run() error {
 		ShowLibraryCounts: cfg.UI.ShowLibraryCounts,
 		HasPlaylists:      cat.HasPlaylists(),
 		FetchSummaries:    cat.FetchesSummaries(),
+		Logout:            cfg.ClearServer,
 	}
-	model := tui.NewModel(ctx, cat, playback, cfg.ClearServer, search.NewIndex(), opts)
+	model := tui.New(ctx, cat, playback, opts)
 
 	// Run the TUI
 	p := tea.NewProgram(
@@ -117,7 +117,7 @@ func run() error {
 
 	cancel()
 	a.Close()
-	if final, ok := result.(*tui.Model); ok && final.LoggedOut {
+	if final, ok := result.(*tui.Model); ok && final.LoggedOut() {
 		if err := catalog.ClearCache(); err != nil {
 			return err
 		}

@@ -24,7 +24,7 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 		switch msg.String() {
 		case "y", "Y":
 			m.loggingOut = true
-			return logoutCmd(m.logout)
+			return logoutCmd(m.opts.Logout)
 		case "n", "N", "esc":
 			m.overlay = overlayNone
 		}

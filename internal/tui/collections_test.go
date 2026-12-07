@@ -8,7 +8,6 @@ import (
 
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/search"
 )
 
 func TestFailureFromAbandonedViewCannotFailCurrentLoad(t *testing.T) {
@@ -74,7 +73,7 @@ func TestRefreshFailureRetainsContentAndStopsSpinner(t *testing.T) {
 }
 
 func TestColdStartupFailureKeepsRetryableRoot(t *testing.T) {
-	m := NewModel(context.Background(), nil, nil, nil, search.NewIndex(), Options{})
+	m := New(context.Background(), nil, nil, Options{})
 	t.Cleanup(m.requests.cancel)
 	m.loadCollection(catalog.Libraries(), catalog.Revalidate, false)
 	r := catalog.Libraries()

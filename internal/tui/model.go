@@ -29,12 +29,14 @@ type Playback interface {
 	Play(ctx context.Context, item media.Item, at time.Duration) error
 }
 
-// Options are the user's display preferences and server capabilities.
+// Options configures the TUI's display preferences, server capabilities, and
+// optional lifecycle hooks.
 type Options struct {
 	ShowWatchStatus   bool
 	ShowLibraryCounts bool
-	HasPlaylists      bool // server supports playlists: show Playlists row and playlist actions
-	FetchSummaries    bool // listings leave out synopses: the inspector asks for them
+	HasPlaylists      bool         // server supports playlists: show Playlists row and playlist actions
+	FetchSummaries    bool         // listings leave out synopses: the inspector asks for them
+	Logout            func() error // clears credentials on sign-out; optional
 }
 
 // overlay is whatever is drawn over the columns and receives keys first.
@@ -71,13 +73,12 @@ type Model struct {
 	spinnerFrame  int
 	ticking       bool // a spinner tick is scheduled
 	showInspector bool
-	LoggedOut     bool
+	loggedOut     bool
 	loggingOut    bool
 
 	catalog     Catalog
 	playback    Playback
 	searchIndex *search.Index
-	logout      func() error
 	opts        Options
 
 	columns       []*listColumn
@@ -103,10 +104,10 @@ type Model struct {
 	summarySeq    uint64
 }
 
-func NewModel(ctx context.Context, cat Catalog, playback Playback, logout func() error, index *search.Index, opts Options) *Model {
+func New(ctx context.Context, cat Catalog, playback Playback, opts Options) *Model {
 	libraryStates := make(map[string]collectionFeedback)
 	m := &Model{
-		catalog: cat, playback: playback, logout: logout, searchIndex: index, opts: opts,
+		catalog: cat, playback: playback, searchIndex: search.NewIndex(), opts: opts,
 		inspector:     inspector{libraryStates: libraryStates},
 		searchModal:   newSearchModal(),
 		playlistModal: newPlaylistModal(),
@@ -127,6 +128,9 @@ func NewModel(ctx context.Context, cat Catalog, playback Playback, logout func()
 	m.columns = []*listColumn{col}
 	return m
 }
+
+// LoggedOut reports whether the session ended via an explicit sign-out.
+func (m *Model) LoggedOut() bool { return m.loggedOut }
 
 func (m *Model) topColumn() *listColumn {
 	if len(m.columns) == 0 {
@@ -163,7 +167,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				m.overlay = overlayNone
 				return m.notifyError("Logout failed", result.Error)
 			}
-			m.LoggedOut = true
+			m.loggedOut = true
 			m.requests.cancel()
 			return tea.Quit
 		}

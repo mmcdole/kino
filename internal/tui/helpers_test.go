@@ -7,12 +7,11 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
-	"github.com/mmcdole/kino/internal/search"
 )
 
 func testModel(t *testing.T) *Model {
 	t.Helper()
-	m := NewModel(context.Background(), nil, nil, nil, search.NewIndex(), Options{HasPlaylists: true})
+	m := New(context.Background(), nil, nil, Options{HasPlaylists: true})
 	t.Cleanup(m.requests.cancel)
 	m.libraries = []media.Library{{ID: "a", Name: "A", Type: media.LibraryMovie}, {ID: "b", Name: "B", Type: media.LibraryMovie}}
 	m.libraryColumn().replaceItems(media.LibraryItems(m.allLibraryEntries()))
