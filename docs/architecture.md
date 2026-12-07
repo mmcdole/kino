@@ -39,10 +39,12 @@ flowchart LR
   unwritable directory) is the fallback. Hot reads are served from memory after
   the initial cold disk decode, and fetch commits write through to disk with
   payload, fetch time, and server version written together.
-- **Backend adapters (`internal/mediaserver/...`):** protocol details, DTO
-  conversion, headers, retries (`httpx`), and error classification. Writes
-  are not automatically retried. Plex identity discovery happens lazily within
-  the playlist write that needs it.
+- **Backend adapters (`internal/mediaserver/...`):** shared HTTP transport,
+  retries, error classification, and metadata normalizers live in
+  `internal/mediaserver`; protocol details, DTO conversion, and headers live in
+  `plex`, `jellyfin`, and `kivo`. Server construction and type detection live in
+  `cmd/kino`. Writes are not automatically retried. Plex identity discovery
+  happens lazily within the playlist write that needs it.
 - **Search index (`internal/search`):** pre-tokenized library titles ordered by
   revision. Queries run synchronously against the currently available library
   list using the same word-level fuzzy + subsequence matcher as in-column `/`

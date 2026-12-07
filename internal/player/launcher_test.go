@@ -146,7 +146,7 @@ func TestParseRegistryStringQuotedExecutable(t *testing.T) {
 
 func TestPlayerArgs(t *testing.T) {
 	t.Run("PotPlayer URL precedes seek switch", func(t *testing.T) {
-		got := playerArgs(windowsPlayers[0], []string{"http://media"}, 42, 1)
+		got, _ := detectedArgs(windowsPlayers[0], windowsPlayers[0].Binary, launchSpec{urls: []string{"http://media"}, offset: 42 * time.Second})
 		want := []string{"http://media", "/seek=42"}
 		if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
 			t.Fatalf("args = %#v, want %#v", got, want)
@@ -154,7 +154,7 @@ func TestPlayerArgs(t *testing.T) {
 	})
 
 	t.Run("configured PotPlayer keeps all switches after URL", func(t *testing.T) {
-		got := assembleArgs([]string{"/new"}, windowsPlayers[0].URLBeforeSeek, []string{"http://media"}, []string{"/seek=42"})
+		got, _ := buildArgs(windowsPlayers[0], windowsPlayers[0].Binary, launchSpec{urls: []string{"http://media"}, offset: 42 * time.Second}, []string{"/new"}, windowsPlayers[0].SeekFlag, windowsPlayers[0].URLBeforeSeek)
 		want := []string{"http://media", "/new", "/seek=42"}
 		if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
 			t.Fatalf("args = %#v, want %#v", got, want)
@@ -179,11 +179,11 @@ func TestPlayerArgs(t *testing.T) {
 				if platform.separateInstance {
 					want = append([]string{"--no-one-instance"}, want...)
 				}
-				got := playerArgs(player, []string{"http://media"}, 921, 1)
+				got, _ := detectedArgs(player, player.Binary, launchSpec{urls: []string{"http://media"}, offset: 921 * time.Second})
 				if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
 					t.Fatalf("resume args = %#v, want %#v", got, want)
 				}
-				if got := playerArgs(player, []string{"http://media"}, 0, 1); len(got) != 1 || got[0] != "http://media" {
+				if got, _ := detectedArgs(player, player.Binary, launchSpec{urls: []string{"http://media"}}); len(got) != 1 || got[0] != "http://media" {
 					t.Fatalf("play from start args = %#v, want only the URL", got)
 				}
 			}
@@ -216,8 +216,7 @@ func TestMediaArgs(t *testing.T) {
 			[]string{"http://a"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			media, ipc := mediaArgs(tc.player, tc.spec, tc.exe)
-			got := playerArgs(tc.player, media, int(tc.spec.offset.Seconds()), len(tc.spec.urls))
+			got, ipc := detectedArgs(tc.player, tc.exe, tc.spec)
 			if strings.Join(got, "\x00") != strings.Join(tc.want, "\x00") || ipc != tc.ipc {
 				t.Fatalf("args = %#v (ipc %t), want %#v (ipc %t)", got, ipc, tc.want, tc.ipc)
 			}
@@ -445,7 +444,7 @@ func TestInstalledMacOSVLCAcceptsResumeArguments(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		args := playerArgs(player, []string{"--version"}, 921, 1)
+		args, _ := detectedArgs(player, binary, launchSpec{urls: []string{"--version"}, offset: 921 * time.Second})
 		output, err := exec.CommandContext(ctx, binary, args...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("VLC rejected resume arguments: %v\n%s", err, output)

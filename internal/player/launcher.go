@@ -124,7 +124,7 @@ func (l *launcher) start(ctx context.Context, spec launchSpec) (running, error) 
 	// Tier 1: User configured a specific player
 	if l.command != "" {
 		l.logger.Info("using configured player", "command", l.command)
-		return l.launchConfigured(spec, offsetSecs)
+		return l.launchConfigured(spec)
 	}
 
 	// Tier 2: Auto-detect known players
@@ -135,7 +135,7 @@ func (l *launcher) start(ctx context.Context, spec launchSpec) (running, error) 
 	if found {
 		l.logger.Info("auto-detected player", "binary", player.Definition.Binary,
 			"executable", player.Executable)
-		p, err := l.execPlayer(player, spec, offsetSecs)
+		p, err := l.execPlayer(player, spec)
 		if err != nil {
 			// Do not pin a stale/broken executable for the rest of the process.
 			l.invalidateDetectedPlayer()
@@ -155,44 +155,13 @@ func (l *launcher) start(ctx context.Context, spec launchSpec) (running, error) 
 }
 
 // execPlayer launches the detected player with optional seek offset.
-func (l *launcher) execPlayer(player resolvedPlayer, spec launchSpec, offsetSecs int) (running, error) {
-	var extraArgs []string
-	if offsetSecs > 0 && !perFileStart(player.Definition, spec) {
-		extraArgs = player.Definition.ResumeArgs
-	}
-	return l.spawn(player.Executable, player.Definition, true, false, extraArgs, player.Definition.SeekFlag, spec, offsetSecs)
+func (l *launcher) execPlayer(player resolvedPlayer, spec launchSpec) (running, error) {
+	args, ipc := detectedArgs(player.Definition, player.Executable, spec)
+	return l.startCmd(player.Executable, args, ipc)
 }
 
-// spawn builds the player arguments for executable and starts it.
-func (l *launcher) spawn(executable string, def playerDef, known, configured bool, extraArgs []string, seekFlag string, spec launchSpec, offsetSecs int) (running, error) {
-	useMacOSOpen := false
-	if configured && runtime.GOOS == "darwin" {
-		if _, err := exec.LookPath(executable); err != nil {
-			useMacOSOpen = true
-			spec.ipc = ""
-		}
-	}
-
-	media, ipc := mediaArgs(def, spec, executable)
-	if perFileStart(def, spec) {
-		offsetSecs = 0
-	}
-	var seekArgs []string
-	if offsetSecs > 0 {
-		if seekFlag != "" {
-			seekArgs = formatSeekArgs(seekFlag, offsetSecs)
-		} else if configured {
-			l.logger.Warn("cannot set start offset - unknown player, configure start_flag in config",
-				"command", executable, "offset", offsetSecs)
-		}
-	}
-
-	args := assembleArgs(extraArgs, known && def.URLBeforeSeek, media, seekArgs)
+func (l *launcher) startCmd(executable string, args []string, ipc bool) (running, error) {
 	l.logger.Debug("executing player", "executable", executable, "args", redactTokens(args))
-
-	if useMacOSOpen {
-		return running{}, l.launchMacOSApp(executable, args)
-	}
 	cmd := exec.Command(executable, args...)
 	if err := cmd.Start(); err != nil {
 		return running{}, err
@@ -200,10 +169,31 @@ func (l *launcher) spawn(executable string, def playerDef, known, configured boo
 	return running{cmd: cmd, ipc: ipc}, nil
 }
 
+// detectedArgs builds the arguments for an auto-detected player.
+func detectedArgs(def playerDef, executable string, spec launchSpec) ([]string, bool) {
+	var extra []string
+	if int(spec.offset.Seconds()) > 0 && !perFileStart(def, spec) {
+		extra = def.ResumeArgs
+	}
+	return buildArgs(def, executable, spec, extra, def.SeekFlag, def.URLBeforeSeek)
+}
+
+// buildArgs assembles the arguments for launching executable with spec, and
+// reports whether the player was asked to listen on spec's IPC socket.
+func buildArgs(def playerDef, executable string, spec launchSpec, extraArgs []string, seekFlag string, urlBeforeSeek bool) ([]string, bool) {
+	media, ipc := mediaArgs(def, spec, executable)
+	offsetSecs := int(spec.offset.Seconds())
+	if perFileStart(def, spec) {
+		offsetSecs = 0 // mediaArgs started the first part itself
+	}
+	seekArgs := formatSeekArgs(seekFlag, offsetSecs)
+	return assembleArgs(extraArgs, urlBeforeSeek, media, seekArgs), ipc
+}
+
 // mediaArgs returns the arguments that open spec's URLs, and whether they
 // ask the player to listen on spec's IPC socket. Several URLs play in order;
 // mpv starts only the first at the offset (its own --start applies to every
-// file), which playerArgs then leaves out.
+// file), which buildArgs then leaves out.
 func mediaArgs(player playerDef, spec launchSpec, executable string) ([]string, bool) {
 	var args []string
 	ipc := spec.ipc != "" && player.IPCFlag != "" && !strings.HasSuffix(strings.ToLower(executable), ".exe")
@@ -221,20 +211,6 @@ func mediaArgs(player playerDef, spec launchSpec, executable string) ([]string, 
 // can express.
 func perFileStart(player playerDef, spec launchSpec) bool {
 	return len(spec.urls) > 1 && spec.offset >= time.Second && player.PerFileOptions
-}
-
-// playerArgs places the seek switch around media, the arguments that open
-// the stream. parts is how many URLs media holds.
-func playerArgs(player playerDef, media []string, offsetSecs int, parts int) []string {
-	if parts > 1 && player.PerFileOptions {
-		offsetSecs = 0 // mediaArgs started the first part itself
-	}
-	seekArgs := formatSeekArgs(player.SeekFlag, offsetSecs)
-	var defaultArgs []string
-	if offsetSecs > 0 {
-		defaultArgs = player.ResumeArgs
-	}
-	return assembleArgs(defaultArgs, player.URLBeforeSeek, media, seekArgs)
 }
 
 func assembleArgs(extraArgs []string, urlBeforeSeek bool, media []string, seekArgs []string) []string {
@@ -267,13 +243,33 @@ func formatSeekArgs(flag string, offsetSecs int) []string {
 }
 
 // launchConfigured launches the media using the user-configured player.
-func (l *launcher) launchConfigured(spec launchSpec, offsetSecs int) (running, error) {
+func (l *launcher) launchConfigured(spec launchSpec) (running, error) {
 	definition, known := lookupPlayerDef(l.command)
+	// On macOS, fall back to 'open -a' when command is an app bundle name not
+	// on PATH. open exits immediately and does not expose a child process or
+	// reliable IPC lifetime, so leave IPC off for that path.
+	useMacOSOpen := false
+	if runtime.GOOS == "darwin" {
+		if _, err := exec.LookPath(l.command); err != nil {
+			useMacOSOpen = true
+			spec.ipc = ""
+		}
+	}
+
 	seekFlag := l.seekFlag
 	if seekFlag == "" {
 		seekFlag = definition.SeekFlag
 	}
-	return l.spawn(l.command, definition, known, true, l.args, seekFlag, spec, offsetSecs)
+	if offsetSecs := int(spec.offset.Seconds()); offsetSecs > 0 && !perFileStart(definition, spec) && seekFlag == "" {
+		l.logger.Warn("cannot set start offset - unknown player, configure start_flag in config",
+			"command", l.command, "offset", offsetSecs)
+	}
+
+	args, ipc := buildArgs(definition, l.command, spec, l.args, seekFlag, known && definition.URLBeforeSeek)
+	if useMacOSOpen {
+		return running{}, l.launchMacOSApp(l.command, args)
+	}
+	return l.startCmd(l.command, args, ipc)
 }
 
 func lookupPlayerDef(binary string) (playerDef, bool) {
