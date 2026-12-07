@@ -21,6 +21,7 @@ func fetchAll[T media.ListItem](
 	var all []T
 	seen := make(map[string]bool)
 	offset := 0
+	knownTotal := 0
 
 	for {
 		if err := ctx.Err(); err != nil {
@@ -30,6 +31,9 @@ func fetchAll[T media.ListItem](
 		items, total, err := fetch(ctx, offset, chunkSize)
 		if err != nil {
 			return nil, err
+		}
+		if total > 0 && knownTotal == 0 {
+			knownTotal = total
 		}
 
 		for _, item := range items {
@@ -42,10 +46,10 @@ func fetchAll[T media.ListItem](
 		}
 
 		if onProgress != nil {
-			onProgress(len(all), total)
+			onProgress(len(all), knownTotal)
 		}
 
-		if len(items) == 0 || (total > 0 && len(all) >= total) {
+		if len(items) == 0 || (knownTotal > 0 && len(all) >= knownTotal) {
 			break
 		}
 		offset += len(items)

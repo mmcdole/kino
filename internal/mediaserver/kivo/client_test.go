@@ -77,9 +77,8 @@ func TestLibrariesLeaveOutAudiobooks(t *testing.T) {
 	}
 }
 
-// Kivo sends a browse's total on its first page only; the client keeps it
-// for later pages so the catalog's progress stays right.
-func TestBrowseKeepsFirstPageTotal(t *testing.T) {
+// Kivo sends a browse's total on its first page and omits it on later pages.
+func TestBrowseReturnsFirstPageTotalAndZeroOnLaterPages(t *testing.T) {
 	c, fake, _ := testClient(t, map[string]route{"POST /works/query": {200, "movies_page1.json"}})
 	ctx := context.Background()
 	movies, total, err := c.LibraryItems(ctx, movieLib, media.LibraryMovie, 0, 2)
@@ -100,8 +99,8 @@ func TestBrowseKeepsFirstPageTotal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if total != 1999 {
-		t.Fatalf("second page total = %d, want the first page's", total)
+	if total != 0 {
+		t.Fatalf("second page total = %d, want 0 when omitted", total)
 	}
 	assertWorkQuery(t, fake.requests()[1], movieLib, "movie", 2, 2)
 }

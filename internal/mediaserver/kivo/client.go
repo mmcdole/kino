@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/mmcdole/kino/internal/media"
@@ -29,11 +28,6 @@ type Client struct {
 	baseURL string
 	api     mediaserver.Client
 	logger  *slog.Logger
-
-	// totals remembers each library's work count from its first page; Kivo
-	// sends the total only there.
-	mu     sync.Mutex
-	totals map[string]int
 }
 
 // NewClient creates a Kivo client authenticating with an app session token.
@@ -44,7 +38,6 @@ func NewClient(baseURL, token string, logger *slog.Logger) *Client {
 	c := &Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
 		logger:  logger,
-		totals:  make(map[string]int),
 	}
 	c.api = mediaserver.Client{
 		Name:    "kivo",
@@ -110,21 +103,18 @@ func (c *Client) Libraries(ctx context.Context) ([]media.Library, error) {
 	return mapLibraries(resp.Items), nil
 }
 
-// browse returns one page of a library's top-level works and the library's
-// total.
+// browse returns one page of a library's top-level works and the reported
+// total (0 on pages where Kivo omits total; catalog.fetchAll retains page 1's).
 func (c *Client) browse(ctx context.Context, libID string, kinds []string, offset, limit int) ([]work, int, error) {
 	req := workQueryRequest{Query: workQuery{Kinds: kinds}, Library: libID, Offset: offset, Limit: limit}
 	var resp workPage
 	if err := c.doJSON(ctx, http.MethodPost, "/works/query", true, req, &resp); err != nil {
 		return nil, 0, err
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	total := 0
 	if resp.Total != nil {
-		c.totals[libID] = *resp.Total
-	}
-	total, known := c.totals[libID]
-	if !known && (len(resp.Items) == 0 || (limit > 0 && len(resp.Items) < limit)) {
+		total = *resp.Total
+	} else if len(resp.Items) == 0 || (limit > 0 && len(resp.Items) < limit) {
 		total = offset + len(resp.Items)
 	}
 	return resp.Items, total, nil
