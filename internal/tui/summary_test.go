@@ -6,30 +6,29 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
 )
 
-type summaryCatalog struct {
-	Catalog
-	asked []string
-}
-
-func (c *summaryCatalog) Summary(_ context.Context, id string) (string, error) {
-	c.asked = append(c.asked, id)
-	return "Synopsis of " + id, nil
-}
-
-func summaryModel(t *testing.T, items ...media.ListItem) (*Model, *summaryCatalog) {
+func summaryModel(t *testing.T, items ...media.ListItem) (*Model, *[]string) {
 	t.Helper()
-	m := testModel(t)
-	svc := &summaryCatalog{}
-	m.catalog = svc
-	m.opts.FetchSummaries = true
+	var asked []string
+	b := &stubBackend{
+		libraries: []media.Library{{ID: "a", Name: "A", Type: media.LibraryMovie}},
+		onSummary: func(_ context.Context, id string) (string, error) {
+			asked = append(asked, id)
+			return "Synopsis of " + id, nil
+		},
+	}
+	cat := catalog.New(b, "")
+	m := New(context.Background(), cat, &stubPlayback{}, Options{})
+	t.Cleanup(m.cancel)
+	m.setLibraries(b.libraries)
 	col := newListColumn("A", columnConfig{})
 	col.replaceItems(items)
 	m.columns = append(m.columns, col)
 	updateModel(m, tea.WindowSizeMsg{Width: 200, Height: 50})
-	return m, svc
+	return m, &asked
 }
 
 // fire delivers a scheduled debounce as if its delay had passed, runs the
@@ -44,7 +43,7 @@ func fire(m *Model, id string) {
 
 func TestInspectorFetchesMissingSummary(t *testing.T) {
 	movie := &media.Item{ID: "m1", Title: "Movie", Type: media.TypeMovie}
-	m, svc := summaryModel(t, movie)
+	m, asked := summaryModel(t, movie)
 	if m.summaryWanted != "" {
 		t.Fatal("asked for a summary with the inspector closed")
 	}
@@ -55,8 +54,8 @@ func TestInspectorFetchesMissingSummary(t *testing.T) {
 		t.Fatalf("wanted = %q", m.summaryWanted)
 	}
 	fire(m, "m1")
-	if len(svc.asked) != 1 || !strings.Contains(m.inspector.view(), "Synopsis of m1") {
-		t.Fatalf("asked %v; inspector:\n%s", svc.asked, m.inspector.view())
+	if len(*asked) != 1 || !strings.Contains(m.inspector.view(), "Synopsis of m1") {
+		t.Fatalf("asked %v; inspector:\n%s", *asked, m.inspector.view())
 	}
 	if movie.Summary != "" {
 		t.Fatal("the column's item was changed")
@@ -65,14 +64,14 @@ func TestInspectorFetchesMissingSummary(t *testing.T) {
 	// Remembered: closing and reopening doesn't ask again.
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("i")})
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("i")})
-	if m.summaryWanted != "" || len(svc.asked) != 1 {
-		t.Fatalf("asked again: %v", svc.asked)
+	if m.summaryWanted != "" || len(*asked) != 1 {
+		t.Fatalf("asked again: %v", *asked)
 	}
 }
 
 // Moving on before the delay drops the earlier item's request.
 func TestSummarySkipsItemsScrolledPast(t *testing.T) {
-	m, svc := summaryModel(t,
+	m, asked := summaryModel(t,
 		&media.Item{ID: "a", Title: "A", Type: media.TypeMovie},
 		&media.Item{ID: "b", Title: "B", Type: media.TypeMovie},
 	)
@@ -84,21 +83,29 @@ func TestSummarySkipsItemsScrolledPast(t *testing.T) {
 		t.Fatal("stale debounce started a request")
 	}
 	fire(m, "b")
-	if strings.Join(svc.asked, ",") != "b" {
-		t.Fatalf("asked %v", svc.asked)
+	if strings.Join(*asked, ",") != "b" {
+		t.Fatalf("asked %v", *asked)
 	}
 }
 
-func TestSummaryNotFetchedWhenListed(t *testing.T) {
+type noSummaryBackend struct{ catalog.Backend }
+
+func TestSummaryNotFetchedWhenListedOrUnsupported(t *testing.T) {
 	m, _ := summaryModel(t, &media.Show{ID: "s", Title: "S", Summary: "Already here"})
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("i")})
 	if m.summaryWanted != "" {
 		t.Fatal("asked for a summary the listing carried")
 	}
-	m.opts.FetchSummaries = false
-	m.topColumn().replaceItems([]media.ListItem{&media.Item{ID: "x", Title: "X"}})
-	updateModel(m, struct{}{})
-	if m.summaryWanted != "" {
+
+	// A backend without SummaryBackend never asks for synopses.
+	cat := catalog.New(noSummaryBackend{Backend: &stubBackend{}}, "")
+	m2 := New(context.Background(), cat, &stubPlayback{}, Options{})
+	t.Cleanup(m2.cancel)
+	col := newListColumn("A", columnConfig{})
+	col.replaceItems([]media.ListItem{&media.Item{ID: "x", Title: "X"}})
+	m2.columns = append(m2.columns, col)
+	m2 = updateModel(m2, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("i")})
+	if m2.summaryWanted != "" {
 		t.Fatal("asked a server whose listings carry summaries")
 	}
 }

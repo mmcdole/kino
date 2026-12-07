@@ -47,10 +47,6 @@ func (b *stubBackend) LibraryItems(ctx context.Context, libID string, libType me
 	return list, len(list), nil
 }
 
-func (b *stubBackend) LibraryItemCount(_ context.Context, libID string, _ media.LibraryType) (int, error) {
-	return len(b.items[libID]), nil
-}
-
 func (b *stubBackend) Seasons(_ context.Context, showID string) ([]*media.Season, error) {
 	return b.seasons[showID], nil
 }
@@ -129,7 +125,7 @@ func testModel(t *testing.T) *Model {
 		},
 	}
 	cat := catalog.New(b, "")
-	m := New(context.Background(), cat, &stubPlayback{}, Options{HasPlaylists: true})
+	m := New(context.Background(), cat, &stubPlayback{}, Options{})
 	t.Cleanup(m.cancel)
 	m.setLibraries(b.libraries)
 	return m

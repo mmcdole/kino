@@ -51,7 +51,7 @@ func (c *listColumn) renderLibraryItem(lib media.Library, selected bool, width i
 	prefixFg := mutedColor
 	if st != nil {
 		switch {
-		case st.syncing && st.showSpinner:
+		case st.loading && st.showSpinner:
 			prefix = spinnerFrames[c.spinnerFrame%len(spinnerFrames)] + " "
 			prefixFg = accentColor
 		case st.err != nil:

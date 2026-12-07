@@ -107,10 +107,6 @@ func (m *Model) handleEscape() tea.Cmd {
 		top.clearFilter()
 		return nil
 	}
-	if m.pendingSelect != nil {
-		m.pendingSelect = nil
-		return m.notify(noticeInfo, "Navigation cancelled")
-	}
 	if m.notice.Kind == noticeAlert && m.notice.Text != "" {
 		m.clearNotice()
 		return nil
@@ -126,7 +122,6 @@ func (m *Model) openSearch() tea.Cmd {
 }
 
 func (m *Model) handleOpen() tea.Cmd {
-	m.pendingSelect = nil
 	top := m.topColumn()
 	if top == nil {
 		return nil
@@ -164,7 +159,7 @@ func (m *Model) handleRefresh() tea.Cmd {
 		return nil
 	}
 	if top.kind == colLibraries {
-		if top.err != nil {
+		if top.load.err != nil {
 			return m.loadLibraries(true)
 		}
 		lib := top.selectedLibrary()
@@ -174,13 +169,12 @@ func (m *Model) handleRefresh() tea.Cmd {
 		if lib.ID == playlistsLibraryID {
 			return m.loadPlaylists(true)
 		}
-		return m.loadLibrary(*lib, true, false)
+		return m.loadLibrary(*lib, true)
 	}
 	return m.loadColumn(top, true)
 }
 
 func (m *Model) handleRefreshAll() tea.Cmd {
-	m.pendingSelect = nil
 	m.refreshAllPending = true
 	cmds := []tea.Cmd{
 		m.loadLibraries(true),
@@ -233,7 +227,7 @@ func (m *Model) handlePlaylistModal() tea.Cmd {
 	if top == nil {
 		return nil
 	}
-	if !m.opts.HasPlaylists {
+	if !m.catalog.HasPlaylists() {
 		return m.notify(noticeInfo, "This server has no playlists")
 	}
 	item := top.selectedMediaItem()

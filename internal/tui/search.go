@@ -24,7 +24,6 @@ func (m *Model) refreshSearch() {
 }
 
 func (m *Model) navigateToSearchResult(item search.Entry) tea.Cmd {
-	m.pendingSelect = nil
 	m.cancelPendingModal()
 	m.popTo(1)
 	lib := m.findLibrary(item.LibraryID)
@@ -36,13 +35,12 @@ func (m *Model) navigateToSearchResult(item search.Entry) tea.Cmd {
 	root.selectByID(lib.ID)
 	cmd := m.pushLibrary(*lib)
 	top := m.topColumn()
-	if top != nil && top.selectByID(item.Item.GetID()) {
-		if item.Type == media.TypeShow {
-			return tea.Batch(cmd, m.drillSelected())
-		}
-		return cmd
+	if top == nil || !top.selectByID(item.Item.GetID()) {
+		return tea.Batch(cmd, m.notify(noticeError, "Item not found (library may have changed)"))
 	}
-	m.pendingSelect = &pendingSelect{libID: lib.ID, id: item.Item.GetID(), open: item.Type == media.TypeShow}
+	if item.Type == media.TypeShow {
+		return tea.Batch(cmd, m.drillSelected())
+	}
 	return cmd
 }
 

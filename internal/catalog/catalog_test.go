@@ -13,7 +13,6 @@ import (
 type stubBackend struct {
 	libraries func(context.Context) ([]media.Library, error)
 	items     func(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error)
-	count     func(ctx context.Context, libID string, libType media.LibraryType) (int, error)
 	seasons   func(ctx context.Context, showID string) ([]*media.Season, error)
 	episodes  func(ctx context.Context, seasonID string) ([]*media.Item, error)
 	setWatch  func(ctx context.Context, itemID string, played bool) error
@@ -31,13 +30,6 @@ func (b *stubBackend) LibraryItems(ctx context.Context, libID string, libType me
 		return nil, 0, nil
 	}
 	return b.items(ctx, libID, libType, offset, limit)
-}
-
-func (b *stubBackend) LibraryItemCount(ctx context.Context, libID string, libType media.LibraryType) (int, error) {
-	if b.count == nil {
-		return 0, errors.New("count unsupported")
-	}
-	return b.count(ctx, libID, libType)
 }
 
 func (b *stubBackend) Seasons(ctx context.Context, showID string) ([]*media.Season, error) {
@@ -181,14 +173,10 @@ func TestReadsUseFreshCacheAndRespectForceAndTTL(t *testing.T) {
 	}
 }
 
-func TestLibraryItemsCountCheckAndVersionInvalidation(t *testing.T) {
-	var fetches, countCalls atomic.Int32
+func TestLibraryItemsTTLForceAndVersionInvalidation(t *testing.T) {
+	var fetches atomic.Int32
 	serverCount := 2
 	b := &stubBackend{
-		count: func(context.Context, string, media.LibraryType) (int, error) {
-			countCalls.Add(1)
-			return serverCount, nil
-		},
 		items: func(_ context.Context, _ string, _ media.LibraryType, offset, limit int) ([]media.ListItem, int, error) {
 			fetches.Add(1)
 			if offset > 0 {
@@ -209,49 +197,35 @@ func TestLibraryItemsCountCheckAndVersionInvalidation(t *testing.T) {
 	lib := media.Library{ID: "movies", Type: media.LibraryMovie, UpdatedAt: 100}
 
 	// Cold fetch populates cache.
-	var lastLoaded, lastTotal int
-	items, err := cat.LibraryItems(ctx, lib, FetchOptions{
-		OnProgress: func(loaded, total int) { lastLoaded, lastTotal = loaded, total },
-	})
-	if err != nil || len(items) != 2 || fetches.Load() != 1 || lastLoaded != 2 || lastTotal != 2 {
-		t.Fatalf("initial fetch = (%d, %v) fetches=%d progress=(%d/%d)", len(items), err, fetches.Load(), lastLoaded, lastTotal)
+	items, err := cat.LibraryItems(ctx, lib, false)
+	if err != nil || len(items) != 2 || fetches.Load() != 1 {
+		t.Fatalf("initial fetch = (%d, %v) fetches=%d", len(items), err, fetches.Load())
 	}
 
-	// Past maxAge (5m) but within contentMaxAge (24h): CountCheck trusts matching count without re-fetching.
-	now = now.Add(time.Hour)
-	items, err = cat.LibraryItems(ctx, lib, FetchOptions{CountCheck: true})
-	if err != nil || len(items) != 2 || countCalls.Load() != 1 || fetches.Load() != 1 {
-		t.Fatalf("count check = (%d, %v) counts=%d fetches=%d", len(items), err, countCalls.Load(), fetches.Load())
+	// Within TTL hits cache.
+	items, err = cat.LibraryItems(ctx, lib, false)
+	if err != nil || len(items) != 2 || fetches.Load() != 1 {
+		t.Fatalf("cached fetch = (%d, %v) fetches=%d", len(items), err, fetches.Load())
 	}
 
-	// Opening the library directly (CountCheck=false) still refreshes because maxAge passed
-	// and count check did not advance FetchedAt.
-	items, err = cat.LibraryItems(ctx, lib, FetchOptions{})
-	if err != nil || len(items) != 2 || fetches.Load() != 2 {
-		t.Fatalf("browse after count check did not refresh: fetches=%d err=%v", fetches.Load(), err)
-	}
-
-	// Count mismatch triggers full fetch.
-	serverCount = 3
-	now = now.Add(time.Hour)
-	items, err = cat.LibraryItems(ctx, lib, FetchOptions{CountCheck: true})
-	if err != nil || len(items) != 3 || fetches.Load() != 3 {
-		t.Fatalf("count mismatch = (%d, %v) fetches=%d", len(items), err, fetches.Load())
-	}
-
-	// Server UpdatedAt bump bypasses even fresh cache.
+	// Server UpdatedAt bump bypasses fresh cache.
 	lib.UpdatedAt = 200
-	items, err = cat.LibraryItems(ctx, lib, FetchOptions{})
-	if err != nil || len(items) != 3 || fetches.Load() != 4 {
-		t.Fatalf("version bump did not refresh: fetches=%d err=%v", fetches.Load(), err)
+	serverCount = 3
+	items, err = cat.LibraryItems(ctx, lib, false)
+	if err != nil || len(items) != 3 || fetches.Load() != 2 {
+		t.Fatalf("version bump did not refresh: items=%d fetches=%d err=%v", len(items), fetches.Load(), err)
 	}
 
-	// Past contentMaxAge (24h): CountCheck skips count and does full fetch.
-	now = now.Add(contentMaxAge + time.Minute)
-	beforeCounts := countCalls.Load()
-	_, err = cat.LibraryItems(ctx, lib, FetchOptions{CountCheck: true})
-	if err != nil || countCalls.Load() != beforeCounts || fetches.Load() != 5 {
-		t.Fatalf("stale >24h should skip count check: counts=%d fetches=%d err=%v", countCalls.Load(), fetches.Load(), err)
+	// Past maxAge triggers fresh fetch.
+	now = now.Add(maxAge + time.Second)
+	items, err = cat.LibraryItems(ctx, lib, false)
+	if err != nil || len(items) != 3 || fetches.Load() != 3 {
+		t.Fatalf("expired cache did not refresh: fetches=%d err=%v", fetches.Load(), err)
+	}
+
+	// Force bypasses fresh cache.
+	if _, err := cat.LibraryItems(ctx, lib, true); err != nil || fetches.Load() != 4 {
+		t.Fatalf("forced refresh failed: fetches=%d err=%v", fetches.Load(), err)
 	}
 }
 

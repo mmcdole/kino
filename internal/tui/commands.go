@@ -42,13 +42,6 @@ type playlistsLoadedMsg struct {
 	err    error
 }
 
-type progressMsg struct {
-	libID  string
-	loadID uint64
-	loaded int
-	total  int
-}
-
 type watchedMsg struct {
 	pendingKey string
 	item       media.Item
@@ -86,21 +79,21 @@ type logoutCompleteMsg struct{ err error }
 // Read & timer commands
 // ----------------------------------------------------------------------------
 
-func fetchLibrariesCmd(cat Catalog, ctx context.Context, loadID uint64, force bool) tea.Cmd {
+func fetchLibrariesCmd(cat *catalog.Catalog, ctx context.Context, loadID uint64, force bool) tea.Cmd {
 	return func() tea.Msg {
 		libs, err := cat.Libraries(ctx, force)
 		return librariesLoadedMsg{loadID: loadID, libs: libs, err: err}
 	}
 }
 
-func fetchLibraryItemsCmd(cat Catalog, ctx context.Context, lib media.Library, loadID uint64, opts catalog.FetchOptions) tea.Cmd {
+func fetchLibraryItemsCmd(cat *catalog.Catalog, ctx context.Context, lib media.Library, loadID uint64, force bool) tea.Cmd {
 	return func() tea.Msg {
-		items, err := cat.LibraryItems(ctx, lib, opts)
+		items, err := cat.LibraryItems(ctx, lib, force)
 		return libraryLoadedMsg{libID: lib.ID, loadID: loadID, items: items, err: err}
 	}
 }
 
-func fetchColumnCmd(cat Catalog, ctx context.Context, kind columnKind, id string, loadID uint64, force bool) tea.Cmd {
+func fetchColumnCmd(cat *catalog.Catalog, ctx context.Context, kind columnKind, id string, loadID uint64, force bool) tea.Cmd {
 	return func() tea.Msg {
 		var (
 			items []media.ListItem
@@ -121,24 +114,10 @@ func fetchColumnCmd(cat Catalog, ctx context.Context, kind columnKind, id string
 	}
 }
 
-func fetchPlaylistsCmd(cat Catalog, ctx context.Context, loadID uint64, force bool) tea.Cmd {
+func fetchPlaylistsCmd(cat *catalog.Catalog, ctx context.Context, loadID uint64, force bool) tea.Cmd {
 	return func() tea.Msg {
 		items, err := cat.Playlists(ctx, force)
 		return playlistsLoadedMsg{loadID: loadID, items: items, err: err}
-	}
-}
-
-func waitProgressCmd(ctx context.Context, ch <-chan progressMsg) tea.Cmd {
-	return func() tea.Msg {
-		if ctx.Err() != nil {
-			return nil
-		}
-		select {
-		case msg := <-ch:
-			return msg
-		case <-ctx.Done():
-			return nil
-		}
 	}
 }
 

@@ -88,11 +88,10 @@ func TestSetWatchedPatchesItemParentsAndPlaylistsIdempotently(t *testing.T) {
 	}
 }
 
-func TestSetWatchedFailureExpiresCacheAndBypassesCountCheck(t *testing.T) {
+func TestSetWatchedFailureExpiresCacheAndForcesNextFetch(t *testing.T) {
 	var fetches atomic.Int32
 	b := &stubBackend{
 		setWatch: func(context.Context, string, bool) error { return media.ErrServerOffline },
-		count:    func(context.Context, string, media.LibraryType) (int, error) { return 1, nil },
 		items: func(context.Context, string, media.LibraryType, int, int) ([]media.ListItem, int, error) {
 			fetches.Add(1)
 			return []media.ListItem{&media.Item{ID: "m1", IsPlayed: true}}, 1, nil
@@ -114,8 +113,8 @@ func TestSetWatchedFailureExpiresCacheAndBypassesCountCheck(t *testing.T) {
 	if cached, ok := cat.CachedLibraryItems("movies"); !ok || len(cached) != 1 {
 		t.Fatalf("failed write deleted offline cache: %v %v", cached, ok)
 	}
-	// Next read (even with CountCheck) must do a full fetch.
-	items, err := cat.LibraryItems(context.Background(), lib, FetchOptions{CountCheck: true})
+	// Next read must fetch fresh from the server.
+	items, err := cat.LibraryItems(context.Background(), lib, false)
 	if err != nil || fetches.Load() != 1 || !items[0].(*media.Item).IsPlayed {
 		t.Fatalf("expired cache bypassed full fetch: fetches=%d items=%+v err=%v", fetches.Load(), items, err)
 	}

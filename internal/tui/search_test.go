@@ -82,7 +82,7 @@ func TestSearchNavigationCompletesFromFreshCache(t *testing.T) {
 	m.setLibraries(b.libraries)
 
 	// Warm the cache via background load.
-	runCmd(m, m.loadLibrary(b.libraries[0], false, false))
+	runCmd(m, m.loadLibrary(b.libraries[0], false))
 
 	entry := search.Entry{Item: &media.Item{ID: "target", Title: "Prince of Darkness"}, LibraryID: "a", Type: media.TypeMovie}
 	runCmd(m, m.navigateToSearchResult(entry))
@@ -90,29 +90,27 @@ func TestSearchNavigationCompletesFromFreshCache(t *testing.T) {
 	if b.itemCalls.Load() != 1 {
 		t.Fatalf("expected fresh cache hit without a second fetch, got %d calls", b.itemCalls.Load())
 	}
-	if m.pendingSelect != nil {
-		t.Fatal("navigation still waiting after cached selection")
-	}
 	if got := m.topColumn().selectedMediaItem(); got == nil || got.ID != "target" {
 		t.Fatalf("search result not selected: %+v", got)
 	}
 }
 
 func TestSearchNavigationOpensShow(t *testing.T) {
-	m := testModel(t)
-	lib := m.libraries[0]
-	entry := search.Entry{Item: &media.Show{ID: "show", Title: "Show"}, LibraryID: lib.ID, Type: media.TypeShow}
+	b := &stubBackend{
+		libraries: []media.Library{{ID: "a", Name: "Shows", Type: media.LibraryShow}},
+		items: map[string][]media.ListItem{
+			"a": {&media.Show{ID: "other", Title: "Other"}, &media.Show{ID: "show", Title: "Show"}},
+		},
+	}
+	cat := catalog.New(b, "")
+	m := New(context.Background(), cat, &stubPlayback{}, Options{})
+	t.Cleanup(m.cancel)
+	m.setLibraries(b.libraries)
+	runCmd(m, m.loadLibrary(b.libraries[0], false))
+
+	entry := search.Entry{Item: &media.Show{ID: "show", Title: "Show"}, LibraryID: "a", Type: media.TypeShow}
 	m.navigateToSearchResult(entry)
 
-	st := m.statusFor(lib.ID)
-	m = updateModel(m, libraryLoadedMsg{
-		libID:  lib.ID,
-		loadID: st.loadID,
-		items:  []media.ListItem{&media.Show{ID: "other", Title: "Other"}, &media.Show{ID: "show", Title: "Show"}},
-	})
-	if m.pendingSelect != nil {
-		t.Fatal("selection still pending after its content arrived")
-	}
 	top := m.topColumn()
 	if top == nil || top.kind != colSeasons || top.id != "show" {
 		t.Fatalf("show not opened: %+v", top)

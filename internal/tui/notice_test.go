@@ -75,7 +75,7 @@ func TestAllOperationErrorsUseAuthenticationAlert(t *testing.T) {
 			var msg tea.Msg
 			switch kind {
 			case "browse":
-				m.libraryColumn().loadID = 1
+				m.libraryColumn().load.loadID = 1
 				msg = librariesLoadedMsg{loadID: 1, err: media.ErrAuthFailed}
 			case "modal":
 				m.modalSeq = 1

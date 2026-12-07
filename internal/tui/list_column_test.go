@@ -18,10 +18,10 @@ func TestLibraryCountVisibilityIsIndependentOfActivity(t *testing.T) {
 				c.replaceItems([]media.ListItem{&media.Library{ID: "lib", Name: "Movies"}})
 				c.setSize(40, 20)
 				c.libraryStatus = map[string]*libraryStatus{
-					"lib": {known: true, count: count, syncing: active, showSpinner: active, loaded: 3, total: 20},
+					"lib": {known: true, count: count, loadState: loadState{loading: active, showSpinner: active}},
 				}
 				view := c.view(true)
-				if strings.Contains(view, "Movies (") != show || strings.Contains(view, "3/20") || strings.Contains(view, "✓") {
+				if strings.Contains(view, "Movies (") != show || strings.Contains(view, "✓") {
 					t.Fatalf("count visibility depends on activity: show=%v active=%v count=%d: %s", show, active, count, view)
 				}
 			}
@@ -33,9 +33,9 @@ func TestColumnIndicatorDoesNotMoveTitleOrHideContent(t *testing.T) {
 	c := newListColumn("Movies", columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle})
 	c.setSize(40, 20)
 	c.replaceItems(testMovies("Alpha"))
-	c.loading = true
+	c.load.loading = true
 	before := strings.Split(c.renderContent(), "\n")[0]
-	c.showSpinner = true
+	c.load.showSpinner = true
 	during := strings.Split(c.renderContent(), "\n")[0]
 	beforePrefix := before[:strings.Index(before, "Movies")]
 	duringPrefix := during[:strings.Index(during, "Movies")]
@@ -51,7 +51,7 @@ func TestFailedRefreshKeepsKnownEmptyColumnAndRetry(t *testing.T) {
 	c := newListColumn("Movies", columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle})
 	c.setSize(40, 20)
 	c.replaceItems(nil)
-	c.err = errors.New("offline")
+	c.load.err = errors.New("offline")
 	view := c.view(true)
 	if !strings.Contains(view, "No items") || !strings.Contains(view, "Refresh failed") || !strings.Contains(view, "r to retry") {
 		t.Fatal("known empty column lost its meaning after failed refresh")
@@ -122,10 +122,10 @@ func TestReplaceItemsPreservesSort(t *testing.T) {
 func TestReplaceItemsOnEmptyColumn(t *testing.T) {
 	c := newListColumn("Movies", columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle})
 	c.setSize(40, 20)
-	c.loading = true
+	c.load.loading = true
 
 	c.replaceItems(testMovies("Alpha", "Bravo"))
-	c.loading = false
+	c.load.loading = false
 	if c.isLoading() || c.cursor != 0 || len(c.visible) != 2 {
 		t.Fatalf("expected fresh load semantics, loading=%v cursor=%d count=%d", c.isLoading(), c.cursor, len(c.visible))
 	}
@@ -154,26 +154,26 @@ func TestRowsFollowItemTypeNotColumn(t *testing.T) {
 func TestLoadFailureAndRetryKeepCachedContentVisible(t *testing.T) {
 	c := newListColumn("Movies", columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle})
 	c.setSize(50, 20)
-	c.loading = true
-	c.loading, c.err = false, errors.New("offline")
+	c.load.loading = true
+	c.load.loading, c.load.err = false, errors.New("offline")
 	if c.isLoading() || !strings.Contains(c.view(true), "press r to retry") {
 		t.Fatal("cold failure did not become retryable")
 	}
-	c.loading, c.err = true, nil
+	c.load.loading, c.load.err = true, nil
 	if !c.isLoading() || c.hasLoadFailed() {
 		t.Fatal("retry retained failure")
 	}
 	c.replaceItems(testMovies("Alpha"))
-	c.loading, c.err = false, errors.New("offline")
+	c.load.loading, c.load.err = false, errors.New("offline")
 	if !strings.Contains(c.view(true), "Refresh failed") || !strings.Contains(c.view(true), "Alpha") {
 		t.Fatal("refresh failure hid cached content or retry state")
 	}
-	c.loading, c.err = true, nil
+	c.load.loading, c.load.err = true, nil
 	if !c.isRefreshing() || c.hasLoadFailed() {
 		t.Fatal("refresh retry state inconsistent")
 	}
 	c.replaceItems(nil)
-	c.loading, c.err = true, nil
+	c.load.loading, c.load.err = true, nil
 	if c.isLoading() || !c.isRefreshing() {
 		t.Fatal("empty list treated as no content")
 	}

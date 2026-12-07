@@ -9,25 +9,25 @@ import (
 	"github.com/mmcdole/kino/internal/media"
 )
 
-func TestInspectorDistinguishesUnknownZeroAndProgress(t *testing.T) {
+func TestInspectorDistinguishesUnknownZeroAndRefreshing(t *testing.T) {
 	var i inspector
 	i.libraryStatus = map[string]*libraryStatus{
-		"lib": {syncing: true, showSpinner: true, loaded: 3, total: 20},
+		"lib": {loadState: loadState{loading: true, showSpinner: true}},
 	}
 	if strings.Contains(i.renderLibraryStatus("lib"), "Items:") {
 		t.Fatal("unknown count rendered as a partial or zero count")
 	}
 
 	i.libraryStatus = map[string]*libraryStatus{
-		"lib": {known: true, count: 0, syncing: true, showSpinner: true, loaded: 3, total: 20},
+		"lib": {known: true, count: 0, loadState: loadState{loading: true, showSpinner: true}},
 	}
 	view := i.renderLibraryStatus("lib")
-	if !strings.Contains(view, "Items: 0") || !strings.Contains(view, "Loading: 3/20") {
-		t.Fatal("zero and progress not distinguished")
+	if !strings.Contains(view, "Items: 0") || !strings.Contains(view, "Refreshing...") {
+		t.Fatal("zero count and refreshing state not distinguished")
 	}
 
 	i.libraryStatus = map[string]*libraryStatus{
-		"lib": {known: true, count: 12, stale: true, err: errors.New("offline")},
+		"lib": {known: true, count: 12, stale: true, loadState: loadState{err: errors.New("offline")}},
 	}
 	view = i.renderLibraryStatus("lib")
 	if !strings.Contains(view, "Items: 12 (cached)") || !strings.Contains(view, "r to retry") {

@@ -15,25 +15,14 @@ import (
 )
 
 const (
-	// maxAge bounds how long cached browse results are trusted before re-fetching.
+	// maxAge bounds how long cached results are trusted before re-fetching.
 	maxAge = 5 * time.Minute
-
-	// contentMaxAge bounds how long a library's cached item list can be validated
-	// with an item-count check alone instead of downloading every page again.
-	contentMaxAge = 24 * time.Hour
 
 	requestTimeout = 30 * time.Second
 	contentTimeout = 10 * time.Minute
 
 	playlistCheckConcurrency = 4
 )
-
-// FetchOptions controls how LibraryItems uses the cache and reports pagination.
-type FetchOptions struct {
-	Force      bool                     // bypass cache and fetch from the server
-	CountCheck bool                     // validate cached items via LibraryItemCount when <24h old
-	OnProgress func(loaded, total int)  // optional pagination progress callback
-}
 
 // Catalog caches media server listings in memory and on disk and keeps the
 // cache consistent across remote writes.
@@ -160,31 +149,16 @@ func (c *Catalog) Libraries(ctx context.Context, force bool) ([]media.Library, e
 	return libs, nil
 }
 
-func (c *Catalog) LibraryItems(ctx context.Context, lib media.Library, opts FetchOptions) ([]media.ListItem, error) {
+func (c *Catalog) LibraryItems(ctx context.Context, lib media.Library, force bool) ([]media.ListItem, error) {
 	libType := lib.Type
 	if libType == "" {
 		libType = media.LibraryMixed
 	}
 	key := keyLibrary(lib.ID)
 
-	if !opts.Force {
-		if e, ok := c.get(key); ok {
-			if !opts.CountCheck && c.fresh(e, lib.UpdatedAt) {
-				return e.Items, nil
-			}
-			if opts.CountCheck && c.younger(e, lib.UpdatedAt, contentMaxAge) {
-				countCtx, cancel := context.WithTimeout(ctx, requestTimeout)
-				count, err := c.backend.LibraryItemCount(countCtx, lib.ID, libType)
-				cancel()
-				if err != nil {
-					return nil, err
-				}
-				if count == len(e.Items) {
-					// Count matched: keep existing FetchedAt so opening the library
-					// after maxAge still refreshes watch state.
-					return e.Items, nil
-				}
-			}
+	if !force {
+		if e, ok := c.get(key); ok && c.fresh(e, lib.UpdatedAt) {
+			return e.Items, nil
 		}
 	}
 
@@ -192,7 +166,7 @@ func (c *Catalog) LibraryItems(ctx context.Context, lib media.Library, opts Fetc
 	defer cancel()
 	items, err := fetchAll(ctx, func(ctx context.Context, offset, limit int) ([]media.ListItem, int, error) {
 		return c.backend.LibraryItems(ctx, lib.ID, libType, offset, limit)
-	}, pageSize, opts.OnProgress)
+	}, pageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -340,15 +314,11 @@ func keyEpisodes(seasonID string) string   { return "episodes:" + seasonID }
 func keyPlaylist(playlistID string) string { return "playlist:" + playlistID }
 
 func (c *Catalog) fresh(e cacheEntry, version int64) bool {
-	return c.younger(e, version, maxAge)
-}
-
-func (c *Catalog) younger(e cacheEntry, version int64, limit time.Duration) bool {
 	if e.FetchedAt.IsZero() {
 		return false
 	}
 	age := c.now().Sub(e.FetchedAt)
-	if age < 0 || age >= limit {
+	if age < 0 || age >= maxAge {
 		return false
 	}
 	return version == 0 || e.Version == version

@@ -414,12 +414,8 @@ func (i inspector) renderLibraryStatus(id string) string {
 		}
 		b.WriteString(dimStyle.Render(label) + "\n")
 	}
-	if st.syncing && st.showSpinner {
-		label := "Refreshing..."
-		if st.total > 0 {
-			label = fmt.Sprintf("Loading: %d/%d", st.loaded, st.total)
-		}
-		b.WriteString(dimStyle.Render(label) + "\n")
+	if st.loading && st.showSpinner {
+		b.WriteString(dimStyle.Render("Refreshing...") + "\n")
 	} else if st.err != nil {
 		b.WriteString(errorStyle.Render("Refresh failed · r to retry") + "\n")
 	}

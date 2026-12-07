@@ -201,21 +201,6 @@ func (c *Client) LibraryItems(ctx context.Context, libID string, libType media.L
 	return media.ListItems(mapMovies(meta)), total, nil
 }
 
-// LibraryItemCount returns the total item count for a library section
-// without fetching the items (X-Plex-Container-Size=0 returns only totalSize).
-// libType is unused: /all already returns the section's native item type.
-func (c *Client) LibraryItemCount(ctx context.Context, libID string, _ media.LibraryType) (int, error) {
-	query := url.Values{}
-	query.Set("X-Plex-Container-Start", "0")
-	query.Set("X-Plex-Container-Size", "0")
-
-	container, err := c.getContainer(ctx, fmt.Sprintf("/library/sections/%s/all", libID), query)
-	if err != nil {
-		return 0, err
-	}
-	return container.TotalSize, nil
-}
-
 // Seasons returns all seasons for a TV show.
 func (c *Client) Seasons(ctx context.Context, showID string) ([]*media.Season, error) {
 	container, err := c.getContainer(ctx, fmt.Sprintf("/library/metadata/%s/children", showID), nil)

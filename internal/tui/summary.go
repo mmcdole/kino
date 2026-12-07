@@ -65,7 +65,7 @@ func (m *Model) withSummary(item media.ListItem) media.ListItem {
 
 func (m *Model) wantSummary() tea.Cmd {
 	id := ""
-	if m.opts.FetchSummaries && m.showInspector {
+	if m.catalog.FetchesSummaries() && m.showInspector {
 		if col := m.topColumn(); col != nil {
 			id = m.missingSummary(col.selectedItem())
 		}

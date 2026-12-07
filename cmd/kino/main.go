@@ -94,8 +94,6 @@ func run() error {
 	opts := tui.Options{
 		ShowWatchStatus:   cfg.UI.ShowWatchStatus,
 		ShowLibraryCounts: cfg.UI.ShowLibraryCounts,
-		HasPlaylists:      cat.HasPlaylists(),
-		FetchSummaries:    cat.FetchesSummaries(),
 		Logout:            cfg.ClearServer,
 	}
 	model := tui.New(ctx, cat, playback, opts)

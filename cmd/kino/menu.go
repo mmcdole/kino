@@ -16,7 +16,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
 	"github.com/mmcdole/kino/internal/menu"
 )
@@ -165,7 +164,7 @@ func (a *app) libraryItems(ctx context.Context, lib media.Library, refresh bool)
 			return items, nil
 		}
 	}
-	return a.catalog.LibraryItems(ctx, lib, catalog.FetchOptions{Force: refresh})
+	return a.catalog.LibraryItems(ctx, lib, refresh)
 }
 
 func choose(ctx context.Context, a *app, line string, asURL, refresh bool) error {
@@ -208,7 +207,7 @@ func playable(ctx context.Context, a *app, entry menu.Entry, launcher []string) 
 		// The menu came from the cache; the resume point must not. A fetch
 		// trusts a library fetched in the last few minutes and otherwise
 		// fetches it again.
-		items, err := a.catalog.LibraryItems(ctx, entry.Library, catalog.FetchOptions{})
+		items, err := a.catalog.LibraryItems(ctx, entry.Library, false)
 		if err == nil {
 			for _, item := range items {
 				if fresh, ok := item.(*media.Item); ok && fresh.ID == v.ID {

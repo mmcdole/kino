@@ -14,13 +14,6 @@ type Backend interface {
 	LibraryItems(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error)
 	Seasons(ctx context.Context, showID string) ([]*media.Season, error)
 	Episodes(ctx context.Context, seasonID string) ([]*media.Item, error)
-
-	// LibraryItemCount returns the number of top-level items in a library
-	// (movies and/or shows, matching what a full sync would fetch) without
-	// downloading them. Used for cheap cache validation: library timestamps
-	// don't reliably change when items are added.
-	LibraryItemCount(ctx context.Context, libID string, libType media.LibraryType) (int, error)
-
 	SetWatched(ctx context.Context, itemID string, played bool) error
 }
 

@@ -166,20 +166,6 @@ func (c *Client) LibraryItems(ctx context.Context, libID string, libType media.L
 	}
 }
 
-// LibraryItemCount returns the number of top-level items in a library.
-func (c *Client) LibraryItemCount(ctx context.Context, libID string, _ media.LibraryType) (int, error) {
-	var resp libraryList
-	if err := c.get(ctx, "/libraries", nil, &resp); err != nil {
-		return 0, err
-	}
-	for _, l := range resp.Items {
-		if l.ID == libID {
-			return l.WorkCount, nil
-		}
-	}
-	return 0, media.ErrItemNotFound
-}
-
 // Seasons returns a series' seasons, Specials last.
 func (c *Client) Seasons(ctx context.Context, showID string) ([]*media.Season, error) {
 	works, err := c.children(ctx, showID)

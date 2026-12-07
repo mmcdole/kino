@@ -38,7 +38,7 @@ func TestStartupBrowsingWatchRollupAndPlaylistDelete(t *testing.T) {
 
 	cat := catalog.New(b, t.TempDir())
 	play := &stubPlayback{}
-	m := New(context.Background(), cat, play, Options{HasPlaylists: true, ShowWatchStatus: true, ShowLibraryCounts: true})
+	m := New(context.Background(), cat, play, Options{ShowWatchStatus: true, ShowLibraryCounts: true})
 	t.Cleanup(m.cancel)
 	m = updateModel(m, tea.WindowSizeMsg{Width: 120, Height: 40})
 
@@ -106,7 +106,7 @@ func TestOpeningLibraryReusesInFlightSyncWithoutDuplicateFetch(t *testing.T) {
 	m.setLibraries(b.libraries)
 
 	// Start background sync (without waiting yet).
-	syncCmd := m.loadLibrary(b.libraries[0], false, true)
+	syncCmd := m.loadLibrary(b.libraries[0], false)
 	done := make(chan tea.Msg, 1)
 	go func() {
 		// Extract the fetch command from the batch.
@@ -120,8 +120,8 @@ func TestOpeningLibraryReusesInFlightSyncWithoutDuplicateFetch(t *testing.T) {
 	if openCmd := m.pushLibrary(b.libraries[0]); openCmd != nil {
 		t.Fatal("pushLibrary fired a duplicate fetch while background sync was active")
 	}
-	if !m.topColumn().loading {
-		t.Fatal("open library column should reflect active background sync")
+	if !m.topColumn().load.loading {
+		t.Fatal("open library column should share active background sync loadState")
 	}
 
 	close(release)
@@ -129,8 +129,8 @@ func TestOpeningLibraryReusesInFlightSyncWithoutDuplicateFetch(t *testing.T) {
 	if b.itemCalls.Load() != 1 {
 		t.Fatalf("expected 1 fetch, got %d", b.itemCalls.Load())
 	}
-	if m.topColumn().loading || m.topColumn().selectedMediaItem().ID != "m1" {
-		t.Fatalf("open column did not receive synced items: loading=%v item=%+v", m.topColumn().loading, m.topColumn().selectedMediaItem())
+	if m.topColumn().load.loading || m.topColumn().selectedMediaItem().ID != "m1" {
+		t.Fatalf("open column did not receive synced items: loading=%v item=%+v", m.topColumn().load.loading, m.topColumn().selectedMediaItem())
 	}
 }
 
@@ -157,7 +157,7 @@ func TestRemovedShowPrunesOrphanedColumns(t *testing.T) {
 
 	// Server removes show1; refreshing the shows library prunes the seasons column.
 	b.items["shows"] = nil
-	runCmd(m, m.loadLibrary(b.libraries[0], true, false))
+	runCmd(m, m.loadLibrary(b.libraries[0], true))
 	if len(m.columns) != 2 || m.notice.Kind != noticeAlert {
 		t.Fatalf("orphaned column was not pruned: cols=%d notice=%+v", len(m.columns), m.notice)
 	}

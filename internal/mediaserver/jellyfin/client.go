@@ -133,31 +133,6 @@ func (c *Client) LibraryItems(ctx context.Context, libID string, libType media.L
 	}
 }
 
-// LibraryItemCount returns the total item count for a library without
-// fetching the items. Limit=1 keeps the response tiny while still populating
-// TotalRecordCount.
-func (c *Client) LibraryItemCount(ctx context.Context, libID string, libType media.LibraryType) (int, error) {
-	query := url.Values{}
-	query.Set("ParentId", libID)
-	switch libType {
-	case media.LibraryMovie:
-		query.Set("IncludeItemTypes", "Movie")
-	case media.LibraryShow:
-		query.Set("IncludeItemTypes", "Series")
-	default: // mixed
-		query.Set("IncludeItemTypes", "Movie,Series")
-	}
-	query.Set("Recursive", "true")
-	query.Set("Limit", "1")
-	query.Set("EnableTotalRecordCount", "true")
-
-	resp, err := c.getItems(ctx, fmt.Sprintf("/Users/%s/Items", c.userID), query)
-	if err != nil {
-		return 0, err
-	}
-	return resp.TotalRecordCount, nil
-}
-
 // Seasons returns all seasons for a TV show.
 func (c *Client) Seasons(ctx context.Context, showID string) ([]*media.Season, error) {
 	query := url.Values{}

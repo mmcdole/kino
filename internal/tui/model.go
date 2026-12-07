@@ -10,44 +10,15 @@ import (
 	"github.com/mmcdole/kino/internal/search"
 )
 
-// Catalog is the media backend the TUI browses and updates. All caching,
-// disk persistence, and server calls live behind this interface.
-type Catalog interface {
-	CachedLibraries() ([]media.Library, bool)
-	CachedLibraryItems(libID string) ([]media.ListItem, bool)
-	CachedSeasons(showID string) ([]*media.Season, bool)
-	CachedEpisodes(seasonID string) ([]*media.Item, bool)
-	CachedPlaylists() ([]*media.Playlist, bool)
-	CachedPlaylistItems(playlistID string) ([]*media.Item, bool)
-
-	Libraries(ctx context.Context, force bool) ([]media.Library, error)
-	LibraryItems(ctx context.Context, lib media.Library, opts catalog.FetchOptions) ([]media.ListItem, error)
-	Seasons(ctx context.Context, showID string, force bool) ([]*media.Season, error)
-	Episodes(ctx context.Context, seasonID string, force bool) ([]*media.Item, error)
-	Playlists(ctx context.Context, force bool) ([]*media.Playlist, error)
-	PlaylistItems(ctx context.Context, playlistID string, force bool) ([]*media.Item, error)
-	Summary(ctx context.Context, itemID string) (string, error)
-
-	SetWatched(ctx context.Context, item media.Item, played bool) error
-	CreatePlaylist(ctx context.Context, title, itemID string) error
-	AddToPlaylist(ctx context.Context, playlistID, itemID string) error
-	RemoveFromPlaylist(ctx context.Context, playlistID, itemID string) error
-	DeletePlaylist(ctx context.Context, playlistID string) error
-	CheckPlaylists(ctx context.Context, itemID string) ([]*media.Playlist, map[string]bool, error)
-}
-
 // Playback opens a media item in an external player starting at offset at.
 type Playback interface {
 	Play(ctx context.Context, item media.Item, at time.Duration) error
 }
 
-// Options configures the TUI's display preferences, server capabilities, and
-// optional lifecycle hooks.
+// Options configures the TUI's display preferences and optional logout hook.
 type Options struct {
 	ShowWatchStatus   bool
 	ShowLibraryCounts bool
-	HasPlaylists      bool         // server supports playlists: show Playlists row and playlist actions
-	FetchSummaries    bool         // listings leave out synopses: the inspector asks for them
 	Logout            func() error // clears credentials on sign-out; optional
 }
 
@@ -74,44 +45,48 @@ const (
 	outcomeCancel
 )
 
-// libraryStatus tracks one library's (or Playlists') count and sync status
-// for the root column, inspector, and footer.
-type libraryStatus struct {
-	count       int
-	known       bool
-	stale       bool
-	syncing     bool
+// loadState tracks one in-flight fetch (shared between a libraryStatus and any
+// open column viewing that library or playlists, or owned by a single column).
+type loadState struct {
+	loading     bool
 	showSpinner bool
-	loaded      int
-	total       int
 	err         error
 	loadID      uint64
 	cancel      context.CancelFunc
 }
 
-func (s *libraryStatus) beginSync(loadID uint64, cancel context.CancelFunc) {
-	if s.cancel != nil {
-		s.cancel()
+func (l *loadState) begin(loadID uint64, cancel context.CancelFunc) {
+	if l.cancel != nil {
+		l.cancel()
 	}
-	s.syncing = true
-	s.showSpinner = false
-	s.loaded = 0
-	s.total = 0
-	s.err = nil
-	s.loadID = loadID
-	s.cancel = cancel
+	l.loading = true
+	l.showSpinner = false
+	l.err = nil
+	l.loadID = loadID
+	l.cancel = cancel
+}
+
+func (l *loadState) finish(err error) {
+	if l.cancel != nil {
+		l.cancel()
+		l.cancel = nil
+	}
+	l.loading = false
+	l.showSpinner = false
+	l.err = err
+}
+
+// libraryStatus tracks one library's (or Playlists') item count and sync state
+// for the root column, inspector, and footer.
+type libraryStatus struct {
+	loadState
+	count int
+	known bool
+	stale bool
 }
 
 func (s *libraryStatus) finishSync(count int, err error) {
-	if s.cancel != nil {
-		s.cancel()
-		s.cancel = nil
-	}
-	s.syncing = false
-	s.showSpinner = false
-	s.loaded = 0
-	s.total = 0
-	s.err = err
+	s.loadState.finish(err)
 	if err != nil {
 		if s.known {
 			s.stale = true
@@ -137,7 +112,7 @@ type Model struct {
 	loggedOut     bool
 	loggingOut    bool
 
-	catalog     Catalog
+	catalog     *catalog.Catalog
 	playback    Playback
 	searchIndex *search.Index
 	opts        Options
@@ -154,18 +129,12 @@ type Model struct {
 	nextLoadID        uint64
 	refreshAllPending bool // set by R so handleLibrariesLoaded forces full library refreshes
 
-	// progressCh carries pagination progress ticks from LibraryItems calls.
-	progressCh     chan progressMsg
-	progressCtx    context.Context
-	cancelProgress context.CancelFunc
-
 	// pending tracks in-flight mutations and playback launches by target key.
 	pending       map[string]bool
 	modalSeq      uint64
 	cancelModal   context.CancelFunc
 	notice        notice
 	noticeSeq     int
-	pendingSelect *pendingSelect
 	confirmDelete *media.Playlist
 
 	summaries     map[string]string // fetched synopses by item ID; "" when none
@@ -174,7 +143,7 @@ type Model struct {
 	cancelSummary context.CancelFunc
 }
 
-func New(ctx context.Context, cat Catalog, playback Playback, opts Options) *Model {
+func New(ctx context.Context, cat *catalog.Catalog, playback Playback, opts Options) *Model {
 	ctx, cancel := context.WithCancel(ctx)
 	statuses := make(map[string]*libraryStatus)
 	m := &Model{
@@ -189,7 +158,6 @@ func New(ctx context.Context, cat Catalog, playback Playback, opts Options) *Mod
 		playlistModal: newPlaylistModal(),
 		inputModal:    newInputModal(),
 		libraryStatus: statuses,
-		progressCh:    make(chan progressMsg, 32),
 		pending:       make(map[string]bool),
 		summaries:     make(map[string]string),
 	}
@@ -211,7 +179,7 @@ func New(ctx context.Context, cat Catalog, playback Playback, opts Options) *Mod
 			}
 		}
 	}
-	if opts.HasPlaylists {
+	if cat.HasPlaylists() {
 		if pls, ok := cat.CachedPlaylists(); ok {
 			m.seedLibraryStatus(playlistsLibraryID, len(pls))
 		}
@@ -272,8 +240,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case showSpinnerMsg:
 		m.revealSpinner(msg.loadID)
 		return nil
-	case progressMsg:
-		return m.handleProgress(msg)
 	case librariesLoadedMsg:
 		return m.handleLibrariesLoaded(msg)
 	case libraryLoadedMsg:
@@ -362,67 +328,35 @@ func (m *Model) loadLibraries(force bool) tea.Cmd {
 	}
 	id := m.allocLoadID()
 	ctx, cancel := context.WithCancel(m.ctx)
-	root.beginLoad(id, cancel)
+	root.load.begin(id, cancel)
 	return tea.Batch(
 		fetchLibrariesCmd(m.catalog, ctx, id, force),
 		showSpinnerCmd(id),
 	)
 }
 
-func (m *Model) attachSyncToColumns(kind columnKind, id string, st *libraryStatus) {
-	for _, c := range m.columns {
-		if c.kind == kind && c.id == id {
-			c.loading = true
-			c.showSpinner = st.showSpinner
-			c.loaded = st.loaded
-			c.total = st.total
-			c.err = nil
-			c.loadID = st.loadID
-		}
-	}
-}
-
-func (m *Model) loadLibrary(lib media.Library, force, countCheck bool) tea.Cmd {
+func (m *Model) loadLibrary(lib media.Library, force bool) tea.Cmd {
 	st := m.statusFor(lib.ID)
-	if !force && st.syncing {
-		m.attachSyncToColumns(colLibrary, lib.ID, st)
+	if !force && st.loading {
 		return nil
 	}
 	id := m.allocLoadID()
 	ctx, cancel := context.WithCancel(m.ctx)
-	st.beginSync(id, cancel)
-	m.attachSyncToColumns(colLibrary, lib.ID, st)
-
-	opts := catalog.FetchOptions{
-		Force:      force,
-		CountCheck: countCheck,
-		OnProgress: func(loaded, total int) {
-			select {
-			case m.progressCh <- progressMsg{libID: lib.ID, loadID: id, loaded: loaded, total: total}:
-			default:
-			}
-		},
-	}
-	cmds := []tea.Cmd{
-		fetchLibraryItemsCmd(m.catalog, ctx, lib, id, opts),
+	st.begin(id, cancel)
+	return tea.Batch(
+		fetchLibraryItemsCmd(m.catalog, ctx, lib, id, force),
 		showSpinnerCmd(id),
-	}
-	if cmd := m.ensureProgressListener(); cmd != nil {
-		cmds = append(cmds, cmd)
-	}
-	return tea.Batch(cmds...)
+	)
 }
 
 func (m *Model) loadPlaylists(force bool) tea.Cmd {
 	st := m.statusFor(playlistsLibraryID)
-	if !force && st.syncing {
-		m.attachSyncToColumns(colPlaylists, "", st)
+	if !force && st.loading {
 		return nil
 	}
 	id := m.allocLoadID()
 	ctx, cancel := context.WithCancel(m.ctx)
-	st.beginSync(id, cancel)
-	m.attachSyncToColumns(colPlaylists, "", st)
+	st.begin(id, cancel)
 	return tea.Batch(
 		fetchPlaylistsCmd(m.catalog, ctx, id, force),
 		showSpinnerCmd(id),
@@ -434,91 +368,46 @@ func (m *Model) loadColumn(c *listColumn, force bool) tea.Cmd {
 	case colLibraries:
 		return m.loadLibraries(force)
 	case colLibrary:
-		return m.loadLibrary(c.library, force, false)
+		return m.loadLibrary(c.library, force)
 	case colPlaylists:
 		return m.loadPlaylists(force)
 	}
 	id := m.allocLoadID()
 	ctx, cancel := context.WithCancel(m.ctx)
-	c.beginLoad(id, cancel)
+	c.load.begin(id, cancel)
 	return tea.Batch(
 		fetchColumnCmd(m.catalog, ctx, c.kind, c.id, id, force),
 		showSpinnerCmd(id),
 	)
 }
 
-func (m *Model) syncAllLibraries(force, countCheck bool) tea.Cmd {
+func (m *Model) syncAllLibraries(force bool) tea.Cmd {
 	var cmds []tea.Cmd
 	for _, lib := range m.libraries {
-		cmds = append(cmds, m.loadLibrary(lib, force, countCheck))
+		cmds = append(cmds, m.loadLibrary(lib, force))
 	}
-	if m.opts.HasPlaylists {
+	if m.catalog.HasPlaylists() {
 		cmds = append(cmds, m.loadPlaylists(force))
 	}
 	return tea.Batch(cmds...)
-}
-
-func (m *Model) ensureProgressListener() tea.Cmd {
-	if m.cancelProgress != nil {
-		return nil
-	}
-	m.progressCtx, m.cancelProgress = context.WithCancel(m.ctx)
-	return waitProgressCmd(m.progressCtx, m.progressCh)
-}
-
-func (m *Model) stopProgressListener() {
-	if m.cancelProgress != nil {
-		m.cancelProgress()
-		m.progressCtx = nil
-		m.cancelProgress = nil
-	}
-}
-
-func (m *Model) anyLibrarySyncing() bool {
-	for id, st := range m.libraryStatus {
-		if id != playlistsLibraryID && st.syncing {
-			return true
-		}
-	}
-	return false
 }
 
 // ----------------------------------------------------------------------------
 // Load & mutation message handlers
 // ----------------------------------------------------------------------------
 
-func (m *Model) handleProgress(msg progressMsg) tea.Cmd {
-	if st := m.libraryStatus[msg.libID]; st != nil && st.syncing && st.loadID == msg.loadID {
-		st.loaded = msg.loaded
-		st.total = msg.total
-	}
-	for _, c := range m.columns {
-		if c.kind == colLibrary && c.id == msg.libID && c.loading && c.loadID == msg.loadID {
-			c.loaded = msg.loaded
-			c.total = msg.total
-		}
-	}
-	if m.anyLibrarySyncing() && m.progressCtx != nil {
-		return waitProgressCmd(m.progressCtx, m.progressCh)
-	}
-	m.stopProgressListener()
-	return nil
-}
-
 func (m *Model) handleLibrariesLoaded(msg librariesLoadedMsg) tea.Cmd {
 	root := m.libraryColumn()
-	if root == nil || root.loadID != msg.loadID {
+	if root == nil || root.load.loadID != msg.loadID {
 		return nil
 	}
-	root.finishLoad(msg.err)
+	root.load.finish(msg.err)
 	forceAll := m.refreshAllPending
 	m.refreshAllPending = false
 	if msg.err != nil {
 		return m.notifyError("Loading libraries", msg.err)
 	}
 	m.setLibraries(msg.libs)
-	// Update cached Library structs on any open library column so subsequent
-	// refreshes carry the latest UpdatedAt version.
 	for _, c := range m.columns {
 		if c.kind == colLibrary {
 			if lib := m.findLibrary(c.id); lib != nil {
@@ -534,7 +423,7 @@ func (m *Model) handleLibrariesLoaded(msg librariesLoadedMsg) tea.Cmd {
 			m.searchIndex.ReplaceLibrary(lib.ID, items)
 		}
 	}
-	return m.syncAllLibraries(forceAll, !forceAll)
+	return m.syncAllLibraries(forceAll)
 }
 
 func (m *Model) handleLibraryLoaded(msg libraryLoadedMsg) tea.Cmd {
@@ -543,36 +432,20 @@ func (m *Model) handleLibraryLoaded(msg libraryLoadedMsg) tea.Cmd {
 		return nil
 	}
 	st.finishSync(len(msg.items), msg.err)
-	if !m.anyLibrarySyncing() {
-		m.stopProgressListener()
-	}
-
 	if msg.err != nil {
-		for _, c := range m.columns {
-			if c.kind == colLibrary && c.id == msg.libID && c.loadID == msg.loadID {
-				c.finishLoad(msg.err)
-			}
-		}
-		if p := m.pendingSelect; p != nil && p.libID == msg.libID {
-			m.pendingSelect = nil
-		}
 		return m.notifyError("Loading "+m.libraryName(msg.libID), msg.err)
 	}
-
 	m.searchIndex.ReplaceLibrary(msg.libID, msg.items)
 	if m.overlay == overlaySearch {
 		m.refreshSearch()
 	}
 	for _, c := range m.columns {
 		if c.kind == colLibrary && c.id == msg.libID {
-			if c.loadID == msg.loadID {
-				c.finishLoad(nil)
-			}
 			c.replaceItems(msg.items)
 		}
 	}
 	m.pruneNavigation()
-	return m.completePendingSelect(msg.libID)
+	return nil
 }
 
 func (m *Model) handleColumnLoaded(msg columnLoadedMsg) tea.Cmd {
@@ -580,7 +453,7 @@ func (m *Model) handleColumnLoaded(msg columnLoadedMsg) tea.Cmd {
 	if col == nil {
 		return nil
 	}
-	col.finishLoad(msg.err)
+	col.load.finish(msg.err)
 	if msg.err != nil {
 		return m.notifyError("Loading "+col.title, msg.err)
 	}
@@ -598,18 +471,10 @@ func (m *Model) handlePlaylistsLoaded(msg playlistsLoadedMsg) tea.Cmd {
 	}
 	st.finishSync(len(msg.items), msg.err)
 	if msg.err != nil {
-		for _, c := range m.columns {
-			if c.kind == colPlaylists && c.loadID == msg.loadID {
-				c.finishLoad(msg.err)
-			}
-		}
 		return m.notifyError("Loading playlists", msg.err)
 	}
 	for _, c := range m.columns {
 		if c.kind == colPlaylists {
-			if c.loadID == msg.loadID {
-				c.finishLoad(nil)
-			}
 			c.replaceItems(media.ListItems(msg.items))
 		}
 	}
@@ -638,7 +503,7 @@ func (m *Model) handleWatched(msg watchedMsg) tea.Cmd {
 func (m *Model) handlePlaylistAction(msg playlistActionMsg) tea.Cmd {
 	delete(m.pending, msg.pendingKey)
 	var cmds []tea.Cmd
-	if m.opts.HasPlaylists {
+	if m.catalog.HasPlaylists() {
 		cmds = append(cmds, m.loadPlaylists(true))
 	}
 	if msg.playlistID != "" && !msg.deleted {
@@ -704,13 +569,13 @@ func (m *Model) refreshOpenColumnsFromCache() {
 
 func (m *Model) revealSpinner(loadID uint64) {
 	for _, st := range m.libraryStatus {
-		if st.syncing && st.loadID == loadID {
+		if st.loading && st.loadID == loadID {
 			st.showSpinner = true
 		}
 	}
 	for _, c := range m.columns {
-		if c.loading && c.loadID == loadID {
-			c.showSpinner = true
+		if c.load.loading && c.load.loadID == loadID {
+			c.load.showSpinner = true
 		}
 	}
 }
@@ -720,12 +585,12 @@ func (m *Model) animating() bool {
 		return true
 	}
 	for _, st := range m.libraryStatus {
-		if st.syncing && st.showSpinner {
+		if st.loading && st.showSpinner {
 			return true
 		}
 	}
 	for _, c := range m.columns {
-		if c.loading && c.showSpinner {
+		if c.load.loading && c.load.showSpinner {
 			return true
 		}
 	}
@@ -735,7 +600,7 @@ func (m *Model) animating() bool {
 func (m *Model) activeSyncCount() int {
 	n := 0
 	for _, st := range m.libraryStatus {
-		if st.syncing && st.showSpinner {
+		if st.loading && st.showSpinner {
 			n++
 		}
 	}

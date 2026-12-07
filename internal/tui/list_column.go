@@ -2,7 +2,6 @@ package tui
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -62,14 +61,9 @@ type listColumn struct {
 	sortDir   sortDirection
 	query     string
 
-	// Load state for this column.
-	loading     bool
-	showSpinner bool
-	loaded      int
-	total       int
-	err         error
-	loadID      uint64
-	cancel      context.CancelFunc
+	// Load state for this column (shared with libraryStatus for libraries/playlists).
+	load     *loadState
+	ownsLoad bool
 
 	width, height int
 	spinnerFrame  int
@@ -93,6 +87,8 @@ func newListColumn(title string, opts columnConfig) *listColumn {
 		opts:        opts,
 		title:       title,
 		sortField:   opts.DefaultSort,
+		load:        &loadState{},
+		ownsLoad:    true,
 		filterInput: ti,
 	}
 }
@@ -194,34 +190,9 @@ func (c *listColumn) canDrillInto() bool {
 	}
 }
 
-func (c *listColumn) beginLoad(loadID uint64, cancel context.CancelFunc) {
-	if c.cancel != nil {
-		c.cancel()
-	}
-	c.loading = true
-	c.showSpinner = false
-	c.loaded = 0
-	c.total = 0
-	c.err = nil
-	c.loadID = loadID
-	c.cancel = cancel
-}
-
-func (c *listColumn) finishLoad(err error) {
-	if c.cancel != nil {
-		c.cancel()
-		c.cancel = nil
-	}
-	c.loading = false
-	c.showSpinner = false
-	c.loaded = 0
-	c.total = 0
-	c.err = err
-}
-
-func (c *listColumn) isLoading() bool     { return c.loading && !c.hasContent }
-func (c *listColumn) isRefreshing() bool  { return c.loading && c.hasContent }
-func (c *listColumn) hasLoadFailed() bool { return !c.loading && c.err != nil }
+func (c *listColumn) isLoading() bool     { return c.load.loading && !c.hasContent }
+func (c *listColumn) isRefreshing() bool  { return c.load.loading && c.hasContent }
+func (c *listColumn) hasLoadFailed() bool { return !c.load.loading && c.load.err != nil }
 
 // replaceItems swaps the column's content while preserving the selected item,
 // sort, and filter. On first load it initializes the default sort at the top.
@@ -359,7 +330,7 @@ func (c *listColumn) renderContent() string {
 	itemWidth := max(c.width-borderWidth, 10)
 
 	title := "  " + c.title
-	if c.isRefreshing() && c.showSpinner {
+	if c.isRefreshing() && c.load.showSpinner {
 		title = spinnerFrames[c.spinnerFrame%len(spinnerFrames)] + " " + c.title
 	}
 	titleLine := accentStyle.Render(truncate(title, itemWidth))
@@ -367,12 +338,8 @@ func (c *listColumn) renderContent() string {
 	if c.isLoading() {
 		spinner := spinnerFrames[c.spinnerFrame%len(spinnerFrames)]
 		loadingLine := " "
-		if c.showSpinner {
-			if c.total > 0 {
-				loadingLine = dimStyle.Render(fmt.Sprintf("%s Loading %d/%d...", spinner, c.loaded, c.total))
-			} else {
-				loadingLine = dimStyle.Render(spinner + " Loading...")
-			}
+		if c.load.showSpinner {
+			loadingLine = dimStyle.Render(spinner + " Loading...")
 		}
 		return titleLine + "\n" + " " + "\n" + loadingLine + "\n" + " "
 	}
