@@ -58,11 +58,10 @@ flowchart LR
   back to a transcode once when the player fails before playing, and stops the
   play with its last position. Plex and Jellyfin keep no plays and are launched
   directly.
-- **Optional backend capabilities:** mixed libraries (`catalog.MixedBackend`),
-  playlists (`catalog.PlaylistBackend`), on-demand synopses
-  (`catalog.SummaryBackend`), and play reporting (`player.Tracker`) are
-  interfaces a backend implements or doesn't; the TUI hides playlist rows and
-  actions for a server without them.
+- **Optional backend capabilities:** playlists (`catalog.PlaylistBackend`),
+  on-demand synopses (`catalog.SummaryBackend`), and play reporting
+  (`player.Tracker`) are interfaces a backend implements or doesn't; the TUI
+  hides playlist rows and actions for a server without them.
 
 ## Requests and ownership
 
