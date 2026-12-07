@@ -14,7 +14,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/mmcdole/kino/internal/config"
-	"github.com/mmcdole/kino/internal/media"
+	"github.com/mmcdole/kino/internal/mediaserver"
 	"github.com/mmcdole/kino/internal/mediaserver/jellyfin"
 	"github.com/mmcdole/kino/internal/mediaserver/kivo"
 	"github.com/mmcdole/kino/internal/mediaserver/plex"
@@ -78,7 +78,7 @@ func runSetupFlow(cfg *config.Config, logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	var result *media.Credentials
+	var result *mediaserver.Credentials
 	var err error
 	switch serverType {
 	case config.Plex:
@@ -173,7 +173,7 @@ func detectServerWithSpinner(serverURL string) (config.ServerType, error) {
 
 // signInPlex links this install through plex.tv: the user enters a PIN at
 // plex.tv/link and the token arrives once it is claimed.
-func signInPlex(ctx context.Context, deviceID string, logger *slog.Logger) (*media.Credentials, error) {
+func signInPlex(ctx context.Context, deviceID string, logger *slog.Logger) (*mediaserver.Credentials, error) {
 	auth := plex.NewAuthClient(deviceID, logger)
 
 	fmt.Println()
@@ -192,7 +192,7 @@ func signInPlex(ctx context.Context, deviceID string, logger *slog.Logger) (*med
 	fmt.Println()
 	fmt.Println("Waiting for authentication...")
 
-	token, err := auth.WaitForPIN(ctx, pinID, 5*time.Minute)
+	result, err := auth.WaitForPIN(ctx, pinID, 5*time.Minute)
 	if err != nil {
 		return nil, err
 	}
@@ -200,13 +200,12 @@ func signInPlex(ctx context.Context, deviceID string, logger *slog.Logger) (*med
 	fmt.Println()
 	fmt.Println("Authentication successful!")
 
-	// Plex API calls need only the token.
-	return &media.Credentials{Token: token}, nil
+	return result, nil
 }
 
 // signInKivo links this install by device code: the user approves the code
 // in Kivo's web client, at /link or another signed-in app.
-func signInKivo(ctx context.Context, serverURL, deviceID string, logger *slog.Logger) (*media.Credentials, error) {
+func signInKivo(ctx context.Context, serverURL, deviceID string, logger *slog.Logger) (*mediaserver.Credentials, error) {
 	auth := kivo.NewAuthClient(serverURL, logger)
 	name := "kino"
 	if host, err := os.Hostname(); err == nil && host != "" {
@@ -240,7 +239,7 @@ func signInKivo(ctx context.Context, serverURL, deviceID string, logger *slog.Lo
 }
 
 // signInJellyfin prompts for a username and password and signs in.
-func signInJellyfin(ctx context.Context, serverURL, deviceID string, logger *slog.Logger) (*media.Credentials, error) {
+func signInJellyfin(ctx context.Context, serverURL, deviceID string, logger *slog.Logger) (*mediaserver.Credentials, error) {
 	fmt.Println()
 	fmt.Println("Jellyfin Authentication")
 	fmt.Println("━━━━━━━━━━━━━━━━━━━━━━━━")

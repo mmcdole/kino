@@ -27,13 +27,6 @@ func LibraryItems(libs []Library) []ListItem {
 	return items
 }
 
-// Credentials are what a successful sign-in returns.
-type Credentials struct {
-	Token    string // Access token for API calls
-	UserID   string // User identifier (required for Jellyfin)
-	Username string // Display username
-}
-
 // Type distinguishes content types
 type Type int
 

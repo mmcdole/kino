@@ -37,7 +37,7 @@ const (
 
 // Authenticate signs in to a Jellyfin server with a username and password.
 // The device ID must be unique per install (see buildAuthHeader).
-func Authenticate(ctx context.Context, serverURL, deviceID, username, password string, logger *slog.Logger) (*media.Credentials, error) {
+func Authenticate(ctx context.Context, serverURL, deviceID, username, password string, logger *slog.Logger) (*mediaserver.Credentials, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -76,7 +76,7 @@ func Authenticate(ctx context.Context, serverURL, deviceID, username, password s
 		return nil, fmt.Errorf("failed to parse auth response: %w", err)
 	}
 
-	return &media.Credentials{
+	return &mediaserver.Credentials{
 		Token:    authResp.AccessToken,
 		UserID:   authResp.User.ID,
 		Username: authResp.User.Name,

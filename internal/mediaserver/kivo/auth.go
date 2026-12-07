@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mmcdole/kino/internal/media"
 	"github.com/mmcdole/kino/internal/mediaserver"
 )
 
@@ -91,7 +90,7 @@ func (a *AuthClient) StartDeviceCode(ctx context.Context, name, clientID string)
 
 // WaitForDeviceCode polls until the code is approved, denied or expired, and
 // returns the signed-in user's credentials.
-func (a *AuthClient) WaitForDeviceCode(ctx context.Context, dc DeviceCode) (*media.Credentials, error) {
+func (a *AuthClient) WaitForDeviceCode(ctx context.Context, dc DeviceCode) (*mediaserver.Credentials, error) {
 	data, err := json.Marshal(deviceCodePoll{Secret: dc.secret})
 	if err != nil {
 		return nil, err
@@ -141,7 +140,7 @@ func (a *AuthClient) poll(ctx context.Context, data []byte) (string, error) {
 	return s.Token, nil
 }
 
-func (a *AuthClient) credentials(ctx context.Context, token string) (*media.Credentials, error) {
+func (a *AuthClient) credentials(ctx context.Context, token string) (*mediaserver.Credentials, error) {
 	api := a.api
 	api.Header = func(h http.Header) { h.Set("Authorization", "Bearer "+token) }
 	body, err := api.Do(ctx, mediaserver.Request{Method: http.MethodGet, Path: "/users/me"})
@@ -152,5 +151,5 @@ func (a *AuthClient) credentials(ctx context.Context, token string) (*media.Cred
 	if err := json.Unmarshal(body, &me); err != nil {
 		return nil, fmt.Errorf("failed to parse response: %w", err)
 	}
-	return &media.Credentials{Token: token, UserID: me.ID, Username: me.Username}, nil
+	return &mediaserver.Credentials{Token: token, UserID: me.ID, Username: me.Username}, nil
 }

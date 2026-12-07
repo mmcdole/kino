@@ -15,6 +15,13 @@ import (
 	"github.com/mmcdole/kino/internal/media"
 )
 
+// Credentials are what a successful server sign-in returns.
+type Credentials struct {
+	Token    string // Access token for API calls
+	UserID   string // User identifier (Jellyfin and Kivo)
+	Username string // Display username
+}
+
 // Request describes one API call. Only idempotent requests may set Retry:
 // repeating a mutation can apply it twice.
 type Request struct {

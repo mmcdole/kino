@@ -107,8 +107,8 @@ func (a *AuthClient) checkPIN(ctx context.Context, pinID int) (token string, cla
 	return pinResp.AuthToken, true, nil
 }
 
-// WaitForPIN polls for PIN claim with exponential backoff
-func (a *AuthClient) WaitForPIN(ctx context.Context, pinID int, timeout time.Duration) (string, error) {
+// WaitForPIN polls for PIN claim with exponential backoff.
+func (a *AuthClient) WaitForPIN(ctx context.Context, pinID int, timeout time.Duration) (*mediaserver.Credentials, error) {
 	deadline := time.Now().Add(timeout)
 	interval := 1 * time.Second
 	maxInterval := 5 * time.Second
@@ -116,19 +116,19 @@ func (a *AuthClient) WaitForPIN(ctx context.Context, pinID int, timeout time.Dur
 	for time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return nil, ctx.Err()
 		case <-time.After(interval):
 			token, claimed, err := a.checkPIN(ctx, pinID)
 			if err != nil {
 				if errors.Is(err, errPINExpired) || ctx.Err() != nil {
-					return "", err
+					return nil, err
 				}
 				a.logger.Warn("PIN check error, retrying", "error", err)
 				continue
 			}
 
 			if claimed {
-				return token, nil
+				return &mediaserver.Credentials{Token: token}, nil
 			}
 
 			// Increase interval up to max
@@ -136,5 +136,5 @@ func (a *AuthClient) WaitForPIN(ctx context.Context, pinID int, timeout time.Dur
 		}
 	}
 
-	return "", errPINExpired
+	return nil, errPINExpired
 }
