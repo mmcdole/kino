@@ -67,13 +67,13 @@ func TestBackendCancellationAndNotFound(t *testing.T) {
 			case "kivo":
 				client = kivo.NewClient(srv.URL, "token", nil)
 			}
-			if err := client.MarkPlayed(context.Background(), "missing"); !errors.Is(err, media.ErrItemNotFound) {
+			if err := client.SetWatched(context.Background(), "missing", true); !errors.Is(err, media.ErrItemNotFound) {
 				t.Fatalf("404: %v", err)
 			}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			done := make(chan error, 1)
-			go func() { done <- client.MarkPlayed(ctx, "item") }()
+			go func() { done <- client.SetWatched(ctx, "item", true) }()
 			<-started
 			cancel()
 			if err := <-done; !errors.Is(err, context.Canceled) || errors.Is(err, media.ErrServerOffline) {

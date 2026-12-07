@@ -32,7 +32,7 @@ func latest(t *testing.T, svc *Catalog, r Collection, pred func(State) bool) Sta
 }
 
 func TestSlowConsumerStillSeesFinalState(t *testing.T) {
-	r := Collection{Kind: KindMovies, ID: "a", LibraryID: "a"}
+	r := Collection{Kind: KindLibrary, ID: "a", LibraryID: "a"}
 	backend := fakeBackend{}
 	backend.movies = func(context.Context) ([]*media.Item, int, error) {
 		return []*media.Item{{ID: "m"}}, 1, nil
@@ -50,7 +50,7 @@ func TestSlowConsumerStillSeesFinalState(t *testing.T) {
 }
 
 func TestCacheHitDoesNotClearErrorButValidatedResultDoes(t *testing.T) {
-	r := Collection{Kind: KindMovies, ID: "a", LibraryID: "a"}
+	r := Collection{Kind: KindLibrary, ID: "a", LibraryID: "a"}
 	fail := true
 	backend := fakeBackend{movies: func(context.Context) ([]*media.Item, int, error) {
 		if fail {
@@ -82,7 +82,7 @@ func TestCacheHitDoesNotClearErrorButValidatedResultDoes(t *testing.T) {
 
 func TestWatchPublishesPatchedSnapshot(t *testing.T) {
 	svc, mem := testCatalog(t, watchBackend{watch: func(context.Context) error { return nil }})
-	r := Collection{Kind: KindMovies, ID: "a", LibraryID: "a"}
+	r := Collection{Kind: KindLibrary, ID: "a", LibraryID: "a"}
 	if err := mem.put(r.Key(), cachedEntry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
 		t.Fatal(err)
 	}

@@ -26,7 +26,10 @@ type browsingBackend struct {
 	movieCalls atomic.Int32
 }
 
-func (b *browsingBackend) Movies(ctx context.Context, _ string, _, _ int) ([]*media.Item, int, error) {
+func (b *browsingBackend) LibraryItems(ctx context.Context, _ string, libType media.LibraryType, _, _ int) ([]media.ListItem, int, error) {
+	if libType == media.LibraryShow {
+		return media.ListItems(b.shows), len(b.shows), nil
+	}
 	b.movieCalls.Add(1)
 	if b.gate != nil {
 		select {
@@ -41,12 +44,9 @@ func (b *browsingBackend) Movies(ctx context.Context, _ string, _, _ int) ([]*me
 		return nil, 0, media.ErrServerOffline
 	}
 	if b.movies != nil {
-		return b.movies, len(b.movies), nil
+		return media.ListItems(b.movies), len(b.movies), nil
 	}
-	return []*media.Item{{ID: "movie", Title: "Fresh title", IsPlayed: b.played}}, 1, nil
-}
-func (b *browsingBackend) Shows(context.Context, string, int, int) ([]*media.Show, int, error) {
-	return b.shows, len(b.shows), nil
+	return []media.ListItem{&media.Item{ID: "movie", Title: "Fresh title", IsPlayed: b.played}}, 1, nil
 }
 func (b *browsingBackend) Seasons(context.Context, string) ([]*media.Season, error) {
 	return b.seasons, nil
@@ -57,10 +57,10 @@ func (b *browsingBackend) Episodes(context.Context, string) ([]*media.Item, erro
 func (b *browsingBackend) LibraryItemCount(context.Context, string, media.LibraryType) (int, error) {
 	return 1, nil
 }
-func (b *browsingBackend) MarkPlayed(context.Context, string) error {
+func (b *browsingBackend) SetWatched(_ context.Context, _ string, played bool) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.played = true
+	b.played = played
 	return nil
 }
 

@@ -24,7 +24,7 @@ type watchBackend struct {
 	watch func(context.Context) error
 }
 
-func (b watchBackend) MarkPlayed(ctx context.Context, _ string) error { return b.watch(ctx) }
+func (b watchBackend) SetWatched(ctx context.Context, _ string, _ bool) error { return b.watch(ctx) }
 
 func TestCloseWaitsForWriteReconciliation(t *testing.T) {
 	started, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
@@ -58,7 +58,7 @@ func TestCloseWaitsForWriteReconciliation(t *testing.T) {
 
 func TestUncertainWatchWriteRequiresRevalidation(t *testing.T) {
 	svc, mem := testCatalog(t, watchBackend{watch: func(context.Context) error { return media.ErrServerOffline }})
-	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
+	r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
 	if err := mem.put(r.Key(), cachedEntry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestWatchPatchUpdatesInMemoryStateWithoutResurrectingOldDisk(t *testing.T) 
 			return []*media.Item{{ID: "movie", Title: "Current"}}, 1, nil
 		},
 	})
-	r := Collection{Kind: KindMovies, ID: "a", LibraryID: "a"}
+	r := Collection{Kind: KindLibrary, ID: "a", LibraryID: "a"}
 	if err := mem.put(r.Key(), cachedEntry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie", Title: "Outdated"}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestWatchPatchUpdatesInMemoryStateWithoutResurrectingOldDisk(t *testing.T) 
 
 func TestWatchPublishesOnlyCollectionsContainingTheItem(t *testing.T) {
 	svc, mem := testCatalog(t, watchBackend{watch: func(context.Context) error { return nil }})
-	holds := Collection{Kind: KindMovies, ID: "a", LibraryID: "a"}
+	holds := Collection{Kind: KindLibrary, ID: "a", LibraryID: "a"}
 	other := Episodes("a", "show", "season")
 	for r, id := range map[Collection]string{holds: "movie", other: "episode"} {
 		if err := mem.put(r.Key(), cachedEntry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: id}}}); err != nil {

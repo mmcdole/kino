@@ -33,7 +33,7 @@ func (m *Model) allLibraryEntries() []media.Library {
 // or "" when the collection is not shown in the library column.
 func libraryStateID(col catalog.Collection) string {
 	switch col.Kind {
-	case catalog.KindMovies, catalog.KindShows, catalog.KindMixed:
+	case catalog.KindLibrary:
 		return col.LibraryID
 	case catalog.KindPlaylists:
 		return playlistsLibraryID

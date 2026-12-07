@@ -185,24 +185,21 @@ func (c *Client) Libraries(ctx context.Context) ([]media.Library, error) {
 	return mapLibraries(container.Directory), nil
 }
 
-// Movies returns one page of movies from a movie library.
+// LibraryItems returns one page of items from a library section.
 // If limit == 0, Plex uses its default page size; catalog drives pagination.
-func (c *Client) Movies(ctx context.Context, libID string, offset, limit int) ([]*media.Item, int, error) {
+func (c *Client) LibraryItems(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error) {
 	meta, total, err := c.getLibraryPage(ctx, libID, offset, limit)
 	if err != nil {
 		return nil, 0, err
 	}
-	return mapMovies(meta), total, nil
-}
-
-// Shows returns one page of TV shows from a show library.
-// If limit == 0, Plex uses its default page size; catalog drives pagination.
-func (c *Client) Shows(ctx context.Context, libID string, offset, limit int) ([]*media.Show, int, error) {
-	meta, total, err := c.getLibraryPage(ctx, libID, offset, limit)
-	if err != nil {
-		return nil, 0, err
+	switch libType {
+	case media.LibraryMovie:
+		return media.ListItems(mapMovies(meta)), total, nil
+	case media.LibraryShow:
+		return media.ListItems(mapShows(meta)), total, nil
+	default:
+		return nil, 0, fmt.Errorf("plex does not support %q libraries", libType)
 	}
-	return mapShows(meta), total, nil
 }
 
 // LibraryItemCount returns the total item count for a library section
@@ -282,13 +279,11 @@ func (c *Client) scrobble(ctx context.Context, path, itemID string) error {
 	return err
 }
 
-// MarkPlayed marks an item as fully watched.
-func (c *Client) MarkPlayed(ctx context.Context, itemID string) error {
-	return c.scrobble(ctx, "/:/scrobble", itemID)
-}
-
-// MarkUnplayed marks an item as unwatched.
-func (c *Client) MarkUnplayed(ctx context.Context, itemID string) error {
+// SetWatched marks an item as watched or unwatched.
+func (c *Client) SetWatched(ctx context.Context, itemID string, played bool) error {
+	if played {
+		return c.scrobble(ctx, "/:/scrobble", itemID)
+	}
 	return c.scrobble(ctx, "/:/unscrobble", itemID)
 }
 
@@ -314,49 +309,33 @@ func metadataURI(identity, ids string) string {
 	return fmt.Sprintf("server://%s/com.plexapp.plugins.library/library/metadata/%s", identity, ids)
 }
 
-// CreatePlaylist creates a new playlist with the given title and initial items.
-// Plex does not support creating empty playlists, so at least one itemID is required.
-func (c *Client) CreatePlaylist(ctx context.Context, title string, itemIDs []string) (*media.Playlist, error) {
-	if len(itemIDs) == 0 {
-		return nil, fmt.Errorf("plex does not support creating empty playlists")
+// CreatePlaylist creates a new playlist with the given title and initial item.
+// Plex does not support creating empty playlists, so itemID is required.
+func (c *Client) CreatePlaylist(ctx context.Context, title, itemID string) error {
+	if itemID == "" {
+		return fmt.Errorf("plex does not support creating empty playlists")
 	}
 
 	identity, err := c.serverIdentity(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	query := url.Values{}
 	query.Set("type", "video")
 	query.Set("title", title)
 	query.Set("smart", "0")
-	query.Set("uri", metadataURI(identity, strings.Join(itemIDs, ",")))
+	query.Set("uri", metadataURI(identity, itemID))
 
-	respBody, err := c.send(ctx, http.MethodPost, "/playlists", query)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create playlist: %w", err)
+	if _, err := c.send(ctx, http.MethodPost, "/playlists", query); err != nil {
+		return fmt.Errorf("failed to create playlist: %w", err)
 	}
-
-	container, err := c.parseResponse(respBody)
-	if err != nil {
-		return nil, err
-	}
-
-	if len(container.Metadata) == 0 {
-		return nil, fmt.Errorf("no playlist returned from server")
-	}
-
-	playlists := mapPlaylists(container.Metadata)
-	if len(playlists) == 0 {
-		return nil, fmt.Errorf("failed to parse created playlist")
-	}
-
-	return playlists[0], nil
+	return nil
 }
 
-// AddToPlaylist adds items to an existing playlist.
-func (c *Client) AddToPlaylist(ctx context.Context, playlistID string, itemIDs []string) error {
-	if len(itemIDs) == 0 {
+// AddToPlaylist adds an item to an existing playlist.
+func (c *Client) AddToPlaylist(ctx context.Context, playlistID, itemID string) error {
+	if itemID == "" {
 		return nil
 	}
 
@@ -364,18 +343,12 @@ func (c *Client) AddToPlaylist(ctx context.Context, playlistID string, itemIDs [
 	if err != nil {
 		return err
 	}
-	path := fmt.Sprintf("/playlists/%s/items", playlistID)
+	query := url.Values{}
+	query.Set("uri", metadataURI(identity, itemID))
 
-	// Add items one at a time for reliability
-	for _, itemID := range itemIDs {
-		query := url.Values{}
-		query.Set("uri", metadataURI(identity, itemID))
-
-		if _, err := c.send(ctx, http.MethodPut, path, query); err != nil {
-			return fmt.Errorf("failed to add item to playlist: %w", err)
-		}
+	if _, err := c.send(ctx, http.MethodPut, fmt.Sprintf("/playlists/%s/items", playlistID), query); err != nil {
+		return fmt.Errorf("failed to add item to playlist: %w", err)
 	}
-
 	return nil
 }
 

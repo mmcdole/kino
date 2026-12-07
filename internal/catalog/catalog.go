@@ -316,11 +316,7 @@ func (c *Catalog) fresh(col Collection, entry cachedEntry) bool {
 // countCheckable reports whether revalidation may confirm a library's cached
 // item list by its count instead of downloading it again.
 func (c *Catalog) countCheckable(col Collection, entry cachedEntry) bool {
-	switch col.Kind {
-	case KindMovies, KindShows, KindMixed:
-		return c.younger(col, entry, contentMaxAge)
-	}
-	return false
+	return col.Kind == KindLibrary && c.younger(col, entry, contentMaxAge)
 }
 
 func (c *Catalog) younger(col Collection, entry cachedEntry, limit time.Duration) bool {
@@ -368,7 +364,7 @@ func (c *Catalog) run(tc *trackedCollection, col Collection, f *flight, cached c
 	countMatched := false
 	if canCheckCount {
 		var count int
-		count, err = c.backend.LibraryItemCount(f.ctx, col.LibraryID, libraryType(col.Kind))
+		count, err = c.backend.LibraryItemCount(f.ctx, col.LibraryID, col.LibraryType)
 		if err == nil && count == len(cached.Items) {
 			entry = cached
 			result.Items = cached.Items
@@ -436,17 +432,6 @@ func (c *Catalog) run(tc *trackedCollection, col Collection, f *flight, cached c
 	}
 	f.err = err
 	close(f.done)
-}
-
-func libraryType(kind Kind) media.LibraryType {
-	switch kind {
-	case KindMovies:
-		return media.LibraryMovie
-	case KindShows:
-		return media.LibraryShow
-	default:
-		return media.LibraryMixed
-	}
 }
 
 // operation makes every public operation part of the catalog lifetime, including

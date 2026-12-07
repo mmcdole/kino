@@ -228,7 +228,7 @@ func TestNewFallsBackToMemoryOnlyWhenCacheDirUnavailable(t *testing.T) {
 	}, filepath.Join(blocker, "subdir"))
 	defer svc.Close()
 
-	st, err := svc.Load(context.Background(), Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}, UseCache)
+	st, err := svc.Load(context.Background(), Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}, UseCache)
 	if err != nil || len(st.Items) != 1 || st.Items[0].GetID() != "m" {
 		t.Fatalf("memory-only fallback failed: %+v, %v", st, err)
 	}
@@ -244,7 +244,7 @@ func TestFailedSetWatchedDoesNotPassCountCheckOnRevalidate(t *testing.T) {
 			return []*media.Item{{ID: "movie", IsPlayed: true}}, 1, nil
 		},
 	})
-	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
+	r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
 	if err := mem.put(r.Key(), cachedEntry{
 		Items:     []media.ListItem{&media.Item{ID: "movie", IsPlayed: false}},
 		FetchedAt: time.Now(),
@@ -269,8 +269,8 @@ func TestFailedSetWatchedDoesNotPassCountCheckOnRevalidate(t *testing.T) {
 
 func TestColdLoadDoesNotCancelNewerVersionFlight(t *testing.T) {
 	mem := newMemDisk()
-	v100 := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib", Version: 100}
-	v101 := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib", Version: 101}
+	v100 := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib", Version: 100}
+	v101 := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib", Version: 101}
 	if err := mem.put(v100.Key(), cachedEntry{
 		Items:     []media.ListItem{&media.Item{ID: "old"}},
 		FetchedAt: time.Now(),
@@ -337,7 +337,7 @@ func (d *hookPatchDisk) updateMatching(ids []string, fn func(map[string]cachedEn
 
 func TestReconcileWatchPatchesConcurrentlyWarmedCollection(t *testing.T) {
 	mem := newMemDisk()
-	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
+	r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
 	if err := mem.put(r.Key(), cachedEntry{
 		Items:     []media.ListItem{&media.Item{ID: "movie"}},
 		FetchedAt: time.Now(),
@@ -424,7 +424,7 @@ func TestUpdatesUnblocksOnCloseAndNeverReturnsEmpty(t *testing.T) {
 		},
 	})
 	// Rapidly publish updates while draining to exercise signal coalescing.
-	r := Collection{Kind: KindMovies, ID: "a", LibraryID: "a"}
+	r := Collection{Kind: KindLibrary, ID: "a", LibraryID: "a"}
 	for range 20 {
 		if _, err := svc.Load(context.Background(), r, Refresh); err != nil {
 			t.Fatal(err)
@@ -552,7 +552,7 @@ func TestSupersededRefreshAndCheckPlaylistsStillValidateAgainstServer(t *testing
 			Items:     []media.ListItem{&media.Item{ID: "other"}},
 			FetchedAt: time.Now(),
 		})
-		_ = mem.put(Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}.Key(), cachedEntry{
+		_ = mem.put(Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}.Key(), cachedEntry{
 			Items:     []media.ListItem{&media.Item{ID: "other"}},
 			FetchedAt: time.Now(),
 		})
@@ -595,7 +595,7 @@ func TestSupersededRefreshAndCheckPlaylistsStillValidateAgainstServer(t *testing
 				}
 			},
 		})
-		r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
+		r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
 		_ = mem.put(r.Key(), cachedEntry{Items: []media.ListItem{&media.Item{ID: "cached"}}, FetchedAt: time.Now()})
 
 		done1 := make(chan State, 1)
@@ -640,7 +640,7 @@ func TestUseCacheOnExpiredWatchStateSupersedesCountCheck(t *testing.T) {
 			return []*media.Item{{ID: "movie", IsPlayed: true}}, 1, nil
 		},
 	})
-	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
+	r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
 	_ = mem.put(r.Key(), cachedEntry{
 		Items:     []media.ListItem{&media.Item{ID: "movie", IsPlayed: false}},
 		FetchedAt: time.Now().Add(-maxAge - time.Minute),
@@ -664,7 +664,7 @@ func TestUseCacheOnExpiredWatchStateSupersedesCountCheck(t *testing.T) {
 }
 
 func TestLoadAndUpdatesReturnConsistentState(t *testing.T) {
-	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
+	r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
 	mode := "ok"
 	svc, mem := testCatalog(t, fakeBackend{
 		movies: func(context.Context) ([]*media.Item, int, error) {
@@ -707,7 +707,7 @@ func TestLoadAndUpdatesReturnConsistentState(t *testing.T) {
 
 func TestFailedSetWatchedDoesNotResurrectFreshDiskOnConcurrentColdLoad(t *testing.T) {
 	mem := newMemDisk()
-	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
+	r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
 	_ = mem.put(r.Key(), cachedEntry{Items: []media.ListItem{&media.Item{ID: "movie"}}, FetchedAt: time.Now()})
 	gate := &gatedCache{diskStore: mem, key: r.Key(), started: make(chan struct{}), release: make(chan struct{})}
 	var fetches atomic.Int32
@@ -748,7 +748,7 @@ func TestMemoryOnlyModeWorksAcrossReadsAndWrites(t *testing.T) {
 	svc := New(context.Background(), backend, "")
 	defer svc.Close()
 
-	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
+	r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
 	if _, ok := svc.Cached(r); ok {
 		t.Fatal("expected cache miss on empty memory-only catalog")
 	}
@@ -768,7 +768,7 @@ func TestMemoryOnlyModeWorksAcrossReadsAndWrites(t *testing.T) {
 
 func TestRefreshDoesNotAcceptCountCheckAsFullFetch(t *testing.T) {
 	mem := newMemDisk()
-	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
+	r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
 	_ = mem.put(r.Key(), cachedEntry{Items: []media.ListItem{&media.Item{ID: "old"}}, FetchedAt: time.Now()})
 	gate := &gatedCache{diskStore: mem, key: r.Key(), started: make(chan struct{}), release: make(chan struct{})}
 	var fullFetches atomic.Int32
@@ -805,7 +805,7 @@ func TestRefreshDoesNotAcceptCountCheckAsFullFetch(t *testing.T) {
 
 func TestSatisfiedLoadDoesNotCancelUnrelatedFlightOrStickFetchingTrue(t *testing.T) {
 	mem := newMemDisk()
-	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
+	r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
 	_ = mem.put(r.Key(), cachedEntry{Items: []media.ListItem{&media.Item{ID: "old"}}, FetchedAt: time.Now()})
 	gate := &gatedCache{diskStore: mem, key: r.Key(), started: make(chan struct{}), release: make(chan struct{})}
 	countStarted, countRelease := make(chan struct{}), make(chan struct{})
@@ -889,7 +889,7 @@ func TestFailedDiskExpireOnUnrequestedPlaylistStillForcesRefetch(t *testing.T) {
 
 func TestFailedSetWatchedExpiresUnrequestedPersistedCollectionsOnDisk(t *testing.T) {
 	disk := openTestDiskCache(t)
-	movies := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
+	movies := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
 	_ = disk.put(movies.Key(), cachedEntry{
 		Items:     []media.ListItem{&media.Item{ID: "movie", IsPlayed: false}},
 		FetchedAt: time.Now(),
@@ -930,12 +930,12 @@ func TestWarmExpiryPublishesStaleBeforeFetching(t *testing.T) {
 			return nil, 0, ctx.Err()
 		},
 	})
-	r1 := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib", Version: 1}
+	r1 := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib", Version: 1}
 	if _, err := svc.Load(context.Background(), r1, UseCache); err != nil {
 		t.Fatal(err)
 	}
 	// Version bumps to 2; caller starts Load and cancels before completion.
-	r2 := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib", Version: 2}
+	r2 := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib", Version: 2}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
@@ -963,7 +963,7 @@ func TestSetWatchedClearsFetchingForInterruptedUncachedCollectionOnSharedDisk(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := Collection{Kind: KindMovies, ID: "lib", LibraryID: "lib"}
+	r := Collection{Kind: KindLibrary, ID: "lib", LibraryID: "lib"}
 	fetchStarted, flightExit := make(chan struct{}), make(chan struct{})
 	svc := newCatalog(context.Background(), fakeBackend{
 		playlistServer: watchBackend{watch: func(context.Context) error { return nil }},

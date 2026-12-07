@@ -32,13 +32,11 @@ func TestMutations401MapToErrAuthFailed(t *testing.T) {
 	ctx := context.Background()
 
 	calls := map[string]error{
-		"MarkPlayed":     c.MarkPlayed(ctx, "x"),
-		"MarkUnplayed":   c.MarkUnplayed(ctx, "x"),
-		"AddToPlaylist":  c.AddToPlaylist(ctx, "p", []string{"x"}),
+		"SetWatched(true)":  c.SetWatched(ctx, "x", true),
+		"SetWatched(false)": c.SetWatched(ctx, "x", false),
+		"AddToPlaylist":     c.AddToPlaylist(ctx, "p", "x"),
+		"CreatePlaylist":    c.CreatePlaylist(ctx, "t", "x"),
 		"DeletePlaylist": c.DeletePlaylist(ctx, "p"),
-	}
-	if _, err := c.CreatePlaylist(ctx, "t", []string{"x"}); err != nil {
-		calls["CreatePlaylist"] = err
 	}
 	if err := c.RemoveFromPlaylist(ctx, "p", "x"); err != nil {
 		calls["RemoveFromPlaylist"] = err
@@ -54,7 +52,7 @@ func TestMutations401MapToErrAuthFailed(t *testing.T) {
 // Network errors wrap ErrServerOffline while preserving the cause.
 func TestNetworkErrorWrapsServerOffline(t *testing.T) {
 	c := NewClient(closedURL(t), "tok", "user1", "dev1", nil)
-	err := c.MarkPlayed(context.Background(), "x")
+	err := c.SetWatched(context.Background(), "x", true)
 	if !errors.Is(err, media.ErrServerOffline) {
 		t.Fatalf("network error not mapped: %v", err)
 	}
@@ -83,7 +81,7 @@ func TestRetryPolicy(t *testing.T) {
 		t.Fatalf("GET attempts = %d, want %d", got, maxRetries+1)
 	}
 
-	if err := c.MarkPlayed(ctx, "x"); err == nil {
+	if err := c.SetWatched(ctx, "x", true); err == nil {
 		t.Fatal("expected error")
 	}
 	if got := posts.Load(); got != 1 {
@@ -96,7 +94,7 @@ func Test2xxAccepted(t *testing.T) {
 	c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	if err := c.MarkPlayed(context.Background(), "x"); err != nil {
+	if err := c.SetWatched(context.Background(), "x", true); err != nil {
 		t.Fatalf("204 rejected: %v", err)
 	}
 }

@@ -109,32 +109,28 @@ func (c *Client) Libraries(ctx context.Context) ([]media.Library, error) {
 	return mapLibraries(resp.Items), nil
 }
 
-// Movies returns paginated movies from a movie library.
-func (c *Client) Movies(ctx context.Context, libID string, offset, limit int) ([]*media.Item, int, error) {
-	resp, err := c.getLibraryItems(ctx, libID, "Movie", "Overview,DateCreated,MediaSources,MediaStreams", offset, limit)
-	if err != nil {
-		return nil, 0, err
+// LibraryItems returns one page of items from a movie, show, or mixed library.
+func (c *Client) LibraryItems(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error) {
+	switch libType {
+	case media.LibraryMovie:
+		resp, err := c.getLibraryItems(ctx, libID, "Movie", "Overview,DateCreated,MediaSources,MediaStreams", offset, limit)
+		if err != nil {
+			return nil, 0, err
+		}
+		return media.ListItems(mapMovies(resp.Items, libID)), resp.TotalRecordCount, nil
+	case media.LibraryShow:
+		resp, err := c.getLibraryItems(ctx, libID, "Series", "Overview,ChildCount,RecursiveItemCount,DateCreated,DateLastMediaAdded,MediaSources,MediaStreams", offset, limit)
+		if err != nil {
+			return nil, 0, err
+		}
+		return media.ListItems(mapShows(resp.Items, libID)), resp.TotalRecordCount, nil
+	default:
+		resp, err := c.getLibraryItems(ctx, libID, "Movie,Series", "Overview,ChildCount,RecursiveItemCount,DateCreated,DateLastMediaAdded,MediaSources,MediaStreams", offset, limit)
+		if err != nil {
+			return nil, 0, err
+		}
+		return mapLibraryContent(resp.Items, libID), resp.TotalRecordCount, nil
 	}
-	return mapMovies(resp.Items, libID), resp.TotalRecordCount, nil
-}
-
-// Shows returns paginated TV shows from a show library.
-func (c *Client) Shows(ctx context.Context, libID string, offset, limit int) ([]*media.Show, int, error) {
-	resp, err := c.getLibraryItems(ctx, libID, "Series", "Overview,ChildCount,RecursiveItemCount,DateCreated,DateLastMediaAdded,MediaSources,MediaStreams", offset, limit)
-	if err != nil {
-		return nil, 0, err
-	}
-	return mapShows(resp.Items, libID), resp.TotalRecordCount, nil
-}
-
-// MixedContent returns paginated content (movies AND shows) from a mixed library.
-// This fetches both types in a single API call with server-side sorting.
-func (c *Client) MixedContent(ctx context.Context, libID string, offset, limit int) ([]media.ListItem, int, error) {
-	resp, err := c.getLibraryItems(ctx, libID, "Movie,Series", "Overview,ChildCount,RecursiveItemCount,DateCreated,DateLastMediaAdded,MediaSources,MediaStreams", offset, limit)
-	if err != nil {
-		return nil, 0, err
-	}
-	return mapLibraryContent(resp.Items, libID), resp.TotalRecordCount, nil
 }
 
 // LibraryItemCount returns the total item count for a library without
@@ -227,20 +223,15 @@ func (c *Client) playableURL(ctx context.Context, itemID string) (string, error)
 	return streamURL, nil
 }
 
-// MarkPlayed marks an item as fully watched.
-func (c *Client) MarkPlayed(ctx context.Context, itemID string) error {
-	path := fmt.Sprintf("/Users/%s/PlayedItems/%s", c.userID, itemID)
-	if _, err := c.send(ctx, http.MethodPost, path, nil, nil); err != nil {
-		return fmt.Errorf("failed to mark as played: %w", err)
+// SetWatched marks an item as watched or unwatched.
+func (c *Client) SetWatched(ctx context.Context, itemID string, played bool) error {
+	method := http.MethodDelete
+	if played {
+		method = http.MethodPost
 	}
-	return nil
-}
-
-// MarkUnplayed marks an item as unwatched.
-func (c *Client) MarkUnplayed(ctx context.Context, itemID string) error {
 	path := fmt.Sprintf("/Users/%s/PlayedItems/%s", c.userID, itemID)
-	if _, err := c.send(ctx, http.MethodDelete, path, nil, nil); err != nil {
-		return fmt.Errorf("failed to mark as unplayed: %w", err)
+	if _, err := c.send(ctx, method, path, nil, nil); err != nil {
+		return fmt.Errorf("failed to set watched=%t: %w", played, err)
 	}
 	return nil
 }
@@ -272,49 +263,35 @@ func (c *Client) PlaylistItems(ctx context.Context, playlistID string) ([]*media
 	return mapVideoItems(resp.Items), nil
 }
 
-// CreatePlaylist creates a new playlist with the given title and optional initial items.
-func (c *Client) CreatePlaylist(ctx context.Context, title string, itemIDs []string) (*media.Playlist, error) {
+// CreatePlaylist creates a new playlist with the given title and optional initial item.
+func (c *Client) CreatePlaylist(ctx context.Context, title, itemID string) error {
 	reqBody := map[string]any{
 		"Name":   title,
 		"UserId": c.userID,
 	}
-	if len(itemIDs) > 0 {
-		reqBody["Ids"] = itemIDs
+	if itemID != "" {
+		reqBody["Ids"] = []string{itemID}
 	}
 
-	respBody, err := c.send(ctx, http.MethodPost, "/Playlists", nil, reqBody)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create playlist: %w", err)
+	if _, err := c.send(ctx, http.MethodPost, "/Playlists", nil, reqBody); err != nil {
+		return fmt.Errorf("failed to create playlist: %w", err)
 	}
-
-	var createResp struct {
-		ID string `json:"Id"`
-	}
-	if err := json.Unmarshal(respBody, &createResp); err != nil {
-		return nil, fmt.Errorf("failed to parse response: %w", err)
-	}
-
-	// Return a minimal playlist object - caller can refresh for full details
-	return &media.Playlist{
-		ID:        createResp.ID,
-		Title:     title,
-		ItemCount: len(itemIDs),
-	}, nil
+	return nil
 }
 
-// AddToPlaylist adds items to an existing playlist
-func (c *Client) AddToPlaylist(ctx context.Context, playlistID string, itemIDs []string) error {
-	if len(itemIDs) == 0 {
+// AddToPlaylist adds an item to an existing playlist.
+func (c *Client) AddToPlaylist(ctx context.Context, playlistID, itemID string) error {
+	if itemID == "" {
 		return nil
 	}
 
 	query := url.Values{}
-	query.Set("Ids", strings.Join(itemIDs, ","))
+	query.Set("Ids", itemID)
 	query.Set("UserId", c.userID)
 
 	path := fmt.Sprintf("/Playlists/%s/Items", playlistID)
 	if _, err := c.send(ctx, http.MethodPost, path, query, nil); err != nil {
-		return fmt.Errorf("failed to add items to playlist: %w", err)
+		return fmt.Errorf("failed to add item to playlist: %w", err)
 	}
 	return nil
 }

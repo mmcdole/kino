@@ -20,12 +20,7 @@ type WriteResult struct {
 // cached collections (including show and season unwatched counts for episodes).
 func (c *Catalog) SetWatched(ctx context.Context, item media.Item, libraryID string, played bool) (WriteResult, error) {
 	return c.runWrite(ctx, func(ctx context.Context) (WriteResult, error) {
-		var err error
-		if played {
-			err = c.backend.MarkPlayed(ctx, item.ID)
-		} else {
-			err = c.backend.MarkUnplayed(ctx, item.ID)
-		}
+		err := c.backend.SetWatched(ctx, item.ID, played)
 		c.commit.Lock()
 		defer c.commit.Unlock()
 		if err != nil {
@@ -39,8 +34,7 @@ func (c *Catalog) SetWatched(ctx context.Context, item media.Item, libraryID str
 // and expires cached playlist collections.
 func (c *Catalog) CreatePlaylist(ctx context.Context, title, itemID string) (WriteResult, error) {
 	return c.runPlaylistWrite(ctx, "", func(ctx context.Context, p PlaylistBackend) error {
-		_, err := p.CreatePlaylist(ctx, title, optionalID(itemID))
-		return err
+		return p.CreatePlaylist(ctx, title, itemID)
 	})
 }
 
@@ -48,7 +42,7 @@ func (c *Catalog) CreatePlaylist(ctx context.Context, title, itemID string) (Wri
 // playlist caches.
 func (c *Catalog) AddToPlaylist(ctx context.Context, playlistID, itemID string) (WriteResult, error) {
 	return c.runPlaylistWrite(ctx, playlistID, func(ctx context.Context, p PlaylistBackend) error {
-		return p.AddToPlaylist(ctx, playlistID, optionalID(itemID))
+		return p.AddToPlaylist(ctx, playlistID, itemID)
 	})
 }
 
@@ -66,13 +60,6 @@ func (c *Catalog) DeletePlaylist(ctx context.Context, playlistID string) (WriteR
 	return c.runPlaylistWrite(ctx, playlistID, func(ctx context.Context, p PlaylistBackend) error {
 		return p.DeletePlaylist(ctx, playlistID)
 	})
-}
-
-func optionalID(id string) []string {
-	if id == "" {
-		return nil
-	}
-	return []string{id}
 }
 
 // runWrite serializes remote writes and keeps them inside the catalog lifetime

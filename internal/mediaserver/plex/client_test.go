@@ -35,12 +35,10 @@ func TestMutations401MapToErrAuthFailed(t *testing.T) {
 	ctx := context.Background()
 
 	calls := map[string]error{
-		"MarkPlayed":     c.MarkPlayed(ctx, "1"),
-		"AddToPlaylist":  c.AddToPlaylist(ctx, "p", []string{"1"}),
+		"SetWatched":     c.SetWatched(ctx, "1", true),
+		"AddToPlaylist":  c.AddToPlaylist(ctx, "p", "1"),
+		"CreatePlaylist": c.CreatePlaylist(ctx, "t", "1"),
 		"DeletePlaylist": c.DeletePlaylist(ctx, "p"),
-	}
-	if _, err := c.CreatePlaylist(ctx, "t", []string{"1"}); err != nil {
-		calls["CreatePlaylist"] = err
 	}
 
 	for name, err := range calls {
@@ -98,7 +96,7 @@ func TestScrobbleIdentifierParam(t *testing.T) {
 		query = r.URL.Query()
 		w.Write([]byte(`{}`))
 	}))
-	if err := c.MarkPlayed(context.Background(), "42"); err != nil {
+	if err := c.SetWatched(context.Background(), "42", true); err != nil {
 		t.Fatal(err)
 	}
 	if got := query.Get("identifier"); got != "com.plexapp.plugins.library" {
@@ -132,7 +130,7 @@ func TestPlaylistIdentityIsLazySharedAndRetryable(t *testing.T) {
 			}))
 			defer srv.Close()
 			c := NewClient(srv.URL, "token", "client", nil)
-			if err := c.AddToPlaylist(context.Background(), "p", []string{"m"}); !errors.Is(err, media.ErrAuthFailed) {
+			if err := c.AddToPlaylist(context.Background(), "p", "m"); !errors.Is(err, media.ErrAuthFailed) {
 				t.Fatalf("identity error lost classification: %v", err)
 			}
 			if writes.Load() != 0 {
@@ -141,7 +139,7 @@ func TestPlaylistIdentityIsLazySharedAndRetryable(t *testing.T) {
 			var wg sync.WaitGroup
 			for range 8 {
 				wg.Go(func() {
-					if err := c.AddToPlaylist(context.Background(), "p", []string{"m"}); err != nil {
+					if err := c.AddToPlaylist(context.Background(), "p", "m"); err != nil {
 						t.Error(err)
 					}
 				})
@@ -152,7 +150,7 @@ func TestPlaylistIdentityIsLazySharedAndRetryable(t *testing.T) {
 			}
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
-			if err := c.AddToPlaylist(ctx, "p", []string{"m"}); !errors.Is(err, context.Canceled) {
+			if err := c.AddToPlaylist(ctx, "p", "m"); !errors.Is(err, context.Canceled) {
 				t.Fatal(err)
 			}
 			if writes.Load() != 8 {

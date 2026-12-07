@@ -27,8 +27,8 @@ func (c *gatedCache) get(key string) (cachedEntry, bool) {
 
 func TestCacheDecodeDoesNotBlockUnrelatedLoads(t *testing.T) {
 	mem := newMemDisk()
-	a := Collection{Kind: KindMovies, ID: "a", LibraryID: "a"}
-	b := Collection{Kind: KindMovies, ID: "b", LibraryID: "b"}
+	a := Collection{Kind: KindLibrary, ID: "a", LibraryID: "a"}
+	b := Collection{Kind: KindLibrary, ID: "b", LibraryID: "b"}
 	for _, r := range []Collection{a, b} {
 		if err := mem.put(r.Key(), cachedEntry{FetchedAt: time.Now()}); err != nil {
 			t.Fatal(err)
@@ -54,7 +54,7 @@ func TestCacheDecodeDoesNotBlockUnrelatedLoads(t *testing.T) {
 
 func TestMutationDuringCacheDecodeRejectsOldPayload(t *testing.T) {
 	mem := newMemDisk()
-	r := Collection{Kind: KindMovies, ID: "a", LibraryID: "a"}
+	r := Collection{Kind: KindLibrary, ID: "a", LibraryID: "a"}
 	if err := mem.put(r.Key(), cachedEntry{FetchedAt: time.Now(), Items: []media.ListItem{&media.Item{ID: "movie"}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -88,8 +88,8 @@ func (c *slowSaveCache) put(key string, l cachedEntry) error {
 
 func TestSlowCacheWriteDoesNotBlockCacheHits(t *testing.T) {
 	mem := newMemDisk()
-	a := Collection{Kind: KindMovies, ID: "a", LibraryID: "a"}
-	b := Collection{Kind: KindMovies, ID: "b", LibraryID: "b"}
+	a := Collection{Kind: KindLibrary, ID: "a", LibraryID: "a"}
+	b := Collection{Kind: KindLibrary, ID: "b", LibraryID: "b"}
 	if err := mem.put(b.Key(), cachedEntry{FetchedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}

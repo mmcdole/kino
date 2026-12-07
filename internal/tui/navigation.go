@@ -24,12 +24,13 @@ type pendingSelect struct {
 }
 
 // columnOptions describes what a column of each collection kind offers.
-func columnOptions(kind catalog.Kind) columnConfig {
-	switch kind {
-	case catalog.KindMovies, catalog.KindMixed:
+func columnOptions(col catalog.Collection) columnConfig {
+	switch col.Kind {
+	case catalog.KindLibrary:
+		if col.LibraryType == media.LibraryShow {
+			return columnConfig{SortFields: showSortOptions(), DefaultSort: sortTitle}
+		}
 		return columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle}
-	case catalog.KindShows:
-		return columnConfig{SortFields: showSortOptions(), DefaultSort: sortTitle}
 	case catalog.KindEpisodes:
 		return columnConfig{SortFields: episodeSortOptions(), DefaultSort: sortEpisodeNum}
 	case catalog.KindPlaylistItems:
@@ -40,7 +41,7 @@ func columnOptions(kind catalog.Kind) columnConfig {
 }
 
 func (m *Model) pushColumn(col catalog.Collection, title string) tea.Cmd {
-	c := newListColumn(title, columnOptions(col.Kind))
+	c := newListColumn(title, columnOptions(col))
 	c.collection = col
 	c.showWatchStatus = m.opts.ShowWatchStatus
 	m.columns = append(m.columns, c)

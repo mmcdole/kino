@@ -148,30 +148,32 @@ func (c *Client) Summary(ctx context.Context, itemID string) (string, error) {
 	return resp.Overview, nil
 }
 
-// Movies returns a page of a movies library.
-func (c *Client) Movies(ctx context.Context, libID string, offset, limit int) ([]*media.Item, int, error) {
-	works, total, err := c.browse(ctx, libID, []string{"movie"}, offset, limit)
-	if err != nil {
-		return nil, 0, err
+// LibraryItems returns a page of items from a movies or shows library.
+func (c *Client) LibraryItems(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error) {
+	switch libType {
+	case media.LibraryMovie:
+		works, total, err := c.browse(ctx, libID, []string{"movie"}, offset, limit)
+		if err != nil {
+			return nil, 0, err
+		}
+		items := make([]media.ListItem, 0, len(works))
+		for _, w := range works {
+			items = append(items, mapItem(w, libID))
+		}
+		return items, total, nil
+	case media.LibraryShow:
+		works, total, err := c.browse(ctx, libID, []string{"series"}, offset, limit)
+		if err != nil {
+			return nil, 0, err
+		}
+		shows := make([]media.ListItem, 0, len(works))
+		for _, w := range works {
+			shows = append(shows, mapShow(w, libID))
+		}
+		return shows, total, nil
+	default:
+		return nil, 0, fmt.Errorf("kivo does not support %q libraries", libType)
 	}
-	items := make([]*media.Item, 0, len(works))
-	for _, w := range works {
-		items = append(items, mapItem(w, libID))
-	}
-	return items, total, nil
-}
-
-// Shows returns a page of a shows library.
-func (c *Client) Shows(ctx context.Context, libID string, offset, limit int) ([]*media.Show, int, error) {
-	works, total, err := c.browse(ctx, libID, []string{"series"}, offset, limit)
-	if err != nil {
-		return nil, 0, err
-	}
-	shows := make([]*media.Show, 0, len(works))
-	for _, w := range works {
-		shows = append(shows, mapShow(w, libID))
-	}
-	return shows, total, nil
 }
 
 // LibraryItemCount returns the number of top-level items in a library.
@@ -214,17 +216,8 @@ func (c *Client) Episodes(ctx context.Context, seasonID string) ([]*media.Item, 
 	return episodes, nil
 }
 
-// MarkPlayed marks a work played; a series or season marks each episode.
-func (c *Client) MarkPlayed(ctx context.Context, itemID string) error {
-	return c.setPlayed(ctx, itemID, true)
-}
-
-// MarkUnplayed marks a work unplayed and clears its resume position.
-func (c *Client) MarkUnplayed(ctx context.Context, itemID string) error {
-	return c.setPlayed(ctx, itemID, false)
-}
-
-func (c *Client) setPlayed(ctx context.Context, itemID string, played bool) error {
+// SetWatched marks a work played or unplayed (clearing its resume position).
+func (c *Client) SetWatched(ctx context.Context, itemID string, played bool) error {
 	path := "/works/" + url.PathEscape(itemID) + "/user-state"
 	if err := c.send(ctx, http.MethodPatch, path, userStateUpdate{Played: played}, nil); err != nil {
 		return fmt.Errorf("failed to mark as played=%t: %w", played, err)

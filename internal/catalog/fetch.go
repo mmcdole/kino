@@ -16,23 +16,9 @@ func (c *Catalog) fetch(ctx context.Context, col Collection, progress progressFu
 	case KindLibraries:
 		libs, err := c.backend.Libraries(ctx)
 		return media.LibraryItems(libs), err
-	case KindMovies:
-		items, err := fetchAll(ctx, func(ctx context.Context, offset, limit int) ([]*media.Item, int, error) {
-			return c.backend.Movies(ctx, col.LibraryID, offset, limit)
-		}, pageSize, progress)
-		return media.ListItems(items), err
-	case KindShows:
-		items, err := fetchAll(ctx, func(ctx context.Context, offset, limit int) ([]*media.Show, int, error) {
-			return c.backend.Shows(ctx, col.LibraryID, offset, limit)
-		}, pageSize, progress)
-		return media.ListItems(items), err
-	case KindMixed:
-		mb, ok := c.backend.(MixedBackend)
-		if !ok {
-			return nil, fmt.Errorf("this server does not support mixed libraries")
-		}
+	case KindLibrary:
 		return fetchAll(ctx, func(ctx context.Context, offset, limit int) ([]media.ListItem, int, error) {
-			return mb.MixedContent(ctx, col.LibraryID, offset, limit)
+			return c.backend.LibraryItems(ctx, col.LibraryID, col.LibraryType, offset, limit)
 		}, pageSize, progress)
 	case KindSeasons:
 		items, err := c.backend.Seasons(ctx, col.ShowID)

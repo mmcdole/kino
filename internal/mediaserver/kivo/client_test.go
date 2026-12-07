@@ -82,21 +82,21 @@ func TestLibrariesLeaveOutAudiobooks(t *testing.T) {
 func TestBrowseKeepsFirstPageTotal(t *testing.T) {
 	c, fake, _ := testClient(t, map[string]route{"POST /works/query": {200, "movies_page1.json"}})
 	ctx := context.Background()
-	movies, total, err := c.Movies(ctx, movieLib, 0, 2)
+	movies, total, err := c.LibraryItems(ctx, movieLib, media.LibraryMovie, 0, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if total != 1999 || len(movies) != 2 {
 		t.Fatalf("first page: %d movies of %d", len(movies), total)
 	}
-	m := movies[0]
+	m := movies[0].(*media.Item)
 	if m.Title != "The 'Burbs" || m.Year != 1989 || m.ViewOffset != 2744111*time.Millisecond || m.IsPlayed || m.LibraryID != movieLib || m.Type != media.TypeMovie {
 		t.Fatalf("movie mapped as %+v", m)
 	}
 	assertWorkQuery(t, fake.requests()[0], movieLib, "movie", 0, 2)
 
 	fake.routes["POST /works/query"] = route{200, "movies_page2.json"}
-	_, total, err = c.Movies(ctx, movieLib, 2, 2)
+	_, total, err = c.LibraryItems(ctx, movieLib, media.LibraryMovie, 2, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,12 +110,12 @@ func TestBrowseKeepsFirstPageTotal(t *testing.T) {
 // stays zero (unknown) rather than made up.
 func TestShowsCarryUnplayedCountOnly(t *testing.T) {
 	c, fake, _ := testClient(t, map[string]route{"POST /works/query": {200, "shows_page1.json"}})
-	shows, total, err := c.Shows(context.Background(), showLib, 0, 2)
+	shows, total, err := c.LibraryItems(context.Background(), showLib, media.LibraryShow, 0, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertWorkQuery(t, fake.requests()[0], showLib, "series", 0, 2)
-	s := shows[0]
+	s := shows[0].(*media.Show)
 	if total != 515 || s.Title != "The 'Burbs" || s.UnwatchedCount != 8 || s.EpisodeCount != 0 {
 		t.Fatalf("show mapped as %+v (total %d)", s, total)
 	}
@@ -146,12 +146,12 @@ func TestSeasonsAndEpisodes(t *testing.T) {
 	}
 }
 
-func TestMarkPlayedPatchesUserState(t *testing.T) {
+func TestSetWatchedPatchesUserState(t *testing.T) {
 	c, fake, _ := testClient(t, map[string]route{"PATCH /works/" + episode + "/user-state": {200, "user_state.json"}})
-	if err := c.MarkPlayed(context.Background(), episode); err != nil {
+	if err := c.SetWatched(context.Background(), episode, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.MarkUnplayed(context.Background(), episode); err != nil {
+	if err := c.SetWatched(context.Background(), episode, false); err != nil {
 		t.Fatal(err)
 	}
 	got := fake.requests()

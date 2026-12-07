@@ -112,7 +112,7 @@ func (m *Model) project(col catalog.Collection, st catalog.State) {
 			}
 		}
 	}
-	if col.Kind == catalog.KindMovies || col.Kind == catalog.KindShows || col.Kind == catalog.KindMixed {
+	if col.Kind == catalog.KindLibrary {
 		m.searchIndex.ReplaceLibrary(col.LibraryID, st.Revision, st.Items)
 		if m.overlay == overlaySearch {
 			m.refreshSearch()

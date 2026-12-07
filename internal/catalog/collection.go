@@ -12,9 +12,7 @@ type Kind uint8
 
 const (
 	KindLibraries Kind = iota
-	KindMovies
-	KindShows
-	KindMixed
+	KindLibrary
 	KindSeasons
 	KindEpisodes
 	KindPlaylists
@@ -24,26 +22,24 @@ const (
 // Collection addresses one browsable list and its ancestry. Version is an
 // optional server revision, not part of the collection's identity.
 type Collection struct {
-	Kind      Kind
-	ID        string
-	LibraryID string
-	ShowID    string
-	Version   int64
+	Kind        Kind
+	LibraryType media.LibraryType // set for KindLibrary
+	ID          string
+	LibraryID   string
+	ShowID      string
+	Version     int64
 }
 
 // Libraries addresses the server's top-level library list.
 func Libraries() Collection { return Collection{Kind: KindLibraries} }
 
-// Library addresses a library's contents, picking the kind from its type.
+// Library addresses a library's contents.
 func Library(lib media.Library) Collection {
-	kind := KindMixed
-	switch lib.Type {
-	case media.LibraryMovie:
-		kind = KindMovies
-	case media.LibraryShow:
-		kind = KindShows
+	t := lib.Type
+	if t == "" {
+		t = media.LibraryMixed
 	}
-	return Collection{Kind: kind, ID: lib.ID, LibraryID: lib.ID, Version: lib.UpdatedAt}
+	return Collection{Kind: KindLibrary, LibraryType: t, ID: lib.ID, LibraryID: lib.ID, Version: lib.UpdatedAt}
 }
 
 // Seasons addresses the seasons of one show.
@@ -78,10 +74,8 @@ const (
 
 // timeout bounds one server fetch of c.
 func (c Collection) timeout() time.Duration {
-	switch c.Kind {
-	case KindMovies, KindShows, KindMixed:
+	if c.Kind == KindLibrary {
 		return contentTimeout
-	default:
-		return requestTimeout
 	}
+	return requestTimeout
 }

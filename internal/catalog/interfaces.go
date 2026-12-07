@@ -11,8 +11,7 @@ import (
 // Concrete adapters remain independently testable.
 type Backend interface {
 	Libraries(ctx context.Context) ([]media.Library, error)
-	Movies(ctx context.Context, libID string, offset, limit int) ([]*media.Item, int, error)
-	Shows(ctx context.Context, libID string, offset, limit int) ([]*media.Show, int, error)
+	LibraryItems(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error)
 	Seasons(ctx context.Context, showID string) ([]*media.Season, error)
 	Episodes(ctx context.Context, seasonID string) ([]*media.Item, error)
 
@@ -22,22 +21,16 @@ type Backend interface {
 	// don't reliably change when items are added.
 	LibraryItemCount(ctx context.Context, libID string, libType media.LibraryType) (int, error)
 
-	MarkPlayed(ctx context.Context, itemID string) error
-	MarkUnplayed(ctx context.Context, itemID string) error
-}
-
-// MixedBackend is a Backend whose server supports mixed movie/show libraries.
-type MixedBackend interface {
-	MixedContent(ctx context.Context, libID string, offset, limit int) ([]media.ListItem, int, error)
+	SetWatched(ctx context.Context, itemID string, played bool) error
 }
 
 // PlaylistBackend is a Backend whose server has playlists.
 type PlaylistBackend interface {
 	Playlists(ctx context.Context) ([]*media.Playlist, error)
 	PlaylistItems(ctx context.Context, playlistID string) ([]*media.Item, error)
-	CreatePlaylist(ctx context.Context, title string, itemIDs []string) (*media.Playlist, error)
-	AddToPlaylist(ctx context.Context, playlistID string, itemIDs []string) error
-	RemoveFromPlaylist(ctx context.Context, playlistID string, itemID string) error
+	CreatePlaylist(ctx context.Context, title, itemID string) error
+	AddToPlaylist(ctx context.Context, playlistID, itemID string) error
+	RemoveFromPlaylist(ctx context.Context, playlistID, itemID string) error
 	DeletePlaylist(ctx context.Context, playlistID string) error
 }
 
