@@ -298,3 +298,9 @@ func TestOptionalCapabilities(t *testing.T) {
 		t.Fatalf("Summary = (%q, %v)", got, err)
 	}
 }
+
+func (c *Catalog) put(key string, e cacheEntry) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.putLocked(key, e)
+}

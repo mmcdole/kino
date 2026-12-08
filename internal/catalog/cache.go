@@ -45,12 +45,6 @@ func (c *Catalog) getLocked(key string) (cacheEntry, bool) {
 	return e, ok
 }
 
-func (c *Catalog) put(key string, e cacheEntry) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.putLocked(key, e)
-}
-
 func (c *Catalog) putIfLive(ctx context.Context, key string, e cacheEntry) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
