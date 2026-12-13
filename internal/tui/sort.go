@@ -1,10 +1,10 @@
 package tui
 
 import (
+	"cmp"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"github.com/mmcdole/kino/internal/media"
 )
 
 // sortField represents a field to sort by
@@ -78,107 +78,100 @@ func episodeSortOptions() []sortField {
 	return []sortField{sortEpisodeNum, sortTitle, sortDuration, sortDateAdded, sortRating}
 }
 
-// sortSelection represents the user's sort choice
-type sortSelection struct {
-	Field     sortField
-	Direction sortDirection
-}
-
-// sortModal is a small popup for choosing sort order
-type sortModal struct {
-	options     []sortField
-	cursor      int
-	activeField sortField
-	activeDir   sortDirection
-}
-
-// open displays the modal with the given options and current sort state.
-func (m *sortModal) open(options []sortField, activeField sortField, activeDir sortDirection) {
-	m.options = options
-	m.activeField = activeField
-	m.activeDir = activeDir
-	// Position cursor on the active field.
-	m.cursor = 0
-	for i, opt := range options {
-		if opt == activeField {
-			m.cursor = i
-			break
+func sortKeyTitle(item media.ListItem) string {
+	switch v := item.(type) {
+	case *media.Item:
+		if v.SortTitle != "" {
+			return v.SortTitle
 		}
+	case *media.Show:
+		if v.SortTitle != "" {
+			return v.SortTitle
+		}
+	}
+	return displayTitle(item)
+}
+
+func itemYear(item media.ListItem) int {
+	switch v := item.(type) {
+	case *media.Item:
+		return v.Year
+	case *media.Show:
+		return v.Year
+	default:
+		return 0
 	}
 }
 
-// update processes a key press. outcomeSubmit carries the chosen sort.
-func (m *sortModal) update(msg tea.KeyMsg) (outcome, sortSelection) {
-	switch msg.String() {
-	case "j", "down":
-		if m.cursor < len(m.options)-1 {
-			m.cursor++
-		}
-	case "k", "up":
-		if m.cursor > 0 {
-			m.cursor--
-		}
-	case "left":
-		// "h" deliberately excluded: everywhere else h means back/cancel,
-		// so here it closes the modal instead of silently applying ascending sort.
-		return outcomeSubmit, sortSelection{Field: m.options[m.cursor], Direction: sortAsc}
-	case "l", "right":
-		return outcomeSubmit, sortSelection{Field: m.options[m.cursor], Direction: sortDesc}
-	case "enter":
-		chosen := m.options[m.cursor]
-		dir := defaultSortDirection(chosen)
-		if chosen == m.activeField {
-			if m.activeDir == sortAsc {
-				dir = sortDesc
-			} else {
-				dir = sortAsc
-			}
-		}
-		return outcomeSubmit, sortSelection{Field: chosen, Direction: dir}
-	case "esc", "s", "h":
-		return outcomeCancel, sortSelection{}
+func itemAddedAt(item media.ListItem) int64 {
+	switch v := item.(type) {
+	case *media.Item:
+		return v.AddedAt
+	case *media.Show:
+		return v.AddedAt
+	default:
+		return 0
 	}
-	return outcomeContinue, sortSelection{}
 }
 
-// view renders the sort modal.
-func (m *sortModal) view() string {
-	if len(m.options) == 0 {
-		return ""
+func itemUpdatedAt(item media.ListItem) int64 {
+	switch v := item.(type) {
+	case *media.Item:
+		return v.UpdatedAt
+	case *media.Show:
+		return v.UpdatedAt
+	case *media.Library:
+		return v.UpdatedAt
+	case *media.Playlist:
+		return v.UpdatedAt
+	default:
+		return 0
 	}
+}
 
-	var lines []string
-	for i, opt := range m.options {
-		selected := i == m.cursor
-		isActive := opt == m.activeField
-
-		// Build the line content
-		var prefix string
-		if isActive {
-			prefix = "✓ "
-		} else {
-			prefix = "  "
-		}
-
-		label := opt.String()
-
-		var suffix string
-		if isActive {
-			if m.activeDir == sortAsc {
-				suffix = " ↑"
-			} else {
-				suffix = " ↓"
-			}
-		}
-
-		text := prefix + label + suffix
-		lines = append(lines, renderModalRow(text, 20, selected, isActive))
+func itemRating(item media.ListItem) float64 {
+	switch v := item.(type) {
+	case *media.Item:
+		return v.Rating
+	case *media.Show:
+		return v.Rating
+	default:
+		return 0
 	}
+}
 
-	hintText := "← asc   desc →"
-	hintPad := max((20-lipgloss.Width(hintText))/2, 0)
-	hint := dimStyle.Render(strings.Repeat(" ", hintPad) + hintText)
-	content := strings.Join(lines, "\n") + "\n\n" + hint
-
-	return modalStyle.Padding(0, 1).Render(modalTitleStyle.Render("Sort by") + "\n" + content)
+func compareItems(field sortField, a, b media.ListItem) int {
+	switch field {
+	case sortTitle:
+		return cmp.Compare(strings.ToLower(sortKeyTitle(a)), strings.ToLower(sortKeyTitle(b)))
+	case sortDateAdded:
+		return cmp.Compare(itemAddedAt(a), itemAddedAt(b))
+	case sortLastUpdated:
+		return cmp.Compare(itemUpdatedAt(a), itemUpdatedAt(b))
+	case sortReleased:
+		return cmp.Compare(itemYear(a), itemYear(b))
+	case sortDuration:
+		var da, db int64
+		if v, ok := a.(*media.Item); ok {
+			da = int64(v.Duration)
+		} else if v, ok := a.(*media.Playlist); ok {
+			da = int64(v.Duration)
+		}
+		if v, ok := b.(*media.Item); ok {
+			db = int64(v.Duration)
+		} else if v, ok := b.(*media.Playlist); ok {
+			db = int64(v.Duration)
+		}
+		return cmp.Compare(da, db)
+	case sortRating:
+		return cmp.Compare(itemRating(a), itemRating(b))
+	case sortEpisodeNum:
+		ea, okA := a.(*media.Item)
+		eb, okB := b.(*media.Item)
+		if !okA || !okB {
+			return 0
+		}
+		return cmp.Or(cmp.Compare(ea.SeasonNum, eb.SeasonNum), cmp.Compare(ea.EpisodeNum, eb.EpisodeNum))
+	}
+	return 0
 }

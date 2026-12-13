@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -399,111 +398,9 @@ func (c *listColumn) renderFilterBar() string {
 	return input + dimStyle.Render(fmt.Sprintf(" [%d/%d]", len(c.visible), len(c.items)))
 }
 
-// ----------------------------------------------------------------------------
-// Direct item field accessors for sorting and filtering
-// ----------------------------------------------------------------------------
-
 func displayTitle(item media.ListItem) string {
 	if s, ok := item.(*media.Season); ok {
 		return seasonTitle(*s)
 	}
 	return item.GetTitle()
-}
-
-func sortKeyTitle(item media.ListItem) string {
-	switch v := item.(type) {
-	case *media.Item:
-		if v.SortTitle != "" {
-			return v.SortTitle
-		}
-	case *media.Show:
-		if v.SortTitle != "" {
-			return v.SortTitle
-		}
-	}
-	return displayTitle(item)
-}
-
-func itemYear(item media.ListItem) int {
-	switch v := item.(type) {
-	case *media.Item:
-		return v.Year
-	case *media.Show:
-		return v.Year
-	default:
-		return 0
-	}
-}
-
-func itemAddedAt(item media.ListItem) int64 {
-	switch v := item.(type) {
-	case *media.Item:
-		return v.AddedAt
-	case *media.Show:
-		return v.AddedAt
-	default:
-		return 0
-	}
-}
-
-func itemUpdatedAt(item media.ListItem) int64 {
-	switch v := item.(type) {
-	case *media.Item:
-		return v.UpdatedAt
-	case *media.Show:
-		return v.UpdatedAt
-	case *media.Library:
-		return v.UpdatedAt
-	case *media.Playlist:
-		return v.UpdatedAt
-	default:
-		return 0
-	}
-}
-
-func itemRating(item media.ListItem) float64 {
-	switch v := item.(type) {
-	case *media.Item:
-		return v.Rating
-	case *media.Show:
-		return v.Rating
-	default:
-		return 0
-	}
-}
-
-func compareItems(field sortField, a, b media.ListItem) int {
-	switch field {
-	case sortTitle:
-		return cmp.Compare(strings.ToLower(sortKeyTitle(a)), strings.ToLower(sortKeyTitle(b)))
-	case sortDateAdded:
-		return cmp.Compare(itemAddedAt(a), itemAddedAt(b))
-	case sortLastUpdated:
-		return cmp.Compare(itemUpdatedAt(a), itemUpdatedAt(b))
-	case sortReleased:
-		return cmp.Compare(itemYear(a), itemYear(b))
-	case sortDuration:
-		var da, db int64
-		if v, ok := a.(*media.Item); ok {
-			da = int64(v.Duration)
-		} else if v, ok := a.(*media.Playlist); ok {
-			da = int64(v.Duration)
-		}
-		if v, ok := b.(*media.Item); ok {
-			db = int64(v.Duration)
-		} else if v, ok := b.(*media.Playlist); ok {
-			db = int64(v.Duration)
-		}
-		return cmp.Compare(da, db)
-	case sortRating:
-		return cmp.Compare(itemRating(a), itemRating(b))
-	case sortEpisodeNum:
-		ea, okA := a.(*media.Item)
-		eb, okB := b.(*media.Item)
-		if !okA || !okB {
-			return 0
-		}
-		return cmp.Or(cmp.Compare(ea.SeasonNum, eb.SeasonNum), cmp.Compare(ea.EpisodeNum, eb.EpisodeNum))
-	}
-	return 0
 }
