@@ -86,9 +86,12 @@ func (m Item) WatchStatus() WatchStatus {
 	return WatchStatusUnwatched
 }
 
-// ShouldResume returns true if playback should resume from saved position
-func (m Item) ShouldResume() bool {
-	return m.ViewOffset > 0 && !m.IsPlayed
+// ResumePosition starts completed items over and resumes items in progress.
+func (m Item) ResumePosition() time.Duration {
+	if m.WatchStatus() == WatchStatusInProgress {
+		return m.ViewOffset
+	}
+	return 0
 }
 
 // ListItem interface implementation for Item
@@ -194,7 +197,10 @@ type Playlist struct {
 	BuiltIn   bool          // Server built-in list (e.g. Watchlist): cannot be deleted
 }
 
-// ListItem interface implementation for Playlist
+// CanEdit reports whether items can be added or removed manually.
+func (p Playlist) CanEdit() bool { return !p.Smart }
+
+func (p Playlist) CanDelete() bool { return !p.BuiltIn }
 
 func (p *Playlist) GetID() string    { return p.ID }
 func (p *Playlist) GetTitle() string { return p.Title }

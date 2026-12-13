@@ -33,13 +33,13 @@ func (m *Model) navigateToSearchResult(item search.Entry) tea.Cmd {
 	root := m.libraryColumn()
 	root.clearFilter()
 	root.selectByID(lib.ID)
-	cmd := m.pushLibrary(*lib)
+	cmd := m.openLibrary(*lib)
 	top := m.topColumn()
 	if top == nil || !top.selectByID(item.Item.GetID()) {
 		return tea.Batch(cmd, m.notify(noticeError, "Item not found (library may have changed)"))
 	}
-	if item.Type == media.TypeShow {
-		return tea.Batch(cmd, m.drillSelected())
+	if show, ok := top.selectedItem().(*media.Show); ok {
+		return tea.Batch(cmd, m.openSeasons(lib.ID, show))
 	}
 	return cmd
 }

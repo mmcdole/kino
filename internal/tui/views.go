@@ -108,11 +108,11 @@ func (m *Model) renderFooter() string {
 	if top := m.topColumn(); top != nil {
 		switch top.kind {
 		case colPlaylists:
-			if pl := top.selectedPlaylist(); pl != nil && !pl.BuiltIn {
+			if pl := top.selectedPlaylist(); pl != nil && pl.CanDelete() {
 				center = accentStyle.Render("x") + dimStyle.Render(" Delete")
 			}
 		case colPlaylistItems:
-			if !top.playlistSmart {
+			if pl := m.currentPlaylist(); pl != nil && pl.CanEdit() {
 				center = accentStyle.Render("x") + dimStyle.Render(" Remove")
 			}
 		}

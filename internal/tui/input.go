@@ -1,8 +1,6 @@
 package tui
 
 import (
-	"time"
-
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mmcdole/kino/internal/media"
 )
@@ -71,7 +69,7 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 	case "h", "left", "backspace":
 		return m.handleBack()
 	case "l", "right", "enter":
-		return m.handleOpen()
+		return m.openSelected()
 	case "r":
 		return m.handleRefresh()
 	case "R":
@@ -122,24 +120,6 @@ func (m *Model) openSearch() tea.Cmd {
 	return cmd
 }
 
-func (m *Model) handleOpen() tea.Cmd {
-	top := m.topColumn()
-	if top == nil {
-		return nil
-	}
-	if top.canDrillInto() {
-		return m.drillSelected()
-	}
-	if item := top.selectedMediaItem(); item != nil {
-		var at time.Duration
-		if item.ShouldResume() {
-			at = item.ViewOffset
-		}
-		return m.beginPlayback(*item, at)
-	}
-	return nil
-}
-
 func (m *Model) handleSort() tea.Cmd {
 	top := m.topColumn()
 	if top == nil {
@@ -181,7 +161,7 @@ func (m *Model) handleRefreshAll() tea.Cmd {
 		m.loadLibraries(true),
 	}
 	for _, c := range m.columns[1:] {
-		if c.kind == colSeasons || c.kind == colEpisodes || c.kind == colPlaylistItems {
+		if !c.sharesLoad() {
 			cmds = append(cmds, m.loadColumn(c, true))
 		}
 	}
@@ -253,7 +233,11 @@ func (m *Model) handleDelete() tea.Cmd {
 	}
 	switch top.kind {
 	case colPlaylistItems:
-		if top.playlistSmart {
+		pl := m.currentPlaylist()
+		if pl == nil {
+			return nil
+		}
+		if !pl.CanEdit() {
 			return m.notify(noticeInfo, "Smart lists are managed by rules")
 		}
 		if item := top.selectedListTarget(); item != nil {
@@ -261,7 +245,7 @@ func (m *Model) handleDelete() tea.Cmd {
 		}
 	case colPlaylists:
 		if playlist := top.selectedPlaylist(); playlist != nil {
-			if playlist.BuiltIn {
+			if !playlist.CanDelete() {
 				return m.notify(noticeInfo, playlist.Title+" cannot be deleted")
 			}
 			m.overlay, m.confirmDelete = overlayConfirmDelete, playlist

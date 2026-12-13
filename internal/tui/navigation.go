@@ -34,9 +34,9 @@ func (m *Model) findColumn(kind columnKind, id string, loadID uint64) *listColum
 }
 
 func (m *Model) findLibrary(id string) *media.Library {
-	for _, lib := range m.libraries {
-		if lib.ID == id {
-			return &lib
+	for i := range m.libraries {
+		if m.libraries[i].ID == id {
+			return &m.libraries[i]
 		}
 	}
 	return nil
@@ -50,9 +50,15 @@ func (m *Model) libraryName(id string) string {
 }
 
 func (m *Model) setLibraries(libs []media.Library) {
-	m.libraries = append([]media.Library(nil), libs...)
 	entries := make([]media.Library, 0, len(libs)+1)
 	entries = append(entries, libs...)
+	m.libraries = entries
+	for _, lib := range libs {
+		if items, ok := m.catalog.CachedLibraryItems(lib.ID); ok {
+			m.seedLibraryStatus(lib.ID, len(items))
+			m.searchIndex.ReplaceLibrary(lib.ID, items)
+		}
+	}
 	if m.catalog.HasPlaylists() {
 		entries = append(entries, media.Library{ID: playlistsLibraryID, Name: "Playlists"})
 	}
@@ -88,120 +94,93 @@ func (m *Model) cancelPendingModal() {
 	m.modalSeq++
 }
 
-func columnOptions(kind columnKind, libType media.LibraryType) columnConfig {
-	switch kind {
-	case colLibrary:
-		if libType == media.LibraryShow {
-			return columnConfig{SortFields: showSortOptions(), DefaultSort: sortTitle}
-		}
-		return columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle}
-	case colEpisodes:
-		return columnConfig{SortFields: episodeSortOptions(), DefaultSort: sortEpisodeNum}
-	case colPlaylistItems:
-		return columnConfig{ShowParent: true}
-	default:
-		return columnConfig{}
+func (m *Model) openSelected() tea.Cmd {
+	col := m.topColumn()
+	if col == nil {
+		return nil
 	}
+	switch item := col.selectedItem().(type) {
+	case *media.Library:
+		if item.ID == playlistsLibraryID {
+			return m.openPlaylists()
+		}
+		return m.openLibrary(*item)
+	case *media.Show:
+		return m.openSeasons(col.libraryID, item)
+	case *media.Season:
+		return m.openEpisodes(col.libraryID, item)
+	case *media.Playlist:
+		return m.openPlaylist(item)
+	case *media.Item:
+		return m.beginPlayback(*item, item.ResumePosition())
+	}
+	return nil
 }
 
-func (m *Model) pushLibrary(lib media.Library) tea.Cmd {
-	c := newListColumn(lib.Name, columnOptions(colLibrary, lib.Type))
+func (m *Model) openLibrary(lib media.Library) tea.Cmd {
+	fields := movieSortOptions()
+	if lib.Type == media.LibraryShow {
+		fields = showSortOptions()
+	}
+	c := newListColumn(lib.Name, columnConfig{SortFields: fields, DefaultSort: sortTitle})
 	c.kind = colLibrary
 	c.id = lib.ID
-	c.library = lib
 	c.libraryID = lib.ID
-	c.load = &m.statusFor(lib.ID).loadState
-	c.ownsLoad = false
-	c.showWatchStatus = m.opts.ShowWatchStatus
-	if items, ok := m.catalog.CachedLibraryItems(lib.ID); ok {
-		c.replaceItems(items)
-	}
-	m.columns = append(m.columns, c)
-	m.updateLayout()
-	return m.loadLibrary(lib, false)
+	return m.pushColumn(c)
 }
 
-func (m *Model) pushSeasons(libraryID string, show *media.Show) tea.Cmd {
-	c := newListColumn(show.Title, columnOptions(colSeasons, ""))
+func (m *Model) openSeasons(libraryID string, show *media.Show) tea.Cmd {
+	c := newListColumn(show.Title, columnConfig{})
 	c.kind = colSeasons
 	c.id = show.ID
 	c.libraryID = libraryID
-	c.showID = show.ID
-	c.showWatchStatus = m.opts.ShowWatchStatus
-	if items, ok := m.catalog.CachedSeasons(show.ID); ok {
-		c.replaceItems(media.ListItems(items))
-	}
-	m.columns = append(m.columns, c)
-	m.updateLayout()
-	return m.loadColumn(c, false)
+	return m.pushColumn(c)
 }
 
-func (m *Model) pushEpisodes(libraryID, showID string, season *media.Season) tea.Cmd {
+func (m *Model) openEpisodes(libraryID string, season *media.Season) tea.Cmd {
 	title := fmt.Sprintf("%s - S%02d", season.ShowTitle, season.SeasonNum)
 	if season.SeasonNum == 0 {
 		title = season.ShowTitle + " - Specials"
 	}
-	c := newListColumn(title, columnOptions(colEpisodes, ""))
+	c := newListColumn(title, columnConfig{SortFields: episodeSortOptions(), DefaultSort: sortEpisodeNum})
 	c.kind = colEpisodes
 	c.id = season.ID
 	c.libraryID = libraryID
-	c.showID = showID
-	c.showWatchStatus = m.opts.ShowWatchStatus
-	if items, ok := m.catalog.CachedEpisodes(season.ID); ok {
-		c.replaceItems(media.ListItems(items))
-	}
-	m.columns = append(m.columns, c)
-	m.updateLayout()
-	return m.loadColumn(c, false)
+	return m.pushColumn(c)
 }
 
-func (m *Model) pushPlaylists() tea.Cmd {
-	c := newListColumn("Playlists", columnOptions(colPlaylists, ""))
+func (m *Model) openPlaylists() tea.Cmd {
+	c := newListColumn("Playlists", columnConfig{})
 	c.kind = colPlaylists
-	c.load = &m.statusFor(playlistsLibraryID).loadState
-	c.ownsLoad = false
-	c.showWatchStatus = m.opts.ShowWatchStatus
-	if items, ok := m.catalog.CachedPlaylists(); ok {
-		c.replaceItems(media.ListItems(items))
-	}
-	m.columns = append(m.columns, c)
-	m.updateLayout()
-	return m.loadPlaylists(false)
+	c.id = playlistsLibraryID
+	return m.pushColumn(c)
 }
 
-func (m *Model) pushPlaylistItems(pl *media.Playlist) tea.Cmd {
-	c := newListColumn(pl.Title, columnOptions(colPlaylistItems, ""))
+func (m *Model) openPlaylist(pl *media.Playlist) tea.Cmd {
+	c := newListColumn(pl.Title, columnConfig{ShowParent: true})
 	c.kind = colPlaylistItems
 	c.id = pl.ID
-	c.playlistSmart = pl.Smart
-	c.showWatchStatus = m.opts.ShowWatchStatus
-	if items, ok := m.catalog.CachedPlaylistItems(pl.ID); ok {
-		c.replaceItems(items)
+	return m.pushColumn(c)
+}
+
+func (m *Model) currentPlaylist() *media.Playlist {
+	if len(m.columns) < 2 || m.topColumn().kind != colPlaylistItems {
+		return nil
 	}
+	parent := m.columns[len(m.columns)-2]
+	pl, _ := parent.itemByID(m.topColumn().id).(*media.Playlist)
+	return pl
+}
+
+func (m *Model) pushColumn(c *listColumn) tea.Cmd {
+	if c.sharesLoad() {
+		c.load = &m.statusFor(c.id).loadState
+	}
+	c.showWatchStatus = m.opts.ShowWatchStatus
+	m.populateFromCache(c)
 	m.columns = append(m.columns, c)
 	m.updateLayout()
 	return m.loadColumn(c, false)
-}
-
-func (m *Model) drillSelected() tea.Cmd {
-	top := m.topColumn()
-	if top == nil || !top.canDrillInto() {
-		return nil
-	}
-	switch item := top.selectedItem().(type) {
-	case *media.Library:
-		if item.ID == playlistsLibraryID {
-			return m.pushPlaylists()
-		}
-		return m.pushLibrary(*item)
-	case *media.Show:
-		return m.pushSeasons(top.libraryID, item)
-	case *media.Season:
-		return m.pushEpisodes(top.libraryID, top.showID, item)
-	case *media.Playlist:
-		return m.pushPlaylistItems(item)
-	}
-	return nil
 }
 
 func (m *Model) handleBack() tea.Cmd {
@@ -216,24 +195,25 @@ func (m *Model) popTo(depth int) {
 	for len(m.columns) > keep {
 		c := m.columns[len(m.columns)-1]
 		m.columns = m.columns[:len(m.columns)-1]
-		if c.ownsLoad && c.load.cancel != nil {
+		if !c.sharesLoad() && c.load.cancel != nil {
 			c.load.cancel()
 		}
 	}
 	m.updateLayout()
 }
 
-// pruneNavigation pops orphaned child columns when a parent list changed and
-// no longer contains the item that opened the child column.
-func (m *Model) pruneNavigation() {
+// reconcileNavigation updates titles and closes children removed by a parent refresh.
+func (m *Model) reconcileNavigation() {
 	for i := 1; i < len(m.columns); i++ {
 		child := m.columns[i]
-		expected := child.id
-		if child.kind == colPlaylists {
-			expected = playlistsLibraryID
-		}
 		parent := m.columns[i-1]
-		if !parent.hasContent || parent.hasItem(expected) {
+		if !parent.hasContent || child.id == "" {
+			continue
+		}
+		if item := parent.itemByID(child.id); item != nil {
+			if child.kind == colPlaylistItems || child.kind == colLibrary {
+				child.title = item.GetTitle()
+			}
 			continue
 		}
 		m.popTo(i)

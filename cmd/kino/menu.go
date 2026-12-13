@@ -189,10 +189,7 @@ func chooseFrom(ctx context.Context, a *app, entries []menu.Entry, line string, 
 	if err != nil {
 		return err
 	}
-	var at time.Duration
-	if item.ShouldResume() {
-		at = item.ViewOffset
-	}
+	at := item.ResumePosition()
 	if asURL {
 		return printStream(ctx, a, item, at)
 	}

@@ -41,12 +41,9 @@ type columnConfig struct {
 
 // listColumn is a scrollable, sortable, filterable column in the Miller browser.
 type listColumn struct {
-	kind          columnKind
-	id            string        // libraryID, showID, seasonID, or playlistID
-	library       media.Library // set when kind == colLibrary
-	libraryID     string        // owning library ID (for colLibrary, colSeasons, colEpisodes)
-	showID        string        // owning show ID (for colSeasons, colEpisodes)
-	playlistSmart bool          // set when kind == colPlaylistItems and the list is rule-based
+	kind      columnKind
+	id        string // libraryID, showID, seasonID, or playlistID
+	libraryID string // owning library ID (for colLibrary, colSeasons, colEpisodes)
 
 	title      string
 	opts       columnConfig
@@ -63,8 +60,7 @@ type listColumn struct {
 	query     string
 
 	// Load state for this column (shared with libraryStatus for libraries/playlists).
-	load     *loadState
-	ownsLoad bool
+	load *loadState
 
 	width, height int
 	spinnerFrame  int
@@ -89,7 +85,6 @@ func newListColumn(title string, opts columnConfig) *listColumn {
 		title:       title,
 		sortField:   opts.DefaultSort,
 		load:        &loadState{},
-		ownsLoad:    true,
 		filterInput: ti,
 	}
 }
@@ -193,13 +188,8 @@ func (c *listColumn) selectedPlaylist() *media.Playlist {
 	return playlist
 }
 
-func (c *listColumn) canDrillInto() bool {
-	switch c.selectedItem().(type) {
-	case *media.Library, *media.Show, *media.Season, *media.Playlist:
-		return true
-	default:
-		return false
-	}
+func (c *listColumn) sharesLoad() bool {
+	return c.kind == colLibrary || c.kind == colPlaylists
 }
 
 func (c *listColumn) isLoading() bool     { return c.load.loading && !c.hasContent }
@@ -240,17 +230,14 @@ func (c *listColumn) setFilter(query string) {
 	c.moveTo(0)
 }
 
-// hasItem reports whether id exists in the column's items regardless of active filter.
-func (c *listColumn) hasItem(id string) bool {
-	if id == "" {
-		return true
-	}
-	for _, it := range c.items {
-		if it.GetID() == id {
-			return true
+// itemByID looks through the full list, including filtered-out items.
+func (c *listColumn) itemByID(id string) media.ListItem {
+	for _, item := range c.items {
+		if item.GetID() == id {
+			return item
 		}
 	}
-	return false
+	return nil
 }
 
 // selectByID selects the item with id. An empty id always succeeds.

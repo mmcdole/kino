@@ -143,10 +143,8 @@ func (c *Catalog) CachedPlaylistItems(playlistID string) ([]media.ListItem, bool
 // ----------------------------------------------------------------------------
 
 func (c *Catalog) Libraries(ctx context.Context, force bool) ([]media.Library, error) {
-	if !force {
-		if e, ok := c.get(keyLibraries); ok && c.fresh(e, 0) {
-			return toLibraries(e.Items), nil
-		}
+	if items, ok := c.freshItems(keyLibraries, 0, force); ok {
+		return toLibraries(items), nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
@@ -165,10 +163,8 @@ func (c *Catalog) LibraryItems(ctx context.Context, lib media.Library, force boo
 	}
 	key := keyLibrary(lib.ID)
 
-	if !force {
-		if e, ok := c.get(key); ok && c.fresh(e, lib.UpdatedAt) {
-			return e.Items, nil
-		}
+	if items, ok := c.freshItems(key, lib.UpdatedAt, force); ok {
+		return items, nil
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, contentTimeout)
@@ -185,10 +181,8 @@ func (c *Catalog) LibraryItems(ctx context.Context, lib media.Library, force boo
 
 func (c *Catalog) Seasons(ctx context.Context, showID string, force bool) ([]*media.Season, error) {
 	key := keySeasons(showID)
-	if !force {
-		if e, ok := c.get(key); ok && c.fresh(e, 0) {
-			return castItems[*media.Season](e.Items), nil
-		}
+	if items, ok := c.freshItems(key, 0, force); ok {
+		return castItems[*media.Season](items), nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
@@ -202,10 +196,8 @@ func (c *Catalog) Seasons(ctx context.Context, showID string, force bool) ([]*me
 
 func (c *Catalog) Episodes(ctx context.Context, seasonID string, force bool) ([]*media.Item, error) {
 	key := keyEpisodes(seasonID)
-	if !force {
-		if e, ok := c.get(key); ok && c.fresh(e, 0) {
-			return castItems[*media.Item](e.Items), nil
-		}
+	if items, ok := c.freshItems(key, 0, force); ok {
+		return castItems[*media.Item](items), nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
@@ -221,10 +213,8 @@ func (c *Catalog) Playlists(ctx context.Context, force bool) ([]*media.Playlist,
 	if c.playlists == nil {
 		return nil, ErrNoPlaylists
 	}
-	if !force {
-		if e, ok := c.get(keyPlaylists); ok && c.fresh(e, 0) {
-			return castItems[*media.Playlist](e.Items), nil
-		}
+	if items, ok := c.freshItems(keyPlaylists, 0, force); ok {
+		return castItems[*media.Playlist](items), nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
@@ -241,10 +231,8 @@ func (c *Catalog) PlaylistItems(ctx context.Context, playlistID string, force bo
 		return nil, ErrNoPlaylists
 	}
 	key := keyPlaylist(playlistID)
-	if !force {
-		if e, ok := c.get(key); ok && c.fresh(e, 0) {
-			return e.Items, nil
-		}
+	if items, ok := c.freshItems(key, 0, force); ok {
+		return items, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
@@ -272,7 +260,7 @@ func (c *Catalog) CheckPlaylists(ctx context.Context, itemID string) ([]*media.P
 	}
 	playlists := make([]*media.Playlist, 0, len(all))
 	for _, pl := range all {
-		if !pl.Smart {
+		if pl.CanEdit() {
 			playlists = append(playlists, pl)
 		}
 	}
@@ -329,15 +317,16 @@ func keySeasons(showID string) string      { return "seasons:" + showID }
 func keyEpisodes(seasonID string) string   { return "episodes:" + seasonID }
 func keyPlaylist(playlistID string) string { return "playlist:" + playlistID }
 
-func (c *Catalog) fresh(e cacheEntry, version int64) bool {
-	if e.FetchedAt.IsZero() {
-		return false
+func (c *Catalog) freshItems(key string, version int64, force bool) ([]media.ListItem, bool) {
+	if force {
+		return nil, false
+	}
+	e, ok := c.get(key)
+	if !ok || e.FetchedAt.IsZero() || (version != 0 && e.Version != version) {
+		return nil, false
 	}
 	age := c.now().Sub(e.FetchedAt)
-	if age < 0 || age >= maxAge {
-		return false
-	}
-	return version == 0 || e.Version == version
+	return e.Items, age >= 0 && age < maxAge
 }
 
 func toLibraries(items []media.ListItem) []media.Library {

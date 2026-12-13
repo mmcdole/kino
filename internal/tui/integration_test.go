@@ -117,8 +117,8 @@ func TestOpeningLibraryReusesInFlightSyncWithoutDuplicateFetch(t *testing.T) {
 	<-started
 
 	// User opens Movies while sync is still running: must not start a second fetch.
-	if openCmd := m.pushLibrary(b.libraries[0]); openCmd != nil {
-		t.Fatal("pushLibrary fired a duplicate fetch while background sync was active")
+	if openCmd := m.openLibrary(b.libraries[0]); openCmd != nil {
+		t.Fatal("openLibrary fired a duplicate fetch while background sync was active")
 	}
 	if !m.topColumn().load.loading {
 		t.Fatal("open library column should share active background sync loadState")
@@ -149,8 +149,8 @@ func TestRemovedShowPrunesOrphanedColumns(t *testing.T) {
 	t.Cleanup(m.cancel)
 	m.setLibraries(b.libraries)
 
-	runCmd(m, m.pushLibrary(b.libraries[0]))
-	runCmd(m, m.drillSelected()) // into Andor seasons
+	runCmd(m, m.openLibrary(b.libraries[0]))
+	runCmd(m, m.openSelected()) // into Andor seasons
 	if len(m.columns) != 3 {
 		t.Fatalf("expected 3 columns, got %d", len(m.columns))
 	}
@@ -176,7 +176,7 @@ func TestSetWatchedFailureShowsErrorAndReloads(t *testing.T) {
 	t.Cleanup(m.cancel)
 	m.setLibraries(b.libraries)
 
-	runCmd(m, m.pushLibrary(b.libraries[0]))
+	runCmd(m, m.openLibrary(b.libraries[0]))
 	beforeCalls := b.itemCalls.Load()
 	runCmd(m, m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("w")}))
 
@@ -206,7 +206,7 @@ func TestFilteredParentIsNotFalselyPrunedAndRefreshAllFetchesOnce(t *testing.T) 
 
 	// Filter root column so "Movies" is hidden, then open Movies via library push.
 	m.libraryColumn().setFilter("TV")
-	runCmd(m, m.pushLibrary(b.libraries[0]))
+	runCmd(m, m.openLibrary(b.libraries[0]))
 	if len(m.columns) != 2 || m.topColumn().id != "movies" {
 		t.Fatalf("filtered parent falsely pruned open Movies column: len=%d", len(m.columns))
 	}
@@ -219,8 +219,10 @@ func TestFilteredParentIsNotFalselyPrunedAndRefreshAllFetchesOnce(t *testing.T) 
 	if got := b.itemCalls.Load() - before; got != 2 {
 		t.Fatalf("refresh-all fetched %d library calls for 2 libraries, want 2", got)
 	}
-	if m.topColumn().library.UpdatedAt != 2 {
-		t.Fatalf("open library column kept stale UpdatedAt=%d", m.topColumn().library.UpdatedAt)
+	// A non-forced load must use the refreshed library version and hit the cache.
+	runCmd(m, m.loadColumn(m.topColumn(), false))
+	if got := b.itemCalls.Load() - before; got != 2 {
+		t.Fatalf("reloading the open library bypassed the fresh cache: %d calls", got)
 	}
 }
 
@@ -313,5 +315,61 @@ func TestMixedSmartAndBuiltInLists(t *testing.T) {
 	runCmd(pm, pm.handleKeyMsg(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(" ")}))
 	if pm.overlay != overlayNone || pm.notice.Kind != noticeInfo {
 		t.Fatalf("Space on show should be refused on non-show-playlist backends: overlay=%v notice=%+v", pm.overlay, pm.notice)
+	}
+}
+
+func TestOpenPlaylistUsesRefreshedRulesEvenWhenFilteredOut(t *testing.T) {
+	b := &stubBackend{
+		playlists: []*media.Playlist{{ID: "p", Title: "Queue"}, {ID: "other", Title: "Other"}},
+		playlistItems: map[string][]media.ListItem{
+			"p": {&media.Item{ID: "movie", Title: "Dune"}},
+		},
+	}
+	m := New(context.Background(), catalog.New(b, ""), &stubPlayback{}, Options{})
+	t.Cleanup(m.cancel)
+	m.setLibraries(nil)
+	runCmd(m, m.openSelected())
+	parent := m.topColumn()
+	runCmd(m, m.openSelected())
+	parent.setFilter("Other")
+
+	b.playlists[0] = &media.Playlist{ID: "p", Title: "Recommended", Smart: true}
+	runCmd(m, m.loadPlaylists(true))
+	if col := m.topColumn(); col.kind != colPlaylistItems || col.title != "Recommended" || col.selectedMediaItem() == nil {
+		t.Fatalf("expected renamed playlist with its movie, got %q (%v)", col.title, col.kind)
+	}
+	runCmd(m, m.handleDelete())
+	if len(b.removed) != 0 || m.notice.Kind != noticeInfo {
+		t.Fatalf("newly smart list allowed removal: removed=%v notice=%+v", b.removed, m.notice)
+	}
+}
+
+func TestBackKeepsSharedLoadAndCancelsChild(t *testing.T) {
+	m := testModel(t)
+	m.openLibrary(m.libraries[0])
+	lib := m.topColumn()
+	shared, _ := m.beginLoad(lib.load)
+	m.openSeasons(lib.id, &media.Show{ID: "show"})
+	child, _ := m.beginLoad(m.topColumn().load)
+	m.popTo(1)
+	if child.Err() != context.Canceled || shared.Err() != nil {
+		t.Fatalf("unexpected cancellation: child=%v shared=%v", child.Err(), shared.Err())
+	}
+}
+
+func TestSupersededLoadIgnoresLateSpinnerAndResult(t *testing.T) {
+	m := testModel(t)
+	m.openLibrary(m.libraries[0])
+	col := m.topColumn()
+	previous, old := m.beginLoad(col.load)
+	m.revealSpinner(old)
+	m.loadColumn(col, true)
+	if previous.Err() != context.Canceled {
+		t.Fatal("refresh did not cancel previous load")
+	}
+	m.revealSpinner(old)
+	m.handleLibraryLoaded(libraryLoadedMsg{libID: col.id, loadID: old, err: errors.New("late failure")})
+	if !col.load.loading || col.load.showSpinner || col.load.err != nil {
+		t.Fatalf("superseded load changed current state: %+v", col.load)
 	}
 }

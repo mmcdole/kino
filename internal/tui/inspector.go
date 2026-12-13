@@ -393,7 +393,7 @@ func (i inspector) renderPlaylistInspector(playlist media.Playlist, width int) s
 	b.WriteString(subtitleStyle.Render("Press Enter to browse"))
 	b.WriteString("\n")
 	b.WriteString(dimStyle.Render("n: New Playlist"))
-	if !playlist.BuiltIn {
+	if playlist.CanDelete() {
 		b.WriteString("\n")
 		b.WriteString(dimStyle.Render("x: Delete Playlist"))
 	}
