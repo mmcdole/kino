@@ -84,7 +84,11 @@ func TestSearchNavigationCompletesFromFreshCache(t *testing.T) {
 	// Warm the cache via background load.
 	runCmd(m, m.loadLibrary(b.libraries[0], false))
 
-	entry := search.Entry{Item: &media.Item{ID: "target", Title: "Prince of Darkness"}, LibraryID: "a", Type: media.TypeMovie}
+	results := m.searchIndex.Search("Prince", m.libraries)
+	if len(results) != 1 {
+		t.Fatalf("expected one match, got %d", len(results))
+	}
+	entry := results[0].Entry
 	runCmd(m, m.navigateToSearchResult(entry))
 
 	if b.itemCalls.Load() != 1 {
@@ -92,6 +96,14 @@ func TestSearchNavigationCompletesFromFreshCache(t *testing.T) {
 	}
 	if got := m.topColumn().selectedMediaItem(); got == nil || got.ID != "target" {
 		t.Fatalf("search result not selected: %+v", got)
+	}
+
+	// A previously returned result must resolve to the latest watch state.
+	runCmd(m, m.handleSetWatched(true))
+	m.handleBack()
+	runCmd(m, m.navigateToSearchResult(entry))
+	if got := m.topColumn().selectedMediaItem(); got == nil || got.ID != "target" || !got.IsPlayed {
+		t.Fatalf("search reopened stale item: %+v", got)
 	}
 }
 
@@ -108,7 +120,7 @@ func TestSearchNavigationOpensShow(t *testing.T) {
 	m.setLibraries(b.libraries)
 	runCmd(m, m.loadLibrary(b.libraries[0], false))
 
-	entry := search.Entry{Item: &media.Show{ID: "show", Title: "Show"}, LibraryID: "a", Type: media.TypeShow}
+	entry := search.Entry{ID: "show", LibraryID: "a", Type: media.TypeShow}
 	m.navigateToSearchResult(entry)
 
 	top := m.topColumn()
@@ -121,7 +133,7 @@ func searchResults(n int) []search.Result {
 	results := make([]search.Result, n)
 	for i := range results {
 		title := fmt.Sprintf("Movie %02d", i)
-		results[i] = search.Result{Entry: search.Entry{Item: &media.Item{ID: title, Title: title}, Title: title, LibraryID: "lib"}}
+		results[i] = search.Result{Entry: search.Entry{ID: title, Title: title, LibraryID: "lib"}}
 	}
 	return results
 }
@@ -181,12 +193,12 @@ func TestSearchScrollingSurvivesResizeAndReindex(t *testing.T) {
 		t.Fatal("resize scrolled the selection out of view")
 	}
 	m.setResults(append(results[10:], results[:10]...))
-	if m.selected() == nil || m.selected().Item.GetID() != "Movie 15" || !strings.Contains(ansi.Strip(m.view()), "Movie 15") {
+	if m.selected() == nil || m.selected().ID != "Movie 15" || !strings.Contains(ansi.Strip(m.view()), "Movie 15") {
 		t.Fatal("reindex changed the selection or scrolled it out of view")
 	}
 	m.input.SetValue("different")
 	m.setResults(results)
-	if m.selected().Item.GetID() != "Movie 00" {
+	if m.selected().ID != "Movie 00" {
 		t.Fatal("a different query did not select its best match")
 	}
 }
@@ -203,8 +215,8 @@ func TestSearchModalAlignmentHeaderAndPaging(t *testing.T) {
 
 	m.input.SetValue("in")
 	results := []search.Result{
-		{Entry: search.Entry{Item: &media.Item{ID: "m1", Title: "Inception", Year: 2010}, Title: "Inception", Type: media.TypeMovie, LibraryID: "lib"}, MatchedIndexes: []int{0, 1}},
-		{Entry: search.Entry{Item: &media.Show{ID: "s1", Title: "Invincible", Year: 2021}, Title: "Invincible", Type: media.TypeShow, LibraryID: "lib"}, MatchedIndexes: []int{0, 1}},
+		{Entry: search.Entry{ID: "m1", Year: 2010, Title: "Inception", Type: media.TypeMovie, LibraryID: "lib"}, MatchedIndexes: []int{0, 1}},
+		{Entry: search.Entry{ID: "s1", Year: 2021, Title: "Invincible", Type: media.TypeShow, LibraryID: "lib"}, MatchedIndexes: []int{0, 1}},
 	}
 	results = append(results, searchResults(20)...)
 	m.setResults(results)

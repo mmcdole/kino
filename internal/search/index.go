@@ -1,7 +1,6 @@
 package search
 
 import (
-	"cmp"
 	"slices"
 
 	"github.com/mmcdole/kino/internal/media"
@@ -9,7 +8,8 @@ import (
 
 // Entry is one searchable title in the index.
 type Entry struct {
-	Item      media.ListItem // *Item or *Show
+	ID        string
+	Year      int
 	Title     string
 	Type      media.Type
 	LibraryID string
@@ -21,40 +21,37 @@ type Result struct {
 	MatchedIndexes []int
 }
 
-type indexedLibrary struct {
-	items  []Entry
-	titles []preparedTitle
+type indexedTitle struct {
+	entry Entry
+	title preparedTitle
 }
 
 // Index holds pre-tokenized titles for loaded libraries.
 type Index struct {
-	libraries map[string]indexedLibrary
+	libraries map[string][]indexedTitle
 }
 
 // NewIndex returns an empty index.
-func NewIndex() *Index { return &Index{libraries: make(map[string]indexedLibrary)} }
+func NewIndex() *Index { return &Index{libraries: make(map[string][]indexedTitle)} }
 
-// ReplaceLibrary indexes a library's items.
+// ReplaceLibrary indexes only the fields used to display and select results.
+// Watch progress is read from the catalog when the user opens a result.
 func (ix *Index) ReplaceLibrary(id string, items []media.ListItem) {
-	entry := indexedLibrary{
-		items:  make([]Entry, 0, len(items)),
-		titles: make([]preparedTitle, 0, len(items)),
-	}
+	titles := make([]indexedTitle, 0, len(items))
 	for _, item := range items {
-		var kind media.Type
+		entry := Entry{LibraryID: id}
 		switch v := item.(type) {
 		case *media.Item:
-			kind = v.Type
+			entry.Year, entry.Type = v.Year, v.Type
 		case *media.Show:
-			kind = media.TypeShow
+			entry.Year, entry.Type = v.Year, media.TypeShow
 		default:
 			continue
 		}
-		title := item.GetTitle()
-		entry.items = append(entry.items, Entry{Item: item, Title: title, Type: kind, LibraryID: id})
-		entry.titles = append(entry.titles, prepareTitle(title))
+		entry.ID, entry.Title = item.GetID(), item.GetTitle()
+		titles = append(titles, indexedTitle{entry: entry, title: prepareTitle(entry.Title)})
 	}
-	ix.libraries[id] = entry
+	ix.libraries[id] = titles
 }
 
 // Search matches query against the given libraries, best match first.
@@ -64,42 +61,26 @@ func (ix *Index) Search(query string, libraries []media.Library) []Result {
 		return nil
 	}
 	type hit struct {
-		entry   Entry
-		indexes []int
-		score   int
-		runeLen int
-		scanIdx int
+		entry *Entry
+		match Match
 	}
 	var hits []hit
 	scanIdx := 0
 	for _, lib := range libraries {
-		entry := ix.libraries[lib.ID]
-		for i := range entry.titles {
-			if m, ok := matchPrepared(entry.titles[i], q, scanIdx); ok {
-				hits = append(hits, hit{
-					entry:   entry.items[i],
-					indexes: m.MatchedIndexes,
-					score:   m.score,
-					runeLen: len(entry.titles[i].runes),
-					scanIdx: scanIdx,
-				})
+		titles := ix.libraries[lib.ID]
+		for i := range titles {
+			if m, ok := matchPrepared(titles[i].title, q, scanIdx); ok {
+				hits = append(hits, hit{entry: &titles[i].entry, match: m})
 			}
 			scanIdx++
 		}
 	}
 	slices.SortFunc(hits, func(a, b hit) int {
-		return cmp.Or(
-			cmp.Compare(a.score, b.score),
-			cmp.Compare(a.runeLen, b.runeLen),
-			cmp.Compare(a.scanIdx, b.scanIdx),
-		)
+		return compareMatches(a.match, b.match)
 	})
 	results := make([]Result, len(hits))
 	for i, h := range hits {
-		results[i] = Result{
-			Entry:          h.entry,
-			MatchedIndexes: h.indexes,
-		}
+		results[i] = Result{Entry: *h.entry, MatchedIndexes: h.match.MatchedIndexes}
 	}
 	return results
 }

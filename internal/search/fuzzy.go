@@ -12,6 +12,7 @@ import (
 type Match struct {
 	Index          int
 	score          int
+	runeLen        int
 	MatchedIndexes []int // rune positions in the title for highlighting
 }
 
@@ -46,27 +47,26 @@ func MatchTitles(query string, titles []string) []Match {
 		return nil
 	}
 	var matches []Match
-	runeLens := make([]int, len(titles))
 	for i, title := range titles {
-		pt := prepareTitle(title)
-		runeLens[i] = len(pt.runes)
-		if m, ok := matchPrepared(pt, q, i); ok {
+		if m, ok := matchPrepared(prepareTitle(title), q, i); ok {
 			matches = append(matches, m)
 		}
 	}
-	slices.SortFunc(matches, func(a, b Match) int {
-		return cmp.Or(
-			cmp.Compare(a.score, b.score),
-			cmp.Compare(runeLens[a.Index], runeLens[b.Index]),
-			cmp.Compare(a.Index, b.Index),
-		)
-	})
+	slices.SortFunc(matches, compareMatches)
 	return matches
 }
 
+func compareMatches(a, b Match) int {
+	return cmp.Or(
+		cmp.Compare(a.score, b.score),
+		cmp.Compare(a.runeLen, b.runeLen),
+		cmp.Compare(a.Index, b.Index),
+	)
+}
+
 type preparedQuery struct {
-	tokens   []token
-	subseq   []rune // non-space query runes for subsequence fallback
+	tokens []token
+	subseq []rune // non-space query runes for subsequence fallback
 }
 
 func prepareQuery(query string) preparedQuery {
@@ -111,16 +111,14 @@ func tokenizeRunes(runes []rune) []token {
 // matchPrepared tries word-level AND matching (order-independent, typo-tolerant)
 // and falls back to rune subsequence matching (e.g. "mrrbt" -> "Mr. Robot").
 func matchPrepared(pt preparedTitle, q preparedQuery, index int) (Match, bool) {
-	if m, ok := matchByTokens(pt, q.tokens, index); ok {
-		return m, true
+	idxs, score, ok := matchByTokens(pt, q.tokens)
+	if !ok {
+		idxs, score, ok = matchSubsequence(q.subseq, pt.runes)
 	}
-	if idxs, score, ok := matchSubsequence(q.subseq, pt.runes); ok {
-		return Match{Index: index, score: score, MatchedIndexes: idxs}, true
-	}
-	return Match{}, false
+	return Match{Index: index, runeLen: len(pt.runes), score: score, MatchedIndexes: idxs}, ok
 }
 
-func matchByTokens(pt preparedTitle, queryTokens []token, index int) (Match, bool) {
+func matchByTokens(pt preparedTitle, queryTokens []token) ([]int, int, bool) {
 	var usedStack [16]bool
 	var used []bool
 	if len(pt.tokens) <= len(usedStack) {
@@ -153,7 +151,7 @@ func matchByTokens(pt preparedTitle, queryTokens []token, index int) (Match, boo
 				bestScore = 150 + runeStart
 				bestIdxs = appendRange(nil, runeStart, runeStart+len(qt.runes))
 			} else {
-				return Match{}, false
+				return nil, 0, false
 			}
 		}
 		if bestTok >= 0 {
@@ -168,7 +166,7 @@ func matchByTokens(pt preparedTitle, queryTokens []token, index int) (Match, boo
 	}
 	slices.Sort(matched)
 	matched = slices.Compact(matched)
-	return Match{Index: index, score: totalScore, MatchedIndexes: matched}, true
+	return matched, totalScore, true
 }
 
 func matchToken(qt, tt token) (int, []int) {

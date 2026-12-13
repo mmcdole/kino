@@ -248,12 +248,6 @@ func (m *Model) refreshOpenColumnsFromCache() {
 			continue
 		}
 		m.populateFromCache(c)
-		if c.kind == colLibrary {
-			m.searchIndex.ReplaceLibrary(c.id, c.items)
-		}
-	}
-	if m.overlay == overlaySearch {
-		m.refreshSearch()
 	}
 }
 

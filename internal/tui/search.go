@@ -35,7 +35,7 @@ func (m *Model) navigateToSearchResult(item search.Entry) tea.Cmd {
 	root.selectByID(lib.ID)
 	cmd := m.openLibrary(*lib)
 	top := m.topColumn()
-	if top == nil || !top.selectByID(item.Item.GetID()) {
+	if top == nil || !top.selectByID(item.ID) {
 		return tea.Batch(cmd, m.notify(noticeError, "Item not found (library may have changed)"))
 	}
 	if show, ok := top.selectedItem().(*media.Show); ok {
@@ -105,7 +105,7 @@ func (m *searchModal) setResults(results []search.Result) {
 	m.cursor = 0
 	if selected != nil {
 		for i, result := range results {
-			if result.LibraryID == selected.LibraryID && result.Type == selected.Type && result.Item.GetID() == selected.Item.GetID() {
+			if result.LibraryID == selected.LibraryID && result.Type == selected.Type && result.ID == selected.ID {
 				m.cursor = i
 				break
 			}
@@ -373,7 +373,7 @@ func (m *searchModal) renderResult(result search.Result, selected bool, width in
 	prefix := indicator + tag
 	prefixW := lipgloss.Width(prefix)
 
-	year := itemYear(result.Item)
+	year := result.Year
 	yearStr := ""
 	if year > 0 && width-prefixW-7 >= 12 {
 		yearColor := mutedColor

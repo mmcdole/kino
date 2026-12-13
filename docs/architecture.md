@@ -34,7 +34,9 @@ flowchart LR
   Server wiring and auto-detection live in `cmd/kino`.
 - **Search (`internal/search`):** pre-tokenized in-memory title index and
   word-level fuzzy + subsequence matcher used by both global search (`f`) and
-  in-column filtering (`/`).
+  in-column filtering (`/`). Both rank by score, title length in runes, then
+  input order. The global index stores display fields and IDs. Opening a result
+  selects the current catalog item, so watch updates need no reindexing.
 - **Menu (`internal/menu`):** dmenu/rofi/fuzzel/vicinae line formatting,
   disambiguation, and next-unwatched-episode selection for launcher mode
   (`kino menu`, `kino play`, `kino url`, `kino pick`).
