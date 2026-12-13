@@ -1,3 +1,4 @@
+// Package jellyfin handles sign-in and media requests for a Jellyfin user.
 package jellyfin
 
 import (
@@ -13,12 +14,6 @@ import (
 
 	"github.com/mmcdole/kino/internal/media"
 	"github.com/mmcdole/kino/internal/mediaserver"
-)
-
-const (
-	defaultTimeout = 60 * time.Second
-	maxRetries     = 3
-	baseRetryDelay = 500 * time.Millisecond
 )
 
 // Client talks to one Jellyfin server as one user.
@@ -53,6 +48,12 @@ func NewClient(baseURL, token, userID, deviceID string, logger *slog.Logger) *Cl
 	}
 	return c
 }
+
+const (
+	defaultTimeout = 60 * time.Second
+	maxRetries     = 3
+	baseRetryDelay = 500 * time.Millisecond
+)
 
 // getJSON performs an idempotent GET and unmarshals the JSON body into dst.
 func (c *Client) getJSON(ctx context.Context, path string, query url.Values, dst any) error {

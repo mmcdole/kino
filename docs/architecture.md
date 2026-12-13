@@ -1,8 +1,8 @@
 # Application architecture
 
-Kino is structured as a layered Go application with clean separation between the
-Bubble Tea UI, the cached media catalog, the media-server adapters, and the
-external player launcher.
+Start in `cmd/kino/main.go`. It selects the terminal browser, a menu command,
+or a playback session. `newApp` connects the same server client to the catalog
+and player. The arrows below show runtime calls.
 
 ```mermaid
 flowchart LR
@@ -12,6 +12,15 @@ flowchart LR
     UI --> Search["In-memory search index (internal/search)"]
     UI -->|Play| Player["External player + play-session (internal/player)"]
 ```
+
+## Finding the code
+
+| Task | Start here |
+| --- | --- |
+| Follow a key press | `internal/tui/model.go` dispatches messages to `input.go`. Opening the selection continues in `navigation.go`. |
+| Change sorting | `internal/tui/sort.go` defines fields, defaults, and comparisons. `sort_modal.go` handles the picker. `list_column.go` applies the choice to the visible rows. |
+| Change a menu command | `cmd/kino/menu.go` handles flags, selection, and playback. `internal/menu` formats labels and picks the next episode. |
+| Support a launcher | `cmd/kino/launcher.go` detects menu programs, builds arguments, and runs the picker. `internal/player/launcher.go` starts the media player. |
 
 ## Responsibilities
 

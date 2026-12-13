@@ -1,3 +1,4 @@
+// Package player launches external media players and tracks playback sessions.
 package player
 
 import (
@@ -17,29 +18,6 @@ import (
 	"github.com/mmcdole/kino/internal/media"
 )
 
-// Starter is the backend operation playback consumes. A backend whose plays
-// need reporting also implements Tracker. hls says whether the player can
-// open an HLS stream.
-type Starter interface {
-	StartPlay(ctx context.Context, itemID string, at time.Duration, hls bool) (media.Stream, error)
-}
-
-// SessionCommand is the hidden kino subcommand that runs a play session.
-const SessionCommand = "play-session"
-
-// readyWait is how long starting playback waits for the session to say the
-// player is playing.
-const readyWait = 10 * time.Second
-
-// Options configures the external player command. An empty Command
-// auto-detects an installed player. SeekFlag overrides the known resume flag
-// for Command (e.g. "--start=%d").
-type Options struct {
-	Command  string
-	Args     []string
-	SeekFlag string
-}
-
 // Player starts an item's play and opens it in an external player.
 type Player struct {
 	launcher *launcher
@@ -58,6 +36,29 @@ func New(opts Options, starter Starter, logger *slog.Logger) *Player {
 		logger:   logger,
 	}
 }
+
+// Starter is the backend operation playback consumes. A backend whose plays
+// need reporting also implements Tracker. hls says whether the player can
+// open an HLS stream.
+type Starter interface {
+	StartPlay(ctx context.Context, itemID string, at time.Duration, hls bool) (media.Stream, error)
+}
+
+// Options configures the external player command. An empty Command
+// auto-detects an installed player. SeekFlag overrides the known resume flag
+// for Command (e.g. "--start=%d").
+type Options struct {
+	Command  string
+	Args     []string
+	SeekFlag string
+}
+
+// SessionCommand is the hidden kino subcommand that runs a play session.
+const SessionCommand = "play-session"
+
+// readyWait is how long starting playback waits for the session to say the
+// player is playing.
+const readyWait = 10 * time.Second
 
 const startTimeout = 15 * time.Second
 

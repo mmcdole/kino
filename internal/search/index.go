@@ -1,3 +1,4 @@
+// Package search matches titles for library search and column filtering.
 package search
 
 import (
@@ -5,6 +6,14 @@ import (
 
 	"github.com/mmcdole/kino/internal/media"
 )
+
+// Index holds pre-tokenized titles for loaded libraries.
+type Index struct {
+	libraries map[string][]indexedTitle
+}
+
+// NewIndex returns an empty index.
+func NewIndex() *Index { return &Index{libraries: make(map[string][]indexedTitle)} }
 
 // Entry is one searchable title in the index.
 type Entry struct {
@@ -25,14 +34,6 @@ type indexedTitle struct {
 	entry Entry
 	title preparedTitle
 }
-
-// Index holds pre-tokenized titles for loaded libraries.
-type Index struct {
-	libraries map[string][]indexedTitle
-}
-
-// NewIndex returns an empty index.
-func NewIndex() *Index { return &Index{libraries: make(map[string][]indexedTitle)} }
 
 // ReplaceLibrary indexes only the fields used to display and select results.
 // Watch progress is read from the catalog when the user opens a result.

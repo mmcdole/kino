@@ -82,6 +82,10 @@ On WSL and Windows, Kino detects Windows-side players (PotPlayer, mpv.exe, VLC) 
 
 If no media player is found, Kino returns an error prompting you to install mpv (or VLC) or set `player.command`.
 
+## Development
+
+See the [architecture guide](docs/architecture.md) for the package layout, key workflows, and verification commands.
+
 ## License
 
 MIT

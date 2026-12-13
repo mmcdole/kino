@@ -1,3 +1,4 @@
+// Package media defines library items, watch status, and playback data shared by Kino's clients and views.
 package media
 
 import "time"
@@ -7,24 +8,6 @@ import "time"
 type ListItem interface {
 	GetID() string
 	GetTitle() string
-}
-
-// ListItems widens a slice of entities without copying their values.
-func ListItems[T ListItem](items []T) []ListItem {
-	out := make([]ListItem, len(items))
-	for i, item := range items {
-		out[i] = item
-	}
-	return out
-}
-
-// LibraryItems widens a slice of libraries, pointing into the original slice.
-func LibraryItems(libs []Library) []ListItem {
-	items := make([]ListItem, len(libs))
-	for i := range libs {
-		items[i] = &libs[i]
-	}
-	return items
 }
 
 // Type distinguishes content types
@@ -213,3 +196,21 @@ const (
 	WatchStatusInProgress
 	WatchStatusWatched
 )
+
+// ListItems widens a slice of entities without copying their values.
+func ListItems[T ListItem](items []T) []ListItem {
+	out := make([]ListItem, len(items))
+	for i, item := range items {
+		out[i] = item
+	}
+	return out
+}
+
+// LibraryItems widens a slice of libraries, pointing into the original slice.
+func LibraryItems(libs []Library) []ListItem {
+	items := make([]ListItem, len(libs))
+	for i := range libs {
+		items[i] = &libs[i]
+	}
+	return items
+}

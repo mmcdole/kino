@@ -1,3 +1,4 @@
+// Package tui implements Kino's interactive terminal browser.
 package tui
 
 import (
@@ -8,41 +9,6 @@ import (
 	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
 	"github.com/mmcdole/kino/internal/search"
-)
-
-// Playback opens a media item in an external player starting at offset at.
-type Playback interface {
-	Play(ctx context.Context, item media.Item, at time.Duration) error
-}
-
-// Options configures the TUI's display preferences and optional logout hook.
-type Options struct {
-	ShowWatchStatus   bool
-	ShowLibraryCounts bool
-	Logout            func() error // clears credentials on sign-out; optional
-}
-
-// overlay is whatever is drawn over the columns and receives keys first.
-type overlay uint8
-
-const (
-	overlayNone overlay = iota
-	overlayHelp
-	overlayConfirmLogout
-	overlayConfirmDelete
-	overlaySearch
-	overlaySort
-	overlayPlaylists
-	overlayInput
-)
-
-// outcome is what an overlay reports after handling input.
-type outcome uint8
-
-const (
-	outcomeContinue outcome = iota
-	outcomeSubmit
-	outcomeCancel
 )
 
 // Model is the Bubble Tea model for the whole application.
@@ -90,6 +56,7 @@ type Model struct {
 	cancelSummary context.CancelFunc
 }
 
+// New opens the browser with any cached libraries ready for the first render.
 func New(ctx context.Context, cat *catalog.Catalog, playback Playback, opts Options) *Model {
 	ctx, cancel := context.WithCancel(ctx)
 	statuses := make(map[string]*libraryStatus)
@@ -126,9 +93,6 @@ func New(ctx context.Context, cat *catalog.Catalog, playback Playback, opts Opti
 	return m
 }
 
-// LoggedOut reports whether the session ended via an explicit sign-out.
-func (m *Model) LoggedOut() bool { return m.loggedOut }
-
 func (m *Model) Init() tea.Cmd {
 	return m.loadLibraries(true)
 }
@@ -143,6 +107,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	return m, cmd
 }
+
+// LoggedOut reports whether the session ended via an explicit sign-out.
+func (m *Model) LoggedOut() bool { return m.loggedOut }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
 	if m.loggingOut {
@@ -289,3 +256,38 @@ func (m *Model) updateInspector() {
 		m.inspector.item = nil
 	}
 }
+
+// Playback opens a media item in an external player starting at offset at.
+type Playback interface {
+	Play(ctx context.Context, item media.Item, at time.Duration) error
+}
+
+// Options configures the TUI's display preferences and optional logout hook.
+type Options struct {
+	ShowWatchStatus   bool
+	ShowLibraryCounts bool
+	Logout            func() error // clears credentials on sign-out; optional
+}
+
+// overlay is whatever is drawn over the columns and receives keys first.
+type overlay uint8
+
+const (
+	overlayNone overlay = iota
+	overlayHelp
+	overlayConfirmLogout
+	overlayConfirmDelete
+	overlaySearch
+	overlaySort
+	overlayPlaylists
+	overlayInput
+)
+
+// outcome is what an overlay reports after handling input.
+type outcome uint8
+
+const (
+	outcomeContinue outcome = iota
+	outcomeSubmit
+	outcomeCancel
+)

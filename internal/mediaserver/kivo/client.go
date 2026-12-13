@@ -16,13 +16,6 @@ import (
 	"github.com/mmcdole/kino/internal/mediaserver"
 )
 
-const (
-	defaultTimeout = 60 * time.Second
-	maxRetries     = 3
-	baseRetryDelay = 500 * time.Millisecond
-	apiPrefix      = "/api/v1"
-)
-
 // Client talks to one Kivo server as one user.
 type Client struct {
 	baseURL string
@@ -52,6 +45,13 @@ func NewClient(baseURL, token string, logger *slog.Logger) *Client {
 	}
 	return c
 }
+
+const (
+	defaultTimeout = 60 * time.Second
+	maxRetries     = 3
+	baseRetryDelay = 500 * time.Millisecond
+	apiPrefix      = "/api/v1"
+)
 
 // get performs an idempotent request, retried on transient failures.
 func (c *Client) get(ctx context.Context, path string, query url.Values, out any) error {

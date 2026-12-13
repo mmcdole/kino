@@ -1,3 +1,4 @@
+// Command kino browses and plays media from Kivo, Plex, and Jellyfin servers.
 package main
 
 import (

@@ -1,3 +1,4 @@
+// Package plex handles Plex sign-in and access to a Plex Media Server.
 package plex
 
 import (
@@ -16,24 +17,6 @@ import (
 	"github.com/mmcdole/kino/internal/media"
 	"github.com/mmcdole/kino/internal/mediaserver"
 )
-
-const (
-	defaultTimeout = 30 * time.Second
-	maxRetries     = 3
-	baseRetryDelay = 500 * time.Millisecond
-	userAgent      = "Kino/1.0"
-)
-
-// normalizeClientID ensures a usable X-Plex-Client-Identifier.
-// The identifier must be unique per install: plex.tv tracks devices by it,
-// so a shared static ID makes every kino install look like the same device
-// and re-linking anywhere can invalidate previously issued tokens.
-func normalizeClientID(clientID string) string {
-	if clientID == "" {
-		return "kino-tui-client" // legacy fallback
-	}
-	return clientID
-}
 
 // Client talks to one Plex server.
 type Client struct {
@@ -65,6 +48,24 @@ func NewClient(baseURL, token, clientID string, logger *slog.Logger) *Client {
 		Logger:     logger,
 	}
 	return c
+}
+
+const (
+	defaultTimeout = 30 * time.Second
+	maxRetries     = 3
+	baseRetryDelay = 500 * time.Millisecond
+	userAgent      = "Kino/1.0"
+)
+
+// normalizeClientID ensures a usable X-Plex-Client-Identifier.
+// The identifier must be unique per install: plex.tv tracks devices by it,
+// so a shared static ID makes every kino install look like the same device
+// and re-linking anywhere can invalidate previously issued tokens.
+func normalizeClientID(clientID string) string {
+	if clientID == "" {
+		return "kino-tui-client" // legacy fallback
+	}
+	return clientID
 }
 
 // serverIdentity is lazy so startup and offline browsing never wait for it.
