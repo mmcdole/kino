@@ -28,10 +28,9 @@ const (
 // cache consistent across remote writes.
 type Catalog struct {
 	backend       Backend
-	playlists     PlaylistBackend // nil when the server has none
-	showPlaylists bool            // true when playlists can hold TV shows directly
-	summaries     SummaryBackend  // nil when listings already carry synopses
-	disk          *diskCache      // nil in memory-only mode
+	showPlaylists bool           // true when playlists can hold TV shows directly
+	summaries     SummaryBackend // nil when listings already carry synopses
+	disk          *diskCache     // nil in memory-only mode
 
 	mu      sync.Mutex // protects entries and disk reads/writes; never held across HTTP
 	entries map[string]cacheEntry
@@ -50,15 +49,13 @@ func New(backend Backend, cacheDir string) *Catalog {
 			slog.Warn("cache unavailable, continuing memory-only", "error", err)
 		}
 	}
-	playlists, _ := backend.(PlaylistBackend)
 	showPlaylists := false
-	if sp, ok := backend.(ShowPlaylistBackend); ok && playlists != nil {
+	if sp, ok := backend.(ShowPlaylistBackend); ok {
 		showPlaylists = sp.SupportsShowPlaylists()
 	}
 	summaries, _ := backend.(SummaryBackend)
 	return &Catalog{
 		backend:       backend,
-		playlists:     playlists,
 		showPlaylists: showPlaylists,
 		summaries:     summaries,
 		disk:          disk,
@@ -66,9 +63,6 @@ func New(backend Backend, cacheDir string) *Catalog {
 		now:           time.Now,
 	}
 }
-
-// HasPlaylists reports whether the server supports playlists.
-func (c *Catalog) HasPlaylists() bool { return c.playlists != nil }
 
 // SupportsShowPlaylists reports whether playlists can hold TV shows directly.
 func (c *Catalog) SupportsShowPlaylists() bool { return c.showPlaylists }
@@ -210,15 +204,12 @@ func (c *Catalog) Episodes(ctx context.Context, seasonID string, force bool) ([]
 }
 
 func (c *Catalog) Playlists(ctx context.Context, force bool) ([]*media.Playlist, error) {
-	if c.playlists == nil {
-		return nil, ErrNoPlaylists
-	}
 	if items, ok := c.freshItems(keyPlaylists, 0, force); ok {
 		return castItems[*media.Playlist](items), nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	items, err := c.playlists.Playlists(ctx)
+	items, err := c.backend.Playlists(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -227,16 +218,13 @@ func (c *Catalog) Playlists(ctx context.Context, force bool) ([]*media.Playlist,
 }
 
 func (c *Catalog) PlaylistItems(ctx context.Context, playlistID string, force bool) ([]media.ListItem, error) {
-	if c.playlists == nil {
-		return nil, ErrNoPlaylists
-	}
 	key := keyPlaylist(playlistID)
 	if items, ok := c.freshItems(key, 0, force); ok {
 		return items, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	items, err := c.playlists.PlaylistItems(ctx, playlistID)
+	items, err := c.backend.PlaylistItems(ctx, playlistID)
 	if err != nil {
 		return nil, err
 	}
@@ -248,9 +236,6 @@ func (c *Catalog) PlaylistItems(ctx context.Context, playlistID string, force bo
 // lists) and whether each contains itemID. Every list is fetched fresh from the
 // server so stale caches never mask membership.
 func (c *Catalog) CheckPlaylists(ctx context.Context, itemID string) ([]*media.Playlist, map[string]bool, error) {
-	if c.playlists == nil {
-		return nil, nil, ErrNoPlaylists
-	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 

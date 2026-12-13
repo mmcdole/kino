@@ -120,10 +120,8 @@ func New(ctx context.Context, cat *catalog.Catalog, playback Playback, opts Opti
 	if libs, ok := cat.CachedLibraries(); ok {
 		m.setLibraries(libs)
 	}
-	if cat.HasPlaylists() {
-		if pls, ok := cat.CachedPlaylists(); ok {
-			m.seedLibraryStatus(playlistsLibraryID, len(pls))
-		}
+	if pls, ok := cat.CachedPlaylists(); ok {
+		m.seedLibraryStatus(playlistsLibraryID, len(pls))
 	}
 	return m
 }
@@ -255,10 +253,7 @@ func (m *Model) handleWatched(msg watchedMsg) tea.Cmd {
 
 func (m *Model) handlePlaylistAction(msg playlistActionMsg) tea.Cmd {
 	delete(m.pending, msg.pendingKey)
-	var cmds []tea.Cmd
-	if m.catalog.HasPlaylists() {
-		cmds = append(cmds, m.loadPlaylists(true))
-	}
+	cmds := []tea.Cmd{m.loadPlaylists(true)}
 	if msg.playlistID != "" && !msg.deleted {
 		for _, c := range m.columns {
 			if c.kind == colPlaylistItems && c.id == msg.playlistID {

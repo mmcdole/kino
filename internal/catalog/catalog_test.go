@@ -11,11 +11,17 @@ import (
 )
 
 type stubBackend struct {
-	libraries func(context.Context) ([]media.Library, error)
-	items     func(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error)
-	seasons   func(ctx context.Context, showID string) ([]*media.Season, error)
-	episodes  func(ctx context.Context, seasonID string) ([]*media.Item, error)
-	setWatch  func(ctx context.Context, itemID string, played bool) error
+	libraries     func(context.Context) ([]media.Library, error)
+	items         func(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error)
+	seasons       func(ctx context.Context, showID string) ([]*media.Season, error)
+	episodes      func(ctx context.Context, seasonID string) ([]*media.Item, error)
+	setWatch      func(ctx context.Context, itemID string, played bool) error
+	playlists     func(context.Context) ([]*media.Playlist, error)
+	playlistItems func(ctx context.Context, playlistID string) ([]media.ListItem, error)
+	create        func(ctx context.Context, title, itemID string) error
+	add           func(ctx context.Context, playlistID, itemID string) error
+	remove        func(ctx context.Context, playlistID, itemID string) error
+	del           func(ctx context.Context, playlistID string) error
 }
 
 func (b *stubBackend) Libraries(ctx context.Context) ([]media.Library, error) {
@@ -53,52 +59,42 @@ func (b *stubBackend) SetWatched(ctx context.Context, itemID string, played bool
 	return b.setWatch(ctx, itemID, played)
 }
 
-type stubPlaylistBackend struct {
-	stubBackend
-	playlists     func(context.Context) ([]*media.Playlist, error)
-	playlistItems func(ctx context.Context, playlistID string) ([]media.ListItem, error)
-	create        func(ctx context.Context, title, itemID string) error
-	add           func(ctx context.Context, playlistID, itemID string) error
-	remove        func(ctx context.Context, playlistID, itemID string) error
-	del           func(ctx context.Context, playlistID string) error
-}
-
-func (b *stubPlaylistBackend) Playlists(ctx context.Context) ([]*media.Playlist, error) {
+func (b *stubBackend) Playlists(ctx context.Context) ([]*media.Playlist, error) {
 	if b.playlists == nil {
 		return nil, nil
 	}
 	return b.playlists(ctx)
 }
 
-func (b *stubPlaylistBackend) PlaylistItems(ctx context.Context, id string) ([]media.ListItem, error) {
+func (b *stubBackend) PlaylistItems(ctx context.Context, id string) ([]media.ListItem, error) {
 	if b.playlistItems == nil {
 		return nil, nil
 	}
 	return b.playlistItems(ctx, id)
 }
 
-func (b *stubPlaylistBackend) CreatePlaylist(ctx context.Context, title, itemID string) error {
+func (b *stubBackend) CreatePlaylist(ctx context.Context, title, itemID string) error {
 	if b.create == nil {
 		return nil
 	}
 	return b.create(ctx, title, itemID)
 }
 
-func (b *stubPlaylistBackend) AddToPlaylist(ctx context.Context, playlistID, itemID string) error {
+func (b *stubBackend) AddToPlaylist(ctx context.Context, playlistID, itemID string) error {
 	if b.add == nil {
 		return nil
 	}
 	return b.add(ctx, playlistID, itemID)
 }
 
-func (b *stubPlaylistBackend) RemoveFromPlaylist(ctx context.Context, playlistID, itemID string) error {
+func (b *stubBackend) RemoveFromPlaylist(ctx context.Context, playlistID, itemID string) error {
 	if b.remove == nil {
 		return nil
 	}
 	return b.remove(ctx, playlistID, itemID)
 }
 
-func (b *stubPlaylistBackend) DeletePlaylist(ctx context.Context, playlistID string) error {
+func (b *stubBackend) DeletePlaylist(ctx context.Context, playlistID string) error {
 	if b.del == nil {
 		return nil
 	}
@@ -231,7 +227,7 @@ func TestLibraryItemsTTLForceAndVersionInvalidation(t *testing.T) {
 
 func TestCheckPlaylistsSkipsSmartListsAndFailsOnPartialError(t *testing.T) {
 	var calls atomic.Int32
-	b := &stubPlaylistBackend{
+	b := &stubBackend{
 		playlists: func(context.Context) ([]*media.Playlist, error) {
 			return []*media.Playlist{
 				{ID: "p1", Title: "One"},
@@ -270,19 +266,27 @@ func TestCheckPlaylistsSkipsSmartListsAndFailsOnPartialError(t *testing.T) {
 	}
 }
 
-func TestOptionalCapabilities(t *testing.T) {
-	cat := New(&stubBackend{}, "")
-	if cat.HasPlaylists() {
-		t.Fatal("HasPlaylists should be false")
+func TestPlaylistServerErrors(t *testing.T) {
+	cat := New(&stubBackend{
+		playlists: func(context.Context) ([]*media.Playlist, error) {
+			return nil, media.ErrAuthFailed
+		},
+		create: func(context.Context, string, string) error {
+			return media.ErrAuthFailed
+		},
+	}, "")
+	if _, err := cat.Playlists(t.Context(), false); !errors.Is(err, media.ErrAuthFailed) {
+		t.Fatalf("Playlists err = %v, want ErrAuthFailed", err)
 	}
+	if err := cat.CreatePlaylist(t.Context(), "x", "m1"); !errors.Is(err, media.ErrAuthFailed) {
+		t.Fatalf("CreatePlaylist err = %v, want ErrAuthFailed", err)
+	}
+}
+
+func TestOptionalSummaries(t *testing.T) {
+	cat := New(&stubBackend{}, "")
 	if cat.FetchesSummaries() {
 		t.Fatal("FetchesSummaries should be false")
-	}
-	if _, err := cat.Playlists(context.Background(), false); !errors.Is(err, ErrNoPlaylists) {
-		t.Fatalf("Playlists err = %v, want ErrNoPlaylists", err)
-	}
-	if err := cat.CreatePlaylist(context.Background(), "x", ""); !errors.Is(err, ErrNoPlaylists) {
-		t.Fatalf("CreatePlaylist err = %v, want ErrNoPlaylists", err)
 	}
 	if _, err := cat.Summary(context.Background(), "m"); !errors.Is(err, ErrNoSummaries) {
 		t.Fatalf("Summary err = %v, want ErrNoSummaries", err)

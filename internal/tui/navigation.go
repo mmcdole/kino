@@ -59,9 +59,7 @@ func (m *Model) setLibraries(libs []media.Library) {
 			m.searchIndex.ReplaceLibrary(lib.ID, items)
 		}
 	}
-	if m.catalog.HasPlaylists() {
-		entries = append(entries, media.Library{ID: playlistsLibraryID, Name: "Playlists"})
-	}
+	entries = append(entries, media.Library{ID: playlistsLibraryID, Name: "Playlists"})
 	if root := m.libraryColumn(); root != nil {
 		root.replaceItems(media.LibraryItems(entries))
 	}

@@ -208,9 +208,6 @@ func (m *Model) handlePlaylistModal() tea.Cmd {
 	if top == nil {
 		return nil
 	}
-	if !m.catalog.HasPlaylists() {
-		return m.notify(noticeInfo, "This server has no playlists")
-	}
 	var item media.ListItem
 	if m.catalog.SupportsShowPlaylists() {
 		item = top.selectedListTarget()

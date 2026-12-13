@@ -12,7 +12,7 @@ import (
 
 func TestSetWatchedPatchesItemParentsAndPlaylistsIdempotently(t *testing.T) {
 	dir := t.TempDir()
-	cat := New(&stubPlaylistBackend{}, dir)
+	cat := New(&stubBackend{}, dir)
 	fetchedAt := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 
 	ep := media.Item{
@@ -71,7 +71,7 @@ func TestSetWatchedPatchesItemParentsAndPlaylistsIdempotently(t *testing.T) {
 		t.Fatalf("show unwatched = %d, want 4", shows[0].(*media.Show).UnwatchedCount)
 	}
 	// Local patch must preserve FetchedAt and Version on disk.
-	freshCat := New(&stubPlaylistBackend{}, dir)
+	freshCat := New(&stubBackend{}, dir)
 	diskEntry, ok := freshCat.get(keyLibrary("shows"))
 	if !ok || !diskEntry.FetchedAt.Equal(fetchedAt) || diskEntry.Version != 7 || diskEntry.Items[0].(*media.Show).UnwatchedCount != 4 {
 		t.Fatalf("disk state mismatch: ok=%v entry=%+v", ok, diskEntry)
@@ -122,7 +122,7 @@ func TestSetWatchedFailureExpiresCacheAndForcesNextFetch(t *testing.T) {
 
 func TestPlaylistWritesExpireCachedPlaylists(t *testing.T) {
 	var plCalls, itemCalls atomic.Int32
-	b := &stubPlaylistBackend{
+	b := &stubBackend{
 		playlists: func(context.Context) ([]*media.Playlist, error) {
 			plCalls.Add(1)
 			return []*media.Playlist{{ID: "p1", Title: "Updated"}}, nil
@@ -160,7 +160,7 @@ func TestPlaylistWritesExpireCachedPlaylists(t *testing.T) {
 }
 
 func TestSetWatchedFallbackForNonLibraryIDAndStalePlaylistGuard(t *testing.T) {
-	cat := New(&stubPlaylistBackend{}, t.TempDir())
+	cat := New(&stubBackend{}, t.TempDir())
 	now := time.Now()
 
 	cat.put(keyLibraries, cacheEntry{
@@ -216,7 +216,7 @@ func TestSetWatchedFallbackForNonLibraryIDAndStalePlaylistGuard(t *testing.T) {
 }
 
 func TestSetWatchedRollsUpShowInsideCachedPlaylist(t *testing.T) {
-	cat := New(&stubPlaylistBackend{}, t.TempDir())
+	cat := New(&stubBackend{}, t.TempDir())
 	now := time.Now()
 	cat.put(keyEpisodes("s1"), cacheEntry{
 		Items:     []media.ListItem{&media.Item{ID: "ep1", Type: media.TypeEpisode, ShowID: "show1", ParentID: "s1", IsPlayed: false}},

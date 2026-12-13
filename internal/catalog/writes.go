@@ -58,13 +58,10 @@ func (c *Catalog) RemoveFromPlaylist(ctx context.Context, playlistID, itemID str
 // DeletePlaylist deletes playlistID on the server, removes its cached items,
 // and expires the cached playlist list.
 func (c *Catalog) DeletePlaylist(ctx context.Context, playlistID string) error {
-	if c.playlists == nil {
-		return ErrNoPlaylists
-	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 
-	err := c.playlists.DeletePlaylist(ctx, playlistID)
+	err := c.backend.DeletePlaylist(ctx, playlistID)
 
 	c.mu.Lock()
 	c.expireLocked([]string{keyPlaylists})
@@ -78,13 +75,10 @@ func (c *Catalog) DeletePlaylist(ctx context.Context, playlistID string) error {
 }
 
 func (c *Catalog) runPlaylistWrite(ctx context.Context, playlistID string, fn func(context.Context, PlaylistBackend) error) error {
-	if c.playlists == nil {
-		return ErrNoPlaylists
-	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 
-	err := fn(ctx, c.playlists)
+	err := fn(ctx, c.backend)
 
 	keys := []string{keyPlaylists}
 	if playlistID != "" {

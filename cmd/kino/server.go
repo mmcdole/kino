@@ -16,8 +16,8 @@ import (
 )
 
 // server is everything the application needs from a media server: catalog
-// browsing and mutations, and starting plays. Some servers also have playlists
-// (catalog.PlaylistBackend) or keep plays to report on (player.Tracker).
+// browsing, playlist and watch updates, and starting plays. Servers that track
+// playback also implement player.Tracker.
 type server interface {
 	catalog.Backend
 	player.Starter

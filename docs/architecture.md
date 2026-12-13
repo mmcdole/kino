@@ -43,7 +43,8 @@ flowchart LR
   spawn `kino play-session`, which follows mpv-family players over IPC to report
   progress/stop and fall back to transcoding if direct play fails before its
   first frame.
-- **Optional backend capabilities:** playlists (`catalog.PlaylistBackend`),
+- **Backend capabilities:** every backend implements playlist operations
+  (`catalog.PlaylistBackend`). Support for shows in playlists (`catalog.ShowPlaylistBackend`),
   on-demand synopses (`catalog.SummaryBackend`), and play tracking
   (`player.Tracker`) are optional interfaces checked via type assertion.
 

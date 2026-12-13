@@ -138,9 +138,7 @@ func (m *Model) syncAllLibraries(force bool) tea.Cmd {
 	for _, lib := range m.libraries {
 		cmds = append(cmds, m.loadLibrary(lib, force))
 	}
-	if m.catalog.HasPlaylists() {
-		cmds = append(cmds, m.loadPlaylists(force))
-	}
+	cmds = append(cmds, m.loadPlaylists(force))
 	return tea.Batch(cmds...)
 }
 

@@ -10,6 +10,7 @@ import (
 // Backend describes the server operations consumed by Catalog.
 // Concrete adapters remain independently testable.
 type Backend interface {
+	PlaylistBackend
 	Libraries(ctx context.Context) ([]media.Library, error)
 	LibraryItems(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error)
 	Seasons(ctx context.Context, showID string) ([]*media.Season, error)
@@ -17,7 +18,7 @@ type Backend interface {
 	SetWatched(ctx context.Context, itemID string, played bool) error
 }
 
-// PlaylistBackend is a Backend whose server has playlists or lists.
+// PlaylistBackend groups the playlist operations required by Backend.
 type PlaylistBackend interface {
 	Playlists(ctx context.Context) ([]*media.Playlist, error)
 	PlaylistItems(ctx context.Context, playlistID string) ([]media.ListItem, error)
@@ -40,9 +41,5 @@ type SummaryBackend interface {
 	Summary(ctx context.Context, itemID string) (string, error)
 }
 
-var (
-	// ErrNoPlaylists is a playlist load or write on a server without playlists.
-	ErrNoPlaylists = errors.New("this server has no playlists")
-	// ErrNoSummaries is a summary request on a server whose listings already carry them.
-	ErrNoSummaries = errors.New("this server lists summaries with items")
-)
+// ErrNoSummaries is a summary request on a server whose listings already carry them.
+var ErrNoSummaries = errors.New("this server lists summaries with items")
