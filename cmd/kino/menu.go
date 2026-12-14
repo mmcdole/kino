@@ -81,7 +81,7 @@ func runMenuCommand(name string, args []string) error {
 		}
 		argv := fs.Args()
 		if len(argv) == 0 {
-			argv = a.cfg.Menu.Command
+			argv = a.menuCommand
 		}
 		if len(argv) == 0 {
 			if argv = detectLauncher(); argv == nil {

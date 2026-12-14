@@ -2,7 +2,9 @@
 
 Start in `cmd/kino/main.go`. It selects the terminal browser, a menu command,
 or a playback session. `newApp` connects the same server client to the catalog
-and player. The arrows below show runtime calls.
+and player. Each constructor receives only its own settings. The CLI keeps
+the menu command for launcher mode and passes a logout callback to the TUI.
+The arrows below show runtime calls.
 
 ```mermaid
 flowchart LR
@@ -44,7 +46,8 @@ flowchart LR
 - **Search (`internal/search`):** pre-tokenized in-memory title index and
   word-level fuzzy + subsequence matcher used by both global search (`f`) and
   in-column filtering (`/`). Both rank by score, title length in runes, then
-  input order. The global index stores display fields and IDs. Opening a result
+  input order. Local filters return indexes into the sorted titles.
+  The global index stores display fields and IDs. Opening a result
   selects the current catalog item, so watch updates need no reindexing.
 - **Menu (`internal/menu`):** dmenu/rofi/fuzzel/vicinae line formatting,
   disambiguation, and next-unwatched-episode selection for launcher mode
@@ -53,7 +56,9 @@ flowchart LR
   process launch. Plex and Jellyfin launch detached directly; Kivo tracked plays
   spawn `kino play-session`, which follows mpv-family players over IPC to report
   progress/stop and fall back to transcoding if direct play fails before its
-  first frame.
+  first frame. Until the session process starts, the parent is responsible
+  for stopping a tracked play if launch fails or is canceled. After startup,
+  the child owns cleanup even if the parent stops waiting.
 - **Backend capabilities:** every server implements the playlist methods on
   `catalog.Backend` and reports whether it accepts shows as playlist entries.
   Only Kivo accepts shows. On-demand synopses (`catalog.SummaryBackend`) and
@@ -112,9 +117,10 @@ flowchart LR
   and TV shows on Kivo); smart lists (`Smart: true`) are browseable read-only
   for membership and skipped by `PlaylistMemberships`, while built-in lists
   (`BuiltIn: true`, e.g. Kivo Watchlist) cannot be deleted.
-- **`PlaylistMemberships`:** checks editable (non-smart) playlist membership fresh
-  against the server with up to 4 concurrent workers; any partial failure fails
-  the modal rather than treating unknown playlists as unchecked.
+- **`PlaylistMemberships`:** fetches editable playlists in server order and checks
+  membership with up to four concurrent requests. Each result pairs a playlist
+  with its membership flag. The modal tracks original and edited values by row.
+  If any check fails, the modal reports the error and shows no partial results.
 
 ## Verification
 

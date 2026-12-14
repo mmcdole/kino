@@ -22,10 +22,7 @@ func TestClientConstructionDoesNotRequireNetwork(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer srv.Close()
-	cfg := &config.Config{}
-	cfg.Server.Type = config.Plex
-	cfg.Server.URL = srv.URL
-	cfg.Server.Token = "token"
+	cfg := config.ServerConfig{Type: config.Plex, URL: srv.URL, Token: "token"}
 	if _, err := newServer(cfg, nil); err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,7 @@ import (
 )
 
 // openLogger returns a JSON logger writing to the configured file.
-func openLogger(cfg *config.LoggingConfig) (*slog.Logger, error) {
+func openLogger(cfg config.LoggingConfig) (*slog.Logger, error) {
 	// Expand ~ in path
 	logPath := cfg.File
 	if strings.HasPrefix(logPath, "~") {

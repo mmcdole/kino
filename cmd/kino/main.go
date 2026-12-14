@@ -60,7 +60,7 @@ func loadConfig() (*config.Config, *slog.Logger, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to load config: %w", err)
 	}
-	logger, err := openLogger(&cfg.Logging)
+	logger, err := openLogger(cfg.Logging)
 	if err != nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
@@ -91,19 +91,12 @@ func run() error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	cat, playback := a.catalog, a.playback
-	opts := tui.Options{
+	model := tui.New(ctx, a.catalog, a.playback, tui.Options{
 		ShowWatchStatus:   cfg.UI.ShowWatchStatus,
 		ShowLibraryCounts: cfg.UI.ShowLibraryCounts,
 		Logout:            cfg.ClearServer,
-	}
-	model := tui.New(ctx, cat, playback, opts)
-
-	// Run the TUI
-	p := tea.NewProgram(
-		model,
-		tea.WithAltScreen(),
-	)
+	})
+	p := tea.NewProgram(model, tea.WithAltScreen())
 
 	logger.Info("starting TUI")
 
@@ -123,31 +116,31 @@ func run() error {
 	return nil
 }
 
-// app is a configured server's catalog and player.
+// app holds the catalog, player, and optional launcher command.
 type app struct {
-	cfg      *config.Config
-	catalog  *catalog.Catalog
-	playback *player.Player
+	catalog     *catalog.Catalog
+	playback    *player.Player
+	menuCommand []string
 }
 
-func playerOptions(cfg *config.Config) player.Options {
+func playerOptions(cfg config.PlayerConfig) player.Options {
 	return player.Options{
-		Command:  cfg.Player.Command,
-		Args:     cfg.Player.Args,
-		SeekFlag: cfg.Player.StartFlag,
+		Command:  cfg.Command,
+		Args:     cfg.Args,
+		SeekFlag: cfg.StartFlag,
 	}
 }
 
 // newApp connects the configured server to the catalog and player.
 func newApp(cfg *config.Config, logger *slog.Logger) (*app, error) {
-	client, err := newServer(cfg, logger)
+	client, err := newServer(cfg.Server, logger)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create media client: %w", err)
 	}
 	return &app{
-		cfg:      cfg,
-		catalog:  catalog.New(client, catalog.CacheDir(cfg.Server.URL, cfg.Server.UserID)),
-		playback: player.New(playerOptions(cfg), client, logger),
+		menuCommand: cfg.Menu.Command,
+		catalog:     catalog.New(client, catalog.CacheDir(cfg.Server.URL, cfg.Server.UserID)),
+		playback:    player.New(playerOptions(cfg.Player), client, logger),
 	}, nil
 }
 
@@ -175,13 +168,13 @@ func runPlaySession() error {
 	}
 	logger = logger.With("component", "play-session")
 
-	client, err := newServer(cfg, logger)
+	client, err := newServer(cfg.Server, logger)
 	if err != nil {
 		fmt.Println("error " + strings.ReplaceAll(err.Error(), "\n", " "))
 		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	playback := player.New(playerOptions(cfg), client, logger)
+	playback := player.New(playerOptions(cfg.Player), client, logger)
 	return playback.RunSession(ctx, os.Stdin, os.Stdout)
 }

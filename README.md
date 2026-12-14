@@ -68,7 +68,8 @@ With Kivo, kino reports where you are as you watch, so your resume point follows
 `kino pick` lists your movies and shows in a dmenu-style launcher (vicinae,
 fuzzel, rofi, wofi or dmenu) and plays the one you choose. Movies resume from
 the saved position. Shows open an episode list with the next unwatched episode
-first. `kino pick --url` prints the stream URL instead of playing.
+first. `kino pick --url` prints the stream URL without launching a player.
+Kino does not track progress for URLs opened this way.
 
 See [docs/launcher.md](docs/launcher.md) for setup.
 

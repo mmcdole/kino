@@ -24,29 +24,26 @@ type server interface {
 }
 
 // newServer returns the client for the configured server type.
-func newServer(cfg *config.Config, logger *slog.Logger) (server, error) {
-	if cfg == nil {
-		return nil, fmt.Errorf("config is nil")
-	}
-	if cfg.Server.URL == "" {
+func newServer(cfg config.ServerConfig, logger *slog.Logger) (server, error) {
+	if cfg.URL == "" {
 		return nil, fmt.Errorf("server URL is required")
 	}
-	if cfg.Server.Token == "" {
+	if cfg.Token == "" {
 		return nil, fmt.Errorf("server token is required")
 	}
 
-	switch cfg.Server.Type {
+	switch cfg.Type {
 	case config.Plex:
-		return plex.NewClient(cfg.Server.URL, cfg.Server.Token, cfg.Server.DeviceID, logger), nil
+		return plex.NewClient(cfg.URL, cfg.Token, cfg.DeviceID, logger), nil
 	case config.Jellyfin:
-		if cfg.Server.UserID == "" {
+		if cfg.UserID == "" {
 			return nil, fmt.Errorf("Jellyfin requires user ID")
 		}
-		return jellyfin.NewClient(cfg.Server.URL, cfg.Server.Token, cfg.Server.UserID, cfg.Server.DeviceID, logger), nil
+		return jellyfin.NewClient(cfg.URL, cfg.Token, cfg.UserID, cfg.DeviceID, logger), nil
 	case config.Kivo:
-		return kivo.NewClient(cfg.Server.URL, cfg.Server.Token, logger), nil
+		return kivo.NewClient(cfg.URL, cfg.Token, logger), nil
 	default:
-		return nil, fmt.Errorf("unknown server type: %s", cfg.Server.Type)
+		return nil, fmt.Errorf("unknown server type: %s", cfg.Type)
 	}
 }
 
