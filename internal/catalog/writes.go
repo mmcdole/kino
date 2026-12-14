@@ -156,111 +156,92 @@ func (c *Catalog) expireLocked(keys []string) {
 	}
 }
 
-// patchWatchLocked updates every cached copy of item in keys and rolls up
-// unwatched counts on its parent show and season when the watched flag flipped.
-// Slices and structs are cloned before mutation so callers holding prior slices
-// never observe concurrent writes.
+// patchWatchLocked takes the parent count delta from the original cache
+// before replacing any items. Readers may still hold the old slices.
 func (c *Catalog) patchWatchLocked(keys []string, target media.Item, played bool) {
-	loaded := make(map[string]cacheEntry, len(keys))
-	changed := make(map[string]cacheEntry)
-	epKey := ""
-	if target.ParentID != "" {
-		epKey = keyEpisodes(target.ParentID)
-	}
-	epKeyFound, epFlipped, anyFlipped := false, false, false
-
-	// Pass 1: patch the item itself in every list that holds it.
-	for _, k := range keys {
-		e, ok := c.getLocked(k)
-		if !ok {
-			continue
+	entries := make(map[string]cacheEntry, len(keys))
+	for _, key := range keys {
+		if e, ok := c.getLocked(key); ok {
+			entries[key] = e
 		}
-		loaded[k] = e
-		out := e.Items
-		cloned := false
-		for i, it := range out {
-			m, ok := it.(*media.Item)
-			if !ok || m.ID != target.ID {
+	}
+
+	delta := unwatchedDelta(entries, target, played)
+	for key, e := range entries {
+		var updated []media.ListItem
+		for i, item := range e.Items {
+			replacement := patchWatchItem(item, target, played, delta)
+			if replacement == nil {
 				continue
 			}
-			if k == epKey {
-				epKeyFound = true
+			if updated == nil {
+				updated = slices.Clone(e.Items)
 			}
-			if m.IsPlayed == played && m.ViewOffset == 0 {
-				continue
-			}
-			if m.IsPlayed != played {
-				anyFlipped = true
-				if k == epKey {
-					epFlipped = true
-				}
-			}
-			patched := *m
-			patched.IsPlayed, patched.ViewOffset = played, 0
-			if !cloned {
-				out = slices.Clone(e.Items)
-				cloned = true
-			}
-			out[i] = &patched
+			updated[i] = replacement
 		}
-		if cloned {
-			e.Items = out
-			changed[k] = e
+		if updated != nil {
+			e.Items = updated
+			c.putLocked(key, e)
 		}
 	}
+}
 
-	// Pass 2: if an episode actually flipped watched state, adjust its parent
-	// show and season unwatched counts by 1. When the episode's own season list
-	// is cached, trust it over older playlist caches to prevent double-counting.
-	flipped := anyFlipped
-	if epKeyFound {
-		flipped = epFlipped
+// The season's episode list takes precedence over stale playlist copies.
+// Without it, any copy that changes contributes one adjustment in total.
+func unwatchedDelta(entries map[string]cacheEntry, target media.Item, played bool) int {
+	if target.ShowID == "" {
+		return 0
 	}
-	if flipped && target.ShowID != "" {
-		delta := 1
-		if played {
-			delta = -1
-		}
-		for k, e := range loaded {
-			out, cloned := e.Items, false
-			if prior, ok := changed[k]; ok {
-				out, cloned = prior.Items, true
-			}
-			for i, it := range out {
-				var patched media.ListItem
-				switch v := it.(type) {
-				case *media.Show:
-					if v.ID == target.ShowID {
-						s := *v
-						s.UnwatchedCount = adjustUnwatched(s.UnwatchedCount, delta, s.EpisodeCount)
-						patched = &s
-					}
-				case *media.Season:
-					if v.ID == target.ParentID {
-						s := *v
-						s.UnwatchedCount = adjustUnwatched(s.UnwatchedCount, delta, s.EpisodeCount)
-						patched = &s
-					}
-				}
-				if patched == nil {
-					continue
-				}
-				if !cloned {
-					out = slices.Clone(e.Items)
-					cloned = true
-				}
-				out[i] = patched
-			}
-			if cloned {
-				e.Items = out
-				changed[k] = e
+	delta := 1
+	if played {
+		delta = -1
+	}
+	episodeKey := keyEpisodes(target.ParentID)
+	found := false
+	for _, item := range entries[episodeKey].Items {
+		if ep, ok := item.(*media.Item); ok && ep.ID == target.ID {
+			found = true
+			if ep.IsPlayed != played {
+				return delta
 			}
 		}
 	}
+	if found {
+		return 0
+	}
+	for _, e := range entries {
+		for _, item := range e.Items {
+			if ep, ok := item.(*media.Item); ok && ep.ID == target.ID && ep.IsPlayed != played {
+				return delta
+			}
+		}
+	}
+	return 0
+}
 
-	for k, e := range changed {
-		c.putLocked(k, e)
+// patchWatchItem returns a replacement only for the target or an affected parent.
+func patchWatchItem(item media.ListItem, target media.Item, played bool, delta int) media.ListItem {
+	switch v := item.(type) {
+	case *media.Item:
+		if v.ID == target.ID && (v.IsPlayed != played || v.ViewOffset != 0) {
+			m := *v
+			m.IsPlayed, m.ViewOffset = played, 0
+			return &m
+		}
+	case *media.Show:
+		if delta != 0 && v.ID == target.ShowID {
+			s := *v
+			s.UnwatchedCount = adjustUnwatched(s.UnwatchedCount, delta, s.EpisodeCount)
+			return &s
+		}
+	case *media.Season:
+		if delta != 0 && v.ID == target.ParentID {
+			s := *v
+			s.UnwatchedCount = adjustUnwatched(s.UnwatchedCount, delta, s.EpisodeCount)
+			return &s
+		}
 	}
+	return nil
 }
 
 // adjustUnwatched applies delta to an unwatched count, bounded by the episode

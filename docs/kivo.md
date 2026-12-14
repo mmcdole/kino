@@ -79,7 +79,7 @@ stream PotPlayer can't open.
 | kino | Kivo |
 | --- | --- |
 | libraries | `GET /libraries`: `movies` and `shows`. `audiobooks` and `videos` (folders of loose videos) have no columns in kino and are left out. |
-| movies, shows | `POST /works/query` with `library`, `query.kinds`, `offset` and `limit`. The total comes on the first page only, and `catalog.fetchAll` retains it for later pages. |
+| movies, shows | `POST /works/query` with `library`, `query.kinds`, `offset` and `limit`. The total comes on the first page only, and `Catalog.LibraryItems` retains it for later pages. |
 | seasons, episodes | `GET /works/{id}/children`; episode metadata uses `seasonNumber`. |
 | lists | `GET /lists?counts=true` (Watchlist, manual lists, and smart lists), `GET /lists/{id}/works` (paginated, `movie`, `series`, `episode`), `POST /lists`, `POST /lists/{id}/works`, `DELETE /lists/{id}/works/{workId}`, `DELETE /lists/{id}`. |
 | mark played, unplayed | `PATCH /works/{id}/user-state {played}` |

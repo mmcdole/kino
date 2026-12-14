@@ -240,3 +240,23 @@ func TestSetWatchedRollsUpShowInsideCachedPlaylist(t *testing.T) {
 		t.Fatalf("show inside cached playlist UnwatchedCount = %d, want 3", got)
 	}
 }
+
+func TestWatchPatchPreservesMixedPlaylistSnapshot(t *testing.T) {
+	cat := New(&stubBackend{}, "")
+	show := &media.Show{ID: "show", UnwatchedCount: 2}
+	ep := &media.Item{ID: "ep", ShowID: "show", ParentID: "season", ViewOffset: time.Minute}
+	cat.put(keyPlaylist("mixed"), cacheEntry{Items: []media.ListItem{show, ep, ep}})
+	before, _ := cat.CachedPlaylistItems("mixed")
+
+	// With no season list, duplicate playlist entries still count as one change.
+	if err := cat.SetWatched(t.Context(), *ep, true); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := cat.CachedPlaylistItems("mixed")
+	if after[0].(*media.Show).UnwatchedCount != 1 || !after[1].(*media.Item).IsPlayed || !after[2].(*media.Item).IsPlayed {
+		t.Fatal("expected both episode copies patched and one parent decrement")
+	}
+	if before[0] != show || before[1] != ep || before[2] != ep || show.UnwatchedCount != 2 || ep.IsPlayed || ep.ViewOffset != time.Minute {
+		t.Fatal("watch update modified a previously returned slice or its contents")
+	}
+}

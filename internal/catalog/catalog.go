@@ -156,9 +156,7 @@ func (c *Catalog) LibraryItems(ctx context.Context, lib media.Library, force boo
 
 	ctx, cancel := context.WithTimeout(ctx, contentTimeout)
 	defer cancel()
-	items, err := fetchAll(ctx, func(ctx context.Context, offset, limit int) ([]media.ListItem, int, error) {
-		return c.backend.LibraryItems(ctx, lib, offset, limit)
-	}, pageSize)
+	items, err := c.fetchLibrary(ctx, lib)
 	if err != nil {
 		return nil, err
 	}

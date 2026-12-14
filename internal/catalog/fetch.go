@@ -9,16 +9,12 @@ import (
 // pageSize is how many library items each paginated request asks for.
 const pageSize = 50
 
-// fetchAll paginates a listing endpoint until an empty page or the first
+// fetchLibrary paginates one library until an empty page or the first
 // reported total is reached. Items are deduplicated by ID because offset
 // pagination under concurrent server-side mutation can repeat items across
 // page boundaries.
-func fetchAll[T media.ListItem](
-	ctx context.Context,
-	fetch func(ctx context.Context, offset, limit int) ([]T, int, error),
-	chunkSize int,
-) ([]T, error) {
-	var all []T
+func (c *Catalog) fetchLibrary(ctx context.Context, lib media.Library) ([]media.ListItem, error) {
+	var all []media.ListItem
 	seen := make(map[string]bool)
 	offset := 0
 	knownTotal := 0
@@ -28,7 +24,7 @@ func fetchAll[T media.ListItem](
 			return nil, err
 		}
 
-		items, total, err := fetch(ctx, offset, chunkSize)
+		items, total, err := c.backend.LibraryItems(ctx, lib, offset, pageSize)
 		if err != nil {
 			return nil, err
 		}

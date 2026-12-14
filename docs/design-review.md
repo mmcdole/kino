@@ -149,7 +149,7 @@ parallel tests and leaks `viper.Set` residue between Load/Save cycles.
 ### A13. Sundry verified nits   `LOW`
 - Plex `MarkPlayed/MarkUnplayed` omit `identifier=com.plexapp.plugins.library`
   (`plex/client.go:382-397`) — required on some PMS versions.
-- `fetchAll` trusts `total`: `total=0` + non-empty page terminates after one page;
+- The pagination loop trusts `total`: `total=0` + non-empty page terminates after one page;
   offset pagination under concurrent mutation can dup/skip items — dedupe by ID
   before save (`library/service.go:258-296`).
 - `PlayItemCmd` uses `context.Background()` with no timeout (`tui/commands.go:110`)

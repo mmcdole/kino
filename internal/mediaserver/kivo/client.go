@@ -108,7 +108,7 @@ func (c *Client) Libraries(ctx context.Context) ([]media.Library, error) {
 }
 
 // browse returns one page of a library's top-level works and the reported
-// total (0 on pages where Kivo omits total; catalog.fetchAll retains page 1's).
+// total (0 on pages where Kivo omits total; the catalog keeps the first total).
 func (c *Client) browse(ctx context.Context, libID string, kinds []string, offset, limit int) ([]work, int, error) {
 	req := workQueryRequest{Query: workQuery{Kinds: kinds}, Library: libID, Offset: offset, Limit: limit}
 	var resp workPage
