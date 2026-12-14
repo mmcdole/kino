@@ -73,6 +73,18 @@ func (p *Player) Play(ctx context.Context, item media.Item, at time.Duration) er
 		p.logger.Error("failed to start play", "error", err, "itemID", item.ID)
 		return err
 	}
+	// The parent owns a tracked play until the child starts. A canceled
+	// wait after that handoff must leave the running session alone.
+	var started bool
+	if tracker, ok := p.starter.(Tracker); ok && stream.PlayID != "" {
+		defer func() {
+			if !started {
+				stopCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), trackerTimeout)
+				defer stop()
+				_ = tracker.StopPlay(stopCtx, stream.PlayID, stream.Start)
+			}
+		}()
+	}
 	if stream.URL == "" {
 		return media.ErrItemNotFound
 	}
@@ -85,29 +97,16 @@ func (p *Player) Play(ctx context.Context, item media.Item, at time.Duration) er
 	if stream.PlayID == "" {
 		return p.launcher.launch(ctx, stream.URL, stream.Start)
 	}
-	started, err := spawnSession(ctx, stream)
-	if err != nil {
-		// Only stop the play here if the session process never started; once
-		// started, play-session owns StopPlay so a slow start or canceled wait
-		// never kills a running player's server session.
-		if !started {
-			if tracker, ok := p.starter.(Tracker); ok {
-				stopCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), trackerTimeout)
-				defer stop()
-				_ = tracker.StopPlay(stopCtx, stream.PlayID, stream.Start)
-			}
-		}
-		return err
-	}
-	return nil
+	started, err = spawnSession(ctx, stream)
+	return err
 }
 
-// StreamURL starts a play for item at offset at and returns its stream URL
-// without launching a player or reporting progress.
-func (p *Player) StreamURL(ctx context.Context, item media.Item, at time.Duration) (string, error) {
+// StreamURL starts an unmonitored play for an external caller. The caller
+// needs the stream to remain available after Kino prints the URL.
+func (p *Player) StreamURL(ctx context.Context, itemID string, at time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
-	stream, err := p.starter.StartPlay(ctx, item.ID, at, true)
+	stream, err := p.starter.StartPlay(ctx, itemID, at, true)
 	if err != nil {
 		return "", err
 	}

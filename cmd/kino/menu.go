@@ -11,7 +11,6 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/mmcdole/kino/internal/media"
 	"github.com/mmcdole/kino/internal/menu"
@@ -188,7 +187,12 @@ func chooseFrom(ctx context.Context, a *app, entries []menu.Entry, line string, 
 	}
 	at := item.ResumePosition()
 	if asURL {
-		return printStream(ctx, a, item, at)
+		url, err := a.playback.StreamURL(ctx, item.ID, at)
+		if err != nil {
+			return err
+		}
+		fmt.Println(url)
+		return nil
 	}
 	return a.playback.Play(ctx, *item, at)
 }
@@ -258,16 +262,4 @@ func loadEpisodes(ctx context.Context, a *app, show *media.Show) ([]*media.Item,
 		episodes = append(episodes, eps...)
 	}
 	return episodes, nil
-}
-
-// printStream starts a play and prints its URL. Nothing reports progress for
-// it: Kivo direct-file plays keep a dormant lease, while transcodes expire
-// after two minutes of inactivity.
-func printStream(ctx context.Context, a *app, item *media.Item, at time.Duration) error {
-	u, err := a.playback.StreamURL(ctx, *item, at)
-	if err != nil {
-		return err
-	}
-	fmt.Println(u)
-	return nil
 }
