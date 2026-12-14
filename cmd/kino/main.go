@@ -94,9 +94,8 @@ func runBrowser() error {
 	return nil
 }
 
-// runPlaySession follows one play the TUI started, from the player's launch
-// to its exit, reporting progress to the server. The TUI starts it with the
-// play on stdin; it outlives the TUI as the player does.
+// runPlaySession reads a stream from stdin and reports progress until the
+// player exits. This child can outlive the browser or menu command that started it.
 func runPlaySession() error {
 	cfg, logger, err := loadConfig()
 	if err != nil {

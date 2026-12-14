@@ -4,7 +4,7 @@ Start in `cmd/kino/main.go`. After handling the version flags, Kino selects one 
 
 - `runBrowser` signs in if needed, builds the app, and starts the Bubble Tea model in `internal/tui/model.go`.
 - `runMenuCommand` in `cmd/kino/menu.go` uses the saved login to list, pick, or play media and print stream URLs.
-- `runPlaySession` runs in a child process that tracks playback after the browser exits.
+- `runPlaySession` tracks playback in a child process that can outlive the browser or menu command that started it.
 
 The browser and menu share `newApp` in `cmd/kino/app.go`. It passes one server client from `server.go` to both `catalog.New` and `player.New`. The session child only needs the player and its server client.
 

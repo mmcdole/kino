@@ -36,7 +36,7 @@ func TestMutations401MapToErrAuthFailed(t *testing.T) {
 		"SetWatched(false)": c.SetWatched(ctx, "x", false),
 		"AddToPlaylist":     c.AddToPlaylist(ctx, "p", "x"),
 		"CreatePlaylist":    c.CreatePlaylist(ctx, "t", "x"),
-		"DeletePlaylist": c.DeletePlaylist(ctx, "p"),
+		"DeletePlaylist":    c.DeletePlaylist(ctx, "p"),
 	}
 	if err := c.RemoveFromPlaylist(ctx, "p", "x"); err != nil {
 		calls["RemoveFromPlaylist"] = err
