@@ -6,6 +6,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mmcdole/kino/internal/catalog"
 	"github.com/mmcdole/kino/internal/media"
 )
 
@@ -15,13 +16,17 @@ type playlistChange struct {
 	Add        bool // true = add to playlist, false = remove from playlist
 }
 
+type playlistRow struct {
+	playlist *media.Playlist
+	original bool
+	checked  bool
+}
+
 // playlistModal is a modal for managing playlist membership.
 type playlistModal struct {
-	loading    bool
-	item       media.ListItem
-	playlists  []*media.Playlist
-	membership map[string]bool // Current membership: playlist ID -> is member
-	pending    map[string]bool // Toggled state: playlist ID -> should be member
+	loading bool
+	item    media.ListItem
+	rows    []playlistRow
 
 	cursor     int
 	createMode bool
@@ -37,32 +42,24 @@ func newPlaylistModal() playlistModal {
 	ti.CharLimit = 50
 	ti.Width = 33
 
-	return playlistModal{
-		membership: make(map[string]bool),
-		pending:    make(map[string]bool),
-		newTitle:   ti,
-	}
+	return playlistModal{newTitle: ti}
 }
 
-// open displays the modal with the given playlists and item.
-func (m *playlistModal) open(playlists []*media.Playlist, membership map[string]bool, item media.ListItem) {
+func (m *playlistModal) open(memberships []catalog.PlaylistMembership, item media.ListItem) {
 	m.loading = false
-	m.playlists = playlists
 	m.item = item
-	m.membership = membership
+	m.rows = make([]playlistRow, len(memberships))
+	for i, member := range memberships {
+		m.rows[i] = playlistRow{playlist: member.Playlist, original: member.Contains, checked: member.Contains}
+	}
 	m.cursor = 0
 	m.createMode = false
 	m.newTitle.SetValue("")
 	m.newTitle.Blur()
-
-	m.pending = make(map[string]bool, len(membership))
-	for id, isMember := range membership {
-		m.pending[id] = isMember
-	}
 }
 
 func (m *playlistModal) beginLoading(item media.ListItem) {
-	m.open(nil, nil, item)
+	m.open(nil, item)
 	m.loading = true
 }
 
@@ -78,12 +75,9 @@ func (m *playlistModal) setWidth(width int) {
 // changes returns the added/removed playlist changes to apply.
 func (m *playlistModal) changes() []playlistChange {
 	var out []playlistChange
-	for id, shouldBeMember := range m.pending {
-		if shouldBeMember != m.membership[id] {
-			out = append(out, playlistChange{
-				PlaylistID: id,
-				Add:        shouldBeMember,
-			})
+	for _, row := range m.rows {
+		if row.checked != row.original {
+			out = append(out, playlistChange{PlaylistID: row.playlist.ID, Add: row.checked})
 		}
 	}
 	return out
@@ -122,7 +116,7 @@ func (m *playlistModal) update(msg tea.Msg) (tea.Cmd, outcome, bool) {
 	switch keyMsg.String() {
 	case "j", "down":
 		// +1 for the "Create new" option at the end.
-		if m.cursor < len(m.playlists) {
+		if m.cursor < len(m.rows) {
 			m.cursor++
 		}
 	case "k", "up":
@@ -130,9 +124,9 @@ func (m *playlistModal) update(msg tea.Msg) (tea.Cmd, outcome, bool) {
 			m.cursor--
 		}
 	case " ", "enter":
-		if m.cursor < len(m.playlists) {
-			playlist := m.playlists[m.cursor]
-			m.pending[playlist.ID] = !m.pending[playlist.ID]
+		if m.cursor < len(m.rows) {
+			row := &m.rows[m.cursor]
+			row.checked = !row.checked
 		} else {
 			m.createMode = true
 			return m.newTitle.Focus(), outcomeContinue, false
@@ -167,13 +161,12 @@ func (m *playlistModal) view() string {
 	lines = append(lines, modalTitleStyle.Render(title), "")
 
 	rowWidth := modalWidth - 4
-	for i, playlist := range m.playlists {
-		isMember := m.pending[playlist.ID]
+	for i, row := range m.rows {
 		checkbox := "[ ]"
-		if isMember {
+		if row.checked {
 			checkbox = "[x]"
 		}
-		line := renderModalRow(checkbox+" "+playlist.Title, rowWidth, i == m.cursor, isMember)
+		line := renderModalRow(checkbox+" "+row.playlist.Title, rowWidth, i == m.cursor, row.checked)
 		lines = append(lines, "  "+line)
 	}
 
@@ -181,7 +174,7 @@ func (m *playlistModal) view() string {
 	switch {
 	case m.createMode:
 		createLine = ansi.Truncate(m.newTitle.View(), rowWidth, "")
-	case m.cursor == len(m.playlists):
+	case m.cursor == len(m.rows):
 		createLine = renderModalRow("[+] Create new playlist...", rowWidth, true, false)
 	default:
 		createLine = dimStyle.Render(pad("[+] Create new playlist...", rowWidth))

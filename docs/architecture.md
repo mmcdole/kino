@@ -34,7 +34,7 @@ flowchart LR
   and sentinel errors.
 - **Catalog (`internal/catalog`):** typed media browsing and mutations
   (`Libraries`, `LibraryItems`, `Seasons`, `Episodes`, `Playlists`,
-  `PlaylistItems`, `Summary`, `SetWatched`, playlist CRUD, and `CheckPlaylists`)
+  `PlaylistItems`, `Summary`, `SetWatched`, playlist CRUD, and `PlaylistMemberships`)
   backed by a single-mutex in-memory + atomic-JSON disk cache under
   `catalog.CacheDir`.
 - **Backend adapters (`internal/mediaserver/...`):** shared HTTP transport,
@@ -110,9 +110,9 @@ flowchart LR
   list (and affected playlist's items); the TUI then reloads playlists and any
   open playlist column. Playlist items are `[]media.ListItem` (movies, episodes,
   and TV shows on Kivo); smart lists (`Smart: true`) are browseable read-only
-  for membership and skipped by `CheckPlaylists`, while built-in lists
+  for membership and skipped by `PlaylistMemberships`, while built-in lists
   (`BuiltIn: true`, e.g. Kivo Watchlist) cannot be deleted.
-- **`CheckPlaylists`:** checks editable (non-smart) playlist membership fresh
+- **`PlaylistMemberships`:** checks editable (non-smart) playlist membership fresh
   against the server with up to 4 concurrent workers; any partial failure fails
   the modal rather than treating unknown playlists as unchecked.
 

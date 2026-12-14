@@ -280,8 +280,18 @@ func TestMixedSmartAndBuiltInLists(t *testing.T) {
 	// Go back to Watchlist and press Space on the show: smart list is excluded, Watchlist is checked.
 	m.handleBack()
 	runCmd(m, m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(" ")}))
-	if m.overlay != overlayPlaylists || len(m.playlistModal.playlists) != 1 || m.playlistModal.playlists[0].ID != "wl" || !m.playlistModal.membership["wl"] {
-		t.Fatalf("unexpected playlist modal for show: overlay=%v pls=%+v member=%v", m.overlay, m.playlistModal.playlists, m.playlistModal.membership)
+	rows := m.playlistModal.rows
+	if m.overlay != overlayPlaylists || len(rows) != 1 || rows[0].playlist.ID != "wl" || !rows[0].checked {
+		t.Fatalf("unexpected playlist modal for show: overlay=%v rows=%+v", m.overlay, rows)
+	}
+	toggle := tea.KeyMsg{Type: tea.KeySpace}
+	m.handleKeyMsg(toggle)
+	if changes := m.playlistModal.changes(); len(changes) != 1 || changes[0].PlaylistID != "wl" || changes[0].Add {
+		t.Fatalf("expected Watchlist removal, got %+v", changes)
+	}
+	m.handleKeyMsg(toggle)
+	if changes := m.playlistModal.changes(); len(changes) != 0 {
+		t.Fatalf("toggling twice should undo the change, got %+v", changes)
 	}
 	// Close modal without changes, then press x on the show in Watchlist to remove it.
 	runCmd(m, m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyEsc}))

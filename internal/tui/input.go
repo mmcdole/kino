@@ -220,7 +220,7 @@ func (m *Model) handlePlaylistModal() tea.Cmd {
 	m.playlistModal.beginLoading(item)
 	m.playlistModal.setWidth(m.width)
 	m.overlay = overlayPlaylists
-	return m.beginCheckPlaylists(item)
+	return m.loadPlaylistMemberships(item)
 }
 
 func (m *Model) handleDelete() tea.Cmd {

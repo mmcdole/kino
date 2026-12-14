@@ -64,11 +64,10 @@ type playbackMsg struct {
 }
 
 type playlistModalDataMsg struct {
-	seq       uint64
-	playlists []*media.Playlist
-	contains  map[string]bool
-	item      media.ListItem
-	err       error
+	seq         uint64
+	memberships []catalog.PlaylistMembership
+	item        media.ListItem
+	err         error
 }
 
 type tickMsg struct{}
@@ -218,7 +217,7 @@ func (m *Model) beginPlayback(item media.Item, at time.Duration) tea.Cmd {
 	)
 }
 
-func (m *Model) beginCheckPlaylists(item media.ListItem) tea.Cmd {
+func (m *Model) loadPlaylistMemberships(item media.ListItem) tea.Cmd {
 	if m.cancelModal != nil {
 		m.cancelModal()
 	}
@@ -228,7 +227,7 @@ func (m *Model) beginCheckPlaylists(item media.ListItem) tea.Cmd {
 	m.cancelModal = cancel
 	cat := m.catalog
 	return func() tea.Msg {
-		pls, contains, err := cat.CheckPlaylists(ctx, item.GetID())
-		return playlistModalDataMsg{seq: seq, playlists: pls, contains: contains, item: item, err: err}
+		memberships, err := cat.PlaylistMemberships(ctx, item.GetID())
+		return playlistModalDataMsg{seq: seq, memberships: memberships, item: item, err: err}
 	}
 }

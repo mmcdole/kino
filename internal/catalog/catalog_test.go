@@ -227,7 +227,7 @@ func TestLibraryItemsTTLForceAndVersionInvalidation(t *testing.T) {
 	}
 }
 
-func TestCheckPlaylistsSkipsSmartListsAndFailsOnPartialError(t *testing.T) {
+func TestPlaylistMembershipsSkipsSmartListsAndFailsOnPartialError(t *testing.T) {
 	var calls atomic.Int32
 	b := &stubBackend{
 		playlists: func(context.Context) ([]*media.Playlist, error) {
@@ -247,12 +247,13 @@ func TestCheckPlaylistsSkipsSmartListsAndFailsOnPartialError(t *testing.T) {
 	}
 
 	cat := New(b, "")
-	// Seed a fresh empty cache for p1; CheckPlaylists must still ask the server.
+	// Seed a fresh empty cache for p1; PlaylistMemberships must still ask the server.
 	cat.put(keyPlaylist("p1"), cacheEntry{FetchedAt: time.Now()})
 
-	pls, contains, err := cat.CheckPlaylists(context.Background(), "movie")
-	if err != nil || len(pls) != 2 || !contains["p1"] || contains["p2"] || calls.Load() != 2 {
-		t.Fatalf("CheckPlaylists = (%v, %v, %v) calls=%d", pls, contains, err, calls.Load())
+	rows, err := cat.PlaylistMemberships(context.Background(), "movie")
+	if err != nil || len(rows) != 2 || rows[0].Playlist.ID != "p1" || !rows[0].Contains ||
+		rows[1].Playlist.ID != "p2" || rows[1].Contains || calls.Load() != 2 {
+		t.Fatalf("PlaylistMemberships = (%v, %v) calls=%d", rows, err, calls.Load())
 	}
 
 	// Partial failure must fail the whole check rather than reporting unknown as absent.
@@ -262,9 +263,26 @@ func TestCheckPlaylistsSkipsSmartListsAndFailsOnPartialError(t *testing.T) {
 		}
 		return []media.ListItem{&media.Item{ID: "movie"}}, nil
 	}
-	_, contains, err = cat.CheckPlaylists(context.Background(), "movie")
-	if !errors.Is(err, media.ErrAuthFailed) || contains != nil {
-		t.Fatalf("incomplete check succeeded: contains=%v err=%v", contains, err)
+	rows, err = cat.PlaylistMemberships(context.Background(), "movie")
+	if !errors.Is(err, media.ErrAuthFailed) || rows != nil {
+		t.Fatalf("incomplete check succeeded: rows=%v err=%v", rows, err)
+	}
+}
+
+func TestPlaylistMembershipsCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cat := New(&stubBackend{
+		playlists: func(context.Context) ([]*media.Playlist, error) {
+			return []*media.Playlist{{ID: "queue"}}, nil
+		},
+		playlistItems: func(context.Context, string) ([]media.ListItem, error) {
+			cancel()
+			return nil, nil
+		},
+	}, "")
+	if rows, err := cat.PlaylistMemberships(ctx, "movie"); rows != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled check returned %v, %v", rows, err)
 	}
 }
 

@@ -172,7 +172,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.overlay = overlayNone
 			return m.notifyError("Loading playlists", msg.err)
 		}
-		m.playlistModal.open(msg.playlists, msg.contains, msg.item)
+		m.playlistModal.open(msg.memberships, msg.item)
 		m.playlistModal.setWidth(m.width)
 		return nil
 	case clearNoticeMsg:

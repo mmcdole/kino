@@ -225,32 +225,34 @@ func (c *Catalog) PlaylistItems(ctx context.Context, playlistID string, force bo
 	return items, nil
 }
 
-// CheckPlaylists returns every manually editable playlist/list (skipping smart
-// lists) and whether each contains itemID. Every list is fetched fresh from the
-// server so stale caches never mask membership.
-func (c *Catalog) CheckPlaylists(ctx context.Context, itemID string) ([]*media.Playlist, map[string]bool, error) {
+// PlaylistMembership records whether an item belongs to an editable playlist.
+type PlaylistMembership struct {
+	Playlist *media.Playlist
+	Contains bool
+}
+
+// PlaylistMemberships checks editable playlists in server order. Fetch every
+// list fresh and return no results if any membership is unknown.
+func (c *Catalog) PlaylistMemberships(ctx context.Context, itemID string) ([]PlaylistMembership, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 
 	all, err := c.Playlists(ctx, true)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	playlists := make([]*media.Playlist, 0, len(all))
+	rows := make([]PlaylistMembership, 0, len(all))
 	for _, pl := range all {
 		if pl.CanEdit() {
-			playlists = append(playlists, pl)
+			rows = append(rows, PlaylistMembership{Playlist: pl})
 		}
 	}
 
-	contains := make(map[string]bool, len(playlists))
-	var (
-		mu       sync.Mutex
-		failures []error
-		wg       sync.WaitGroup
-		slots    = make(chan struct{}, playlistCheckConcurrency)
-	)
-	for _, pl := range playlists {
+	// Each worker owns the result and error at its index until Wait returns.
+	var wg sync.WaitGroup
+	failures := make([]error, len(rows))
+	slots := make(chan struct{}, playlistCheckConcurrency)
+	for i := range rows {
 		select {
 		case slots <- struct{}{}:
 		case <-ctx.Done():
@@ -260,25 +262,23 @@ func (c *Catalog) CheckPlaylists(ctx context.Context, itemID string) ([]*media.P
 		}
 		wg.Go(func() {
 			defer func() { <-slots }()
+			pl := rows[i].Playlist
 			items, err := c.PlaylistItems(ctx, pl.ID, true)
-			present := slices.ContainsFunc(items, func(it media.ListItem) bool { return it.GetID() == itemID })
-			mu.Lock()
-			defer mu.Unlock()
 			if err != nil {
-				failures = append(failures, fmt.Errorf("playlist %q: %w", pl.Title, err))
+				failures[i] = fmt.Errorf("playlist %q: %w", pl.Title, err)
 				return
 			}
-			contains[pl.ID] = present
+			rows[i].Contains = slices.ContainsFunc(items, func(it media.ListItem) bool { return it.GetID() == itemID })
 		})
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
 		failures = append(failures, err)
 	}
-	if len(failures) > 0 {
-		return nil, nil, errors.Join(failures...)
+	if err := errors.Join(failures...); err != nil {
+		return nil, err
 	}
-	return playlists, contains, nil
+	return rows, nil
 }
 
 // ----------------------------------------------------------------------------
