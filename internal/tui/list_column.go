@@ -40,36 +40,31 @@ type columnConfig struct {
 
 // listColumn is a scrollable, sortable, filterable column in the Miller browser.
 type listColumn struct {
-	kind      columnKind
-	id        string // libraryID, showID, seasonID, or playlistID
-	libraryID string // owning library ID (for colLibrary, colSeasons, colEpisodes)
-
-	title      string
-	opts       columnConfig
-	hasContent bool
-
-	// View state: full item slice, sorted/filtered index view, cursor, scroll.
-	items     []media.ListItem
-	visible   []int
-	cursor    int
-	offset    int
-	rows      int
-	sortField sortField
-	sortDir   sortDirection
-	query     string
-
-	// Load state for this column (shared with libraryStatus for libraries/playlists).
-	load *loadState
-
-	width, height int
-	spinnerFrame  int
-	libraryStatus map[string]*libraryStatus // root libraries column only
-
-	filterActive bool
-	filterInput  textinput.Model
-
+	kind              columnKind
+	id                string // library, show, season, or playlist ID
+	libraryID         string // owning library for library, season, and episode columns
+	title             string
+	opts              columnConfig
 	showWatchStatus   bool
 	showLibraryCounts bool
+
+	load          *loadState                // shared with libraryStatus for libraries and playlists
+	libraryStatus map[string]*libraryStatus // root column only
+	hasContent    bool
+
+	items        []media.ListItem
+	visible      []int // indices into items after sorting and filtering
+	sortField    sortField
+	sortDir      sortDirection
+	filterActive bool
+	filterInput  textinput.Model
+	query        string
+
+	cursor        int
+	offset        int
+	rows          int
+	width, height int
+	spinnerFrame  int
 }
 
 func newListColumn(title string, opts columnConfig) *listColumn {

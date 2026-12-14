@@ -84,7 +84,7 @@ func (m *Model) loadLibraries(force bool) tea.Cmd {
 	}
 	ctx, id := m.beginLoad(root.load)
 	return tea.Batch(
-		fetchLibrariesCmd(m.catalog, ctx, id, force),
+		fetchLibrariesCmd(ctx, m.catalog, id, force),
 		showSpinnerCmd(id),
 	)
 }
@@ -96,7 +96,7 @@ func (m *Model) loadLibrary(lib media.Library, force bool) tea.Cmd {
 	}
 	ctx, id := m.beginLoad(&st.loadState)
 	return tea.Batch(
-		fetchLibraryItemsCmd(m.catalog, ctx, lib, id, force),
+		fetchLibraryItemsCmd(ctx, m.catalog, lib, id, force),
 		showSpinnerCmd(id),
 	)
 }
@@ -108,7 +108,7 @@ func (m *Model) loadPlaylists(force bool) tea.Cmd {
 	}
 	ctx, id := m.beginLoad(&st.loadState)
 	return tea.Batch(
-		fetchPlaylistsCmd(m.catalog, ctx, id, force),
+		fetchPlaylistsCmd(ctx, m.catalog, id, force),
 		showSpinnerCmd(id),
 	)
 }
@@ -128,7 +128,7 @@ func (m *Model) loadColumn(c *listColumn, force bool) tea.Cmd {
 	}
 	ctx, id := m.beginLoad(c.load)
 	return tea.Batch(
-		fetchColumnCmd(m.catalog, ctx, c.kind, c.id, id, force),
+		fetchColumnCmd(ctx, m.catalog, c.kind, c.id, id, force),
 		showSpinnerCmd(id),
 	)
 }

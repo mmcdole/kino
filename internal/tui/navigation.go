@@ -5,6 +5,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mmcdole/kino/internal/media"
+	"github.com/mmcdole/kino/internal/search"
 )
 
 // Synthetic library ID used to display Playlists in the root column.
@@ -81,15 +82,15 @@ func (m *Model) pruneRemovedLibraries() {
 	}
 }
 
-func (m *Model) cancelPendingModal() {
+func (m *Model) cancelMembershipLoad() {
 	if m.overlay == overlayPlaylists && m.playlistModal.loading {
 		m.overlay = overlayNone
 	}
-	if m.cancelModal != nil {
-		m.cancelModal()
-		m.cancelModal = nil
+	if m.cancelMemberships != nil {
+		m.cancelMemberships()
+		m.cancelMemberships = nil
 	}
-	m.modalSeq++
+	m.membershipSeq++
 }
 
 func (m *Model) openSelected() tea.Cmd {
@@ -113,6 +114,27 @@ func (m *Model) openSelected() tea.Cmd {
 		return m.beginPlayback(*item, item.ResumePosition())
 	}
 	return nil
+}
+
+func (m *Model) navigateToSearchResult(item search.Entry) tea.Cmd {
+	m.cancelMembershipLoad()
+	m.popTo(1)
+	lib := m.findLibrary(item.LibraryID)
+	if lib == nil {
+		return m.notify(noticeError, "Library no longer available")
+	}
+	root := m.libraryColumn()
+	root.clearFilter()
+	root.selectByID(lib.ID)
+	cmd := m.openLibrary(*lib)
+	top := m.topColumn()
+	if top == nil || !top.selectByID(item.ID) {
+		return tea.Batch(cmd, m.notify(noticeError, "Item not found (library may have changed)"))
+	}
+	if show, ok := top.selectedItem().(*media.Show); ok {
+		return tea.Batch(cmd, m.openSeasons(lib.ID, show))
+	}
+	return cmd
 }
 
 func (m *Model) openLibrary(lib media.Library) tea.Cmd {
@@ -182,7 +204,7 @@ func (m *Model) pushColumn(c *listColumn) tea.Cmd {
 }
 
 func (m *Model) handleBack() tea.Cmd {
-	m.cancelPendingModal()
+	m.cancelMembershipLoad()
 	m.popTo(len(m.columns) - 1)
 	return nil
 }

@@ -25,6 +25,26 @@ type cacheEntry struct {
 	Version   int64
 }
 
+// CacheDir returns the cache directory for one server and user. Watch state,
+// resume positions and playlists are per user, so two accounts on the same
+// server never share a cache.
+func CacheDir(serverURL, userID string) string {
+	url := strings.TrimRight(strings.ToLower(serverURL), "/")
+	normalized := url + "|" + strings.ToLower(userID)
+	hash := sha256.Sum256([]byte(normalized))
+	return filepath.Join(cacheBaseDir(), hex.EncodeToString(hash[:6]))
+}
+
+// ClearCache stops further disk writes for this catalog, clears its in-memory
+// cache, and removes the persisted caches for all servers.
+func (c *Catalog) ClearCache() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.disk = nil
+	clear(c.entries)
+	return clearAllDiskCaches()
+}
+
 func (c *Catalog) get(key string) (cacheEntry, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -68,16 +88,6 @@ func (c *Catalog) deleteLocked(key string) {
 	if c.disk != nil {
 		_ = os.Remove(c.disk.path(key))
 	}
-}
-
-// ClearCache stops further disk writes for this catalog, clears its in-memory
-// cache, and deletes all persisted cache files safely under the cache mutex.
-func (c *Catalog) ClearCache() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.disk = nil
-	clear(c.entries)
-	return ClearCache()
 }
 
 // diskCache stores one atomically-replaced JSON file per cache key so multiple
@@ -144,10 +154,6 @@ func writeFileAtomic(dir, target string, data []byte) error {
 	}
 	return nil
 }
-
-// ----------------------------------------------------------------------------
-// JSON encoding for persisted cache entries
-// ----------------------------------------------------------------------------
 
 type storedItem struct {
 	Type     string          `json:"type"`
@@ -224,10 +230,6 @@ func decodeEntry(data []byte) (cacheEntry, bool) {
 	}, true
 }
 
-// ----------------------------------------------------------------------------
-// Cache directory paths
-// ----------------------------------------------------------------------------
-
 func cacheBaseDir() string {
 	switch runtime.GOOS {
 	case "windows":
@@ -238,18 +240,7 @@ func cacheBaseDir() string {
 	}
 }
 
-// CacheDir returns the cache directory for one server and user. Watch state,
-// resume positions and playlists are per user, so two accounts on the same
-// server never share a cache.
-func CacheDir(serverURL, userID string) string {
-	url := strings.TrimRight(strings.ToLower(serverURL), "/")
-	normalized := url + "|" + strings.ToLower(userID)
-	hash := sha256.Sum256([]byte(normalized))
-	return filepath.Join(cacheBaseDir(), hex.EncodeToString(hash[:6]))
-}
-
-// ClearCache removes all cached data for every server.
-func ClearCache() error {
+func clearAllDiskCaches() error {
 	if err := os.RemoveAll(cacheBaseDir()); err != nil {
 		return fmt.Errorf("failed to clear cache: %w", err)
 	}

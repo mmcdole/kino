@@ -74,9 +74,7 @@ func (c *Catalog) Summary(ctx context.Context, itemID string) (string, error) {
 	return c.summaries.Summary(ctx, itemID)
 }
 
-// ----------------------------------------------------------------------------
 // Fast cache reads (memory -> disk, zero network)
-// ----------------------------------------------------------------------------
 
 func (c *Catalog) CachedLibraries() ([]media.Library, bool) {
 	e, ok := c.get(keyLibraries)
@@ -126,9 +124,7 @@ func (c *Catalog) CachedPlaylistItems(playlistID string) ([]media.ListItem, bool
 	return e.Items, true
 }
 
-// ----------------------------------------------------------------------------
 // Server reads (cache-aware, persisting fresh results to memory and disk)
-// ----------------------------------------------------------------------------
 
 func (c *Catalog) Libraries(ctx context.Context, force bool) ([]media.Library, error) {
 	if items, ok := c.freshItems(keyLibraries, 0, force); ok {
@@ -278,10 +274,6 @@ func (c *Catalog) PlaylistMemberships(ctx context.Context, itemID string) ([]Pla
 	}
 	return rows, nil
 }
-
-// ----------------------------------------------------------------------------
-// Cache keys, freshness, and typed conversions
-// ----------------------------------------------------------------------------
 
 const (
 	keyLibraries = "libraries"

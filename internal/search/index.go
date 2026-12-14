@@ -12,9 +12,6 @@ type Index struct {
 	libraries map[string][]indexedTitle
 }
 
-// NewIndex returns an empty index.
-func NewIndex() *Index { return &Index{libraries: make(map[string][]indexedTitle)} }
-
 // Entry is one searchable title in the index.
 type Entry struct {
 	ID        string
@@ -34,6 +31,9 @@ type indexedTitle struct {
 	entry Entry
 	title preparedTitle
 }
+
+// NewIndex returns an empty index.
+func NewIndex() *Index { return &Index{libraries: make(map[string][]indexedTitle)} }
 
 // ReplaceLibrary indexes only the fields used to display and select results.
 // Watch progress is read from the catalog when the user opens a result.

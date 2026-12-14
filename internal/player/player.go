@@ -25,18 +25,6 @@ type Player struct {
 	logger   *slog.Logger
 }
 
-// New returns a Player using opts to launch media started via starter.
-func New(opts Options, starter Starter, logger *slog.Logger) *Player {
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return &Player{
-		launcher: newLauncher(opts.Command, opts.Args, opts.SeekFlag, logger),
-		starter:  starter,
-		logger:   logger,
-	}
-}
-
 // Starter is the backend operation playback consumes. A backend whose plays
 // need reporting also implements Tracker. hls says whether the player can
 // open an HLS stream.
@@ -62,7 +50,19 @@ const readyWait = 10 * time.Second
 
 const startTimeout = 15 * time.Second
 
-// Play starts playback of item at offset at (0 starts from the beginning).
+// New returns a Player using opts to launch media started via starter.
+func New(opts Options, starter Starter, logger *slog.Logger) *Player {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Player{
+		launcher: newLauncher(opts.Command, opts.Args, opts.SeekFlag, logger),
+		starter:  starter,
+		logger:   logger,
+	}
+}
+
+// Play starts the item at the requested offset. Zero starts at the beginning.
 // A play the server keeps is handed to a session process, which outlives kino
 // as the player does.
 func (p *Player) Play(ctx context.Context, item media.Item, at time.Duration) error {
@@ -114,6 +114,35 @@ func (p *Player) StreamURL(ctx context.Context, itemID string, at time.Duration)
 		return "", media.ErrItemNotFound
 	}
 	return stream.URL, nil
+}
+
+// RunSession is the play-session subcommand: it reads a Stream from in,
+// launches the player, writes "ok" or "error <message>" to out once the
+// play is playing or has failed, and follows it until the player exits or
+// ctx ends.
+func (p *Player) RunSession(ctx context.Context, in io.Reader, out io.Writer) error {
+	tracker, ok := p.starter.(Tracker)
+	if !ok {
+		fmt.Fprintln(out, "error this server keeps no plays")
+		return errors.New("server keeps no plays")
+	}
+	var stream media.Stream
+	if err := json.NewDecoder(in).Decode(&stream); err != nil || stream.PlayID == "" || stream.URL == "" {
+		fmt.Fprintln(out, "error no play to follow")
+		return fmt.Errorf("reading the play: %v", err)
+	}
+	ready := func(err error) {
+		if err != nil {
+			prefix := "error "
+			if errors.Is(err, media.ErrAuthFailed) {
+				prefix = "auth-error "
+			}
+			fmt.Fprintln(out, prefix+strings.ReplaceAll(err.Error(), "\n", " "))
+			return
+		}
+		fmt.Fprintln(out, "ok")
+	}
+	return newSession(tracker, p.launcher, p.logger).run(ctx, stream, ready)
 }
 
 // spawnSession starts `kino play-session` with stream on its stdin and waits
@@ -168,33 +197,4 @@ func parseSessionStatus(line string) error {
 	default:
 		return fmt.Errorf("the play session exited before the player started")
 	}
-}
-
-// RunSession is the play-session subcommand: it reads a Stream from in,
-// launches the player, writes "ok" or "error <message>" to out once the
-// play is playing or has failed, and follows it until the player exits or
-// ctx ends.
-func (p *Player) RunSession(ctx context.Context, in io.Reader, out io.Writer) error {
-	tracker, ok := p.starter.(Tracker)
-	if !ok {
-		fmt.Fprintln(out, "error this server keeps no plays")
-		return errors.New("server keeps no plays")
-	}
-	var stream media.Stream
-	if err := json.NewDecoder(in).Decode(&stream); err != nil || stream.PlayID == "" || stream.URL == "" {
-		fmt.Fprintln(out, "error no play to follow")
-		return fmt.Errorf("reading the play: %v", err)
-	}
-	ready := func(err error) {
-		if err != nil {
-			prefix := "error "
-			if errors.Is(err, media.ErrAuthFailed) {
-				prefix = "auth-error "
-			}
-			fmt.Fprintln(out, prefix+strings.ReplaceAll(err.Error(), "\n", " "))
-			return
-		}
-		fmt.Fprintln(out, "ok")
-	}
-	return newSession(tracker, p.launcher, p.logger).run(ctx, stream, ready)
 }

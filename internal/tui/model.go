@@ -11,49 +11,84 @@ import (
 	"github.com/mmcdole/kino/internal/search"
 )
 
-// Model is the Bubble Tea model for the whole application.
-type Model struct {
-	ctx    context.Context
-	cancel context.CancelFunc
+// Playback opens a media item in an external player at the requested offset.
+type Playback interface {
+	Play(ctx context.Context, item media.Item, at time.Duration) error
+}
 
-	overlay       overlay
+// Options configures the TUI's display preferences and optional logout hook.
+type Options struct {
+	ShowWatchStatus   bool
+	ShowLibraryCounts bool
+	Logout            func() error // clears credentials on sign-out; optional
+}
+
+// Model holds the browser state shared across Bubble Tea updates.
+type Model struct {
+	ctx      context.Context
+	cancel   context.CancelFunc
+	catalog  *catalog.Catalog
+	playback Playback
+	opts     Options
+
+	libraries         []media.Library
+	libraryStatus     map[string]*libraryStatus
+	searchIndex       *search.Index
+	nextLoadID        uint64
+	refreshAllPending bool // R forces a full refresh after the library list arrives
+
 	ready         bool
 	width, height int
-	spinnerFrame  int
-	ticking       bool // a spinner tick is scheduled
-	showInspector bool
-	loggedOut     bool
-	loggingOut    bool
-
-	catalog     *catalog.Catalog
-	playback    Playback
-	searchIndex *search.Index
-	opts        Options
-
 	columns       []*listColumn
 	inspector     inspector
+	showInspector bool
+	spinnerFrame  int
+	ticking       bool // a spinner tick is scheduled
+
+	overlay       overlay
 	searchModal   searchModal
 	sortModal     sortModal
 	playlistModal playlistModal
 	inputModal    inputModal
-
-	libraries         []media.Library
-	libraryStatus     map[string]*libraryStatus
-	nextLoadID        uint64
-	refreshAllPending bool // set by R so handleLibrariesLoaded forces full library refreshes
-
-	// pending tracks in-flight mutations and playback launches by target key.
-	pending       map[string]bool
-	modalSeq      uint64
-	cancelModal   context.CancelFunc
-	notice        notice
-	noticeSeq     int
 	confirmDelete *media.Playlist
+
+	membershipSeq     uint64
+	cancelMemberships context.CancelFunc
 
 	summaryWanted string
 	summarySeq    uint64
 	cancelSummary context.CancelFunc
+
+	notice    notice
+	noticeSeq int
+
+	pending    map[string]bool // in-flight mutations and playback launches by target key
+	loggingOut bool
+	loggedOut  bool
 }
+
+// overlay is whatever is drawn over the columns and receives keys first.
+type overlay uint8
+
+const (
+	overlayNone overlay = iota
+	overlayHelp
+	overlayConfirmLogout
+	overlayConfirmDelete
+	overlaySearch
+	overlaySort
+	overlayPlaylists
+	overlayInput
+)
+
+// outcome is what an overlay reports after handling input.
+type outcome uint8
+
+const (
+	outcomeContinue outcome = iota
+	outcomeSubmit
+	outcomeCancel
+)
 
 // New opens the browser with any cached libraries ready for the first render.
 func New(ctx context.Context, cat *catalog.Catalog, playback Playback, opts Options) *Model {
@@ -64,13 +99,13 @@ func New(ctx context.Context, cat *catalog.Catalog, playback Playback, opts Opti
 		cancel:        cancel,
 		catalog:       cat,
 		playback:      playback,
-		searchIndex:   search.NewIndex(),
 		opts:          opts,
+		libraryStatus: statuses,
+		searchIndex:   search.NewIndex(),
 		inspector:     inspector{libraryStatus: statuses, summaries: make(map[string]string)},
 		searchModal:   newSearchModal(),
 		playlistModal: newPlaylistModal(),
 		inputModal:    newInputModal(),
-		libraryStatus: statuses,
 		pending:       make(map[string]bool),
 	}
 
@@ -157,13 +192,13 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.handlePlaylistAction(msg)
 	case playbackMsg:
 		return m.handlePlayback(msg)
-	case playlistModalDataMsg:
-		if msg.seq != m.modalSeq {
+	case playlistMembershipsMsg:
+		if msg.seq != m.membershipSeq {
 			return nil
 		}
-		if m.cancelModal != nil {
-			m.cancelModal()
-			m.cancelModal = nil
+		if m.cancelMemberships != nil {
+			m.cancelMemberships()
+			m.cancelMemberships = nil
 		}
 		if msg.err != nil {
 			m.overlay = overlayNone
@@ -245,38 +280,3 @@ func (m *Model) handlePlayback(msg playbackMsg) tea.Cmd {
 	}
 	return m.notify(noticeSuccess, "Launched: "+msg.title)
 }
-
-// Playback opens a media item in an external player starting at offset at.
-type Playback interface {
-	Play(ctx context.Context, item media.Item, at time.Duration) error
-}
-
-// Options configures the TUI's display preferences and optional logout hook.
-type Options struct {
-	ShowWatchStatus   bool
-	ShowLibraryCounts bool
-	Logout            func() error // clears credentials on sign-out; optional
-}
-
-// overlay is whatever is drawn over the columns and receives keys first.
-type overlay uint8
-
-const (
-	overlayNone overlay = iota
-	overlayHelp
-	overlayConfirmLogout
-	overlayConfirmDelete
-	overlaySearch
-	overlaySort
-	overlayPlaylists
-	overlayInput
-)
-
-// outcome is what an overlay reports after handling input.
-type outcome uint8
-
-const (
-	outcomeContinue outcome = iota
-	outcomeSubmit
-	outcomeCancel
-)

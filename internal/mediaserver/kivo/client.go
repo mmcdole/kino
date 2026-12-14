@@ -16,6 +16,13 @@ import (
 	"github.com/mmcdole/kino/internal/mediaserver"
 )
 
+const (
+	defaultTimeout = 60 * time.Second
+	maxRetries     = 3
+	baseRetryDelay = 500 * time.Millisecond
+	apiPrefix      = "/api/v1"
+)
+
 // Client talks to one Kivo server as one user.
 type Client struct {
 	baseURL string
@@ -46,53 +53,6 @@ func NewClient(baseURL, token string, logger *slog.Logger) *Client {
 	return c
 }
 
-const (
-	defaultTimeout = 60 * time.Second
-	maxRetries     = 3
-	baseRetryDelay = 500 * time.Millisecond
-	apiPrefix      = "/api/v1"
-)
-
-// get performs an idempotent request, retried on transient failures.
-func (c *Client) get(ctx context.Context, path string, query url.Values, out any) error {
-	body, err := c.api.Do(ctx, mediaserver.Request{Method: http.MethodGet, Path: path, Query: query, Retry: true})
-	if err != nil {
-		return problemError(err)
-	}
-	if err := json.Unmarshal(body, out); err != nil {
-		return fmt.Errorf("failed to parse response: %w", err)
-	}
-	return nil
-}
-
-// send performs a mutation (with an optional JSON body), decoding the response
-// into out when it isn't nil. It is never retried.
-func (c *Client) send(ctx context.Context, method, path string, in, out any) error {
-	return c.doJSON(ctx, method, path, false, in, out)
-}
-
-func (c *Client) doJSON(ctx context.Context, method, path string, retry bool, in, out any) error {
-	var data []byte
-	if in != nil {
-		var err error
-		data, err = json.Marshal(in)
-		if err != nil {
-			return fmt.Errorf("failed to marshal request: %w", err)
-		}
-	}
-	body, err := c.api.Do(ctx, mediaserver.Request{Method: method, Path: path, Body: data, Retry: retry})
-	if err != nil {
-		return problemError(err)
-	}
-	if out == nil {
-		return nil
-	}
-	if err := json.Unmarshal(body, out); err != nil {
-		return fmt.Errorf("failed to parse response: %w", err)
-	}
-	return nil
-}
-
 // Libraries returns the movies and shows libraries.
 func (c *Client) Libraries(ctx context.Context) ([]media.Library, error) {
 	var resp libraryList
@@ -105,41 +65,6 @@ func (c *Client) Libraries(ctx context.Context) ([]media.Library, error) {
 		}
 	}
 	return mapLibraries(resp.Items), nil
-}
-
-// browse returns one page of a library's top-level works and the reported
-// total (0 on pages where Kivo omits total; the catalog keeps the first total).
-func (c *Client) browse(ctx context.Context, libID string, kinds []string, offset, limit int) ([]work, int, error) {
-	req := workQueryRequest{Query: workQuery{Kinds: kinds}, Library: libID, Offset: offset, Limit: limit}
-	var resp workPage
-	if err := c.doJSON(ctx, http.MethodPost, "/works/query", true, req, &resp); err != nil {
-		return nil, 0, err
-	}
-	total := 0
-	if resp.Total != nil {
-		total = *resp.Total
-	} else if len(resp.Items) == 0 || (limit > 0 && len(resp.Items) < limit) {
-		total = offset + len(resp.Items)
-	}
-	return resp.Items, total, nil
-}
-
-// children returns all of a series' seasons or a season's episodes.
-func (c *Client) children(ctx context.Context, parentID string) ([]work, error) {
-	var resp workPage
-	if err := c.get(ctx, "/works/"+url.PathEscape(parentID)+"/children", nil, &resp); err != nil {
-		return nil, err
-	}
-	return resp.Items, nil
-}
-
-// Summary returns a work's synopsis, which only its detail carries.
-func (c *Client) Summary(ctx context.Context, itemID string) (string, error) {
-	var resp workDetail
-	if err := c.get(ctx, "/works/"+url.PathEscape(itemID), nil, &resp); err != nil {
-		return "", err
-	}
-	return resp.Overview, nil
 }
 
 // LibraryItems returns a page of items from a movies or shows library.
@@ -201,6 +126,81 @@ func (c *Client) SetWatched(ctx context.Context, itemID string, played bool) err
 	path := "/works/" + url.PathEscape(itemID) + "/user-state"
 	if err := c.send(ctx, http.MethodPatch, path, userStateUpdate{Played: played}, nil); err != nil {
 		return fmt.Errorf("failed to mark as played=%t: %w", played, err)
+	}
+	return nil
+}
+
+// Summary returns a work's synopsis, which only its detail carries.
+func (c *Client) Summary(ctx context.Context, itemID string) (string, error) {
+	var resp workDetail
+	if err := c.get(ctx, "/works/"+url.PathEscape(itemID), nil, &resp); err != nil {
+		return "", err
+	}
+	return resp.Overview, nil
+}
+
+// browse returns one page of a library's top-level works and the reported
+// total (0 on pages where Kivo omits total; the catalog keeps the first total).
+func (c *Client) browse(ctx context.Context, libID string, kinds []string, offset, limit int) ([]work, int, error) {
+	req := workQueryRequest{Query: workQuery{Kinds: kinds}, Library: libID, Offset: offset, Limit: limit}
+	var resp workPage
+	if err := c.doJSON(ctx, http.MethodPost, "/works/query", true, req, &resp); err != nil {
+		return nil, 0, err
+	}
+	total := 0
+	if resp.Total != nil {
+		total = *resp.Total
+	} else if len(resp.Items) == 0 || (limit > 0 && len(resp.Items) < limit) {
+		total = offset + len(resp.Items)
+	}
+	return resp.Items, total, nil
+}
+
+// children returns all of a series' seasons or a season's episodes.
+func (c *Client) children(ctx context.Context, parentID string) ([]work, error) {
+	var resp workPage
+	if err := c.get(ctx, "/works/"+url.PathEscape(parentID)+"/children", nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Items, nil
+}
+
+// get performs an idempotent request, retried on transient failures.
+func (c *Client) get(ctx context.Context, path string, query url.Values, out any) error {
+	body, err := c.api.Do(ctx, mediaserver.Request{Method: http.MethodGet, Path: path, Query: query, Retry: true})
+	if err != nil {
+		return problemError(err)
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("failed to parse response: %w", err)
+	}
+	return nil
+}
+
+// send performs a mutation (with an optional JSON body), decoding the response
+// into out when it isn't nil. It is never retried.
+func (c *Client) send(ctx context.Context, method, path string, in, out any) error {
+	return c.doJSON(ctx, method, path, false, in, out)
+}
+
+func (c *Client) doJSON(ctx context.Context, method, path string, retry bool, in, out any) error {
+	var data []byte
+	if in != nil {
+		var err error
+		data, err = json.Marshal(in)
+		if err != nil {
+			return fmt.Errorf("failed to marshal request: %w", err)
+		}
+	}
+	body, err := c.api.Do(ctx, mediaserver.Request{Method: method, Path: path, Body: data, Retry: retry})
+	if err != nil {
+		return problemError(err)
+	}
+	if out == nil {
+		return nil
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("failed to parse response: %w", err)
 	}
 	return nil
 }

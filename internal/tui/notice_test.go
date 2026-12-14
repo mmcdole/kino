@@ -79,8 +79,8 @@ func TestAllOperationErrorsUseAuthenticationAlert(t *testing.T) {
 				m.libraryColumn().load.loadID = 1
 				msg = librariesLoadedMsg{loadID: 1, err: media.ErrAuthFailed}
 			case "modal":
-				m.modalSeq = 1
-				msg = playlistModalDataMsg{seq: 1, err: media.ErrAuthFailed}
+				m.membershipSeq = 1
+				msg = playlistMembershipsMsg{seq: 1, err: media.ErrAuthFailed}
 			case "playback":
 				msg = playbackMsg{pendingKey: "play:1", err: media.ErrAuthFailed}
 			default:

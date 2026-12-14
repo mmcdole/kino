@@ -23,21 +23,6 @@ var launchers = [][]string{
 	{"dmenu", "-i", "-p", "kino"},
 }
 
-// withPrompt titles a second launcher list: it replaces the value of the
-// launcher's title or prompt flag, when argv has one.
-func withPrompt(argv []string, title string) []string {
-	out := slices.Clone(argv)
-	for i := 0; i+1 < len(out); i++ {
-		switch out[i] {
-		case "--navigation-title", "-n":
-			out[i+1] = title
-		case "--prompt", "-p":
-			out[i+1] = title + "> "
-		}
-	}
-	return out
-}
-
 // queryFlags are the flags known launchers take to start with a search
 // typed in; a launcher without one opens with an empty search.
 var queryFlags = map[string]string{
@@ -45,6 +30,15 @@ var queryFlags = map[string]string{
 	"fuzzel":  "--search",
 	"rofi":    "-filter",
 	"wofi":    "--search",
+}
+
+func detectLauncher() []string {
+	for _, argv := range launchers {
+		if _, err := exec.LookPath(argv[0]); err == nil {
+			return argv
+		}
+	}
+	return nil
 }
 
 // withQuery adds query to argv as the launcher's initial search.
@@ -59,13 +53,19 @@ func withQuery(argv []string, query string) []string {
 	return append(slices.Clone(argv), flag, query)
 }
 
-func detectLauncher() []string {
-	for _, argv := range launchers {
-		if _, err := exec.LookPath(argv[0]); err == nil {
-			return argv
+// withPrompt titles a second launcher list: it replaces the value of the
+// launcher's title or prompt flag, when argv has one.
+func withPrompt(argv []string, title string) []string {
+	out := slices.Clone(argv)
+	for i := 0; i+1 < len(out); i++ {
+		switch out[i] {
+		case "--navigation-title", "-n":
+			out[i+1] = title
+		case "--prompt", "-p":
+			out[i+1] = title + "> "
 		}
 	}
-	return nil
+	return out
 }
 
 // runLauncher feeds the labels to the launcher and returns the line picked,
@@ -92,9 +92,9 @@ func runLauncher(ctx context.Context, argv []string, entries []menu.Entry) (stri
 	return "", fmt.Errorf("running %s: %w", argv[0], err)
 }
 
-// reportError shows a launcher-mode error where its user will see it: a
+// reportMenuError shows a launcher-mode error where its user will see it: a
 // launcher's commands have no terminal, so off one it is a notification too.
-func reportError(err error) {
+func reportMenuError(err error) {
 	fmt.Fprintf(os.Stderr, "kino: %v\n", err)
 	if info, statErr := os.Stderr.Stat(); statErr == nil && info.Mode()&os.ModeCharDevice != 0 {
 		return

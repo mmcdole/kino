@@ -14,7 +14,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Config holds all application configuration
+// Config holds all application configuration.
 type Config struct {
 	Server  ServerConfig  `yaml:"server"`
 	Player  PlayerConfig  `yaml:"player"`
@@ -23,6 +23,49 @@ type Config struct {
 	Logging LoggingConfig `yaml:"logging"`
 
 	path string // the file Load read; Save writes back to it
+}
+
+// ServerType identifies which kind of media server is configured.
+type ServerType string
+
+const (
+	Plex     ServerType = "plex"
+	Jellyfin ServerType = "jellyfin"
+	Kivo     ServerType = "kivo"
+)
+
+// ServerConfig holds media server configuration.
+type ServerConfig struct {
+	Type     ServerType `yaml:"type"`                // "plex", "jellyfin" or "kivo"
+	URL      string     `yaml:"url"`                 // Server URL
+	Token    string     `yaml:"token"`               // Plex token, Jellyfin API key or Kivo session token
+	UserID   string     `yaml:"user_id,omitempty"`   // Jellyfin and Kivo
+	Username string     `yaml:"username,omitempty"`  // Jellyfin and Kivo (display)
+	DeviceID string     `yaml:"device_id,omitempty"` // Unique per-install device identifier
+}
+
+// PlayerConfig holds media player configuration.
+type PlayerConfig struct {
+	Command   string   `yaml:"command,omitempty"`
+	Args      []string `yaml:"args,omitempty"`
+	StartFlag string   `yaml:"start_flag,omitempty"` // e.g., "--start=%d" or "--start-time=%d"
+}
+
+// MenuConfig holds launcher mode (kino pick) configuration.
+type MenuConfig struct {
+	Command []string `yaml:"command,omitempty"` // dmenu-style launcher argv, e.g. ["fuzzel", "--dmenu"]; detected when empty
+}
+
+// UIConfig holds UI configuration.
+type UIConfig struct {
+	ShowWatchStatus   bool `yaml:"show_watch_status"`   // Show watched/unwatched/in-progress indicators
+	ShowLibraryCounts bool `yaml:"show_library_counts"` // Show known library item counts, independently of loading activity
+}
+
+// LoggingConfig holds logging configuration.
+type LoggingConfig struct {
+	File  string `yaml:"file"`
+	Level string `yaml:"level"`
 }
 
 // Load reads the config file from the default directory or the working
@@ -100,52 +143,9 @@ func (c *Config) ClearServer() error {
 	return c.Save()
 }
 
-// IsConfigured returns true if the server URL and token are set
+// IsConfigured returns true if the server URL and token are set.
 func (c *Config) IsConfigured() bool {
 	return c.Server.URL != "" && c.Server.Token != ""
-}
-
-// ServerType identifies which kind of media server is configured.
-type ServerType string
-
-const (
-	Plex     ServerType = "plex"
-	Jellyfin ServerType = "jellyfin"
-	Kivo     ServerType = "kivo"
-)
-
-// ServerConfig holds media server configuration
-type ServerConfig struct {
-	Type     ServerType `yaml:"type"`                // "plex", "jellyfin" or "kivo"
-	URL      string     `yaml:"url"`                 // Server URL
-	Token    string     `yaml:"token"`               // Plex token, Jellyfin API key or Kivo session token
-	UserID   string     `yaml:"user_id,omitempty"`   // Jellyfin and Kivo
-	Username string     `yaml:"username,omitempty"`  // Jellyfin and Kivo (display)
-	DeviceID string     `yaml:"device_id,omitempty"` // Unique per-install device identifier
-}
-
-// PlayerConfig holds media player configuration
-type PlayerConfig struct {
-	Command   string   `yaml:"command,omitempty"`
-	Args      []string `yaml:"args,omitempty"`
-	StartFlag string   `yaml:"start_flag,omitempty"` // e.g., "--start=%d" or "--start-time=%d"
-}
-
-// MenuConfig holds launcher mode (kino pick) configuration
-type MenuConfig struct {
-	Command []string `yaml:"command,omitempty"` // dmenu-style launcher argv, e.g. ["fuzzel", "--dmenu"]; detected when empty
-}
-
-// UIConfig holds UI configuration
-type UIConfig struct {
-	ShowWatchStatus   bool `yaml:"show_watch_status"`   // Show watched/unwatched/in-progress indicators
-	ShowLibraryCounts bool `yaml:"show_library_counts"` // Show known library item counts, independently of loading activity
-}
-
-// LoggingConfig holds logging configuration
-type LoggingConfig struct {
-	File  string `yaml:"file"`
-	Level string `yaml:"level"`
 }
 
 // defaultConfig returns the default configuration.

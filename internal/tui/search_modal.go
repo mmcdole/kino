@@ -12,38 +12,6 @@ import (
 	"github.com/mmcdole/kino/internal/search"
 )
 
-// refreshSearch updates global search results synchronously from the in-memory
-// index for the current query.
-func (m *Model) refreshSearch() {
-	query := m.searchModal.query()
-	if query == "" {
-		m.searchModal.setResults(nil)
-		return
-	}
-	m.searchModal.setResults(m.searchIndex.Search(query, m.libraries))
-}
-
-func (m *Model) navigateToSearchResult(item search.Entry) tea.Cmd {
-	m.cancelPendingModal()
-	m.popTo(1)
-	lib := m.findLibrary(item.LibraryID)
-	if lib == nil {
-		return m.notify(noticeError, "Library no longer available")
-	}
-	root := m.libraryColumn()
-	root.clearFilter()
-	root.selectByID(lib.ID)
-	cmd := m.openLibrary(*lib)
-	top := m.topColumn()
-	if top == nil || !top.selectByID(item.ID) {
-		return tea.Batch(cmd, m.notify(noticeError, "Item not found (library may have changed)"))
-	}
-	if show, ok := top.selectedItem().(*media.Show); ok {
-		return tea.Batch(cmd, m.openSeasons(lib.ID, show))
-	}
-	return cmd
-}
-
 // searchModal is the command-palette style fuzzy search modal.
 type searchModal struct {
 	resultsQuery string

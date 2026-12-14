@@ -4,7 +4,6 @@ package plex
 import (
 	"context"
 	"encoding/json"
-	"encoding/xml"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -18,17 +17,25 @@ import (
 	"github.com/mmcdole/kino/internal/mediaserver"
 )
 
+const (
+	defaultTimeout = 30 * time.Second
+	maxRetries     = 3
+	baseRetryDelay = 500 * time.Millisecond
+	userAgent      = "Kino/1.0"
+)
+
 // Client talks to one Plex server.
 type Client struct {
-	baseURL           string
-	token             string
+	baseURL string
+	token   string
+	api     mediaserver.Client
+	logger  *slog.Logger
+
 	identityMu        sync.Mutex
 	machineIdentifier string // resolved lazily by playlist writes
-	api               mediaserver.Client
-	logger            *slog.Logger
 }
 
-// NewClient creates a new Plex API client
+// NewClient creates a new Plex API client.
 func NewClient(baseURL, token, clientID string, logger *slog.Logger) *Client {
 	if logger == nil {
 		logger = slog.Default()
@@ -48,133 +55,6 @@ func NewClient(baseURL, token, clientID string, logger *slog.Logger) *Client {
 		Logger:     logger,
 	}
 	return c
-}
-
-const (
-	defaultTimeout = 30 * time.Second
-	maxRetries     = 3
-	baseRetryDelay = 500 * time.Millisecond
-	userAgent      = "Kino/1.0"
-)
-
-// normalizeClientID ensures a usable X-Plex-Client-Identifier.
-// The identifier must be unique per install: plex.tv tracks devices by it,
-// so a shared static ID makes every kino install look like the same device
-// and re-linking anywhere can invalidate previously issued tokens.
-func normalizeClientID(clientID string) string {
-	if clientID == "" {
-		return "kino-tui-client" // legacy fallback
-	}
-	return clientID
-}
-
-// serverIdentity is lazy so startup and offline browsing never wait for it.
-// Failed lookups remain retryable; only a validated identity is cached.
-func (c *Client) serverIdentity(ctx context.Context) (string, error) {
-	c.identityMu.Lock()
-	defer c.identityMu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	if c.machineIdentifier != "" {
-		return c.machineIdentifier, nil
-	}
-	body, err := c.get(ctx, "/identity", nil)
-	if err != nil {
-		return "", fmt.Errorf("resolve Plex identity: %w", err)
-	}
-	id, err := parseIdentity(body)
-	if err != nil {
-		return "", err
-	}
-	c.machineIdentifier = id
-	return id, nil
-}
-
-// parseIdentity returns the machine identifier from a /identity response,
-// which Plex sends as XML or JSON depending on the Accept header.
-func parseIdentity(body []byte) (string, error) {
-	var identity struct {
-		MachineIdentifier string `xml:"machineIdentifier,attr" json:"machineIdentifier"`
-	}
-	var err error
-	if strings.HasPrefix(strings.TrimSpace(string(body)), "<") {
-		err = xml.Unmarshal(body, &identity)
-	} else {
-		var response struct {
-			MediaContainer struct {
-				MachineIdentifier string `json:"machineIdentifier"`
-			} `json:"MediaContainer"`
-		}
-		err = json.Unmarshal(body, &response)
-		identity.MachineIdentifier = response.MediaContainer.MachineIdentifier
-	}
-	if err != nil {
-		return "", fmt.Errorf("parse Plex identity: %w", err)
-	}
-	if identity.MachineIdentifier == "" {
-		return "", fmt.Errorf("Plex identity missing machineIdentifier")
-	}
-	return identity.MachineIdentifier, nil
-}
-
-// plexHeaders returns the header hook shared by API and plex.tv auth clients.
-func plexHeaders(clientID, token string) func(http.Header) {
-	return func(h http.Header) {
-		if token != "" {
-			h.Set("X-Plex-Token", token)
-		}
-		h.Set("X-Plex-Client-Identifier", clientID)
-		h.Set("X-Plex-Product", "Kino")
-		h.Set("X-Plex-Version", "1.0")
-		h.Set("User-Agent", userAgent)
-	}
-}
-
-// get performs an idempotent request, retried on transient failures.
-func (c *Client) get(ctx context.Context, path string, query url.Values) ([]byte, error) {
-	return c.api.Do(ctx, mediaserver.Request{Method: http.MethodGet, Path: path, Query: query, Retry: true})
-}
-
-// send performs a mutation. It is never retried.
-func (c *Client) send(ctx context.Context, method, path string, query url.Values) ([]byte, error) {
-	return c.api.Do(ctx, mediaserver.Request{Method: method, Path: path, Query: query})
-}
-
-// parseResponse parses a JSON response into mediaContainer.
-func (c *Client) parseResponse(body []byte) (*mediaContainer, error) {
-	var resp apiResponse
-	if err := json.Unmarshal(body, &resp); err != nil {
-		c.logger.Error("JSON parse error", "error", err, "bodyLen", len(body))
-		return nil, fmt.Errorf("failed to parse response: %w", err)
-	}
-	return &resp.MediaContainer, nil
-}
-
-// getContainer fetches a Plex JSON endpoint and returns its MediaContainer.
-func (c *Client) getContainer(ctx context.Context, path string, query url.Values) (*mediaContainer, error) {
-	body, err := c.get(ctx, path, query)
-	if err != nil {
-		return nil, err
-	}
-	return c.parseResponse(body)
-}
-
-func (c *Client) getLibraryPage(ctx context.Context, libID string, offset, limit int) ([]metadataItem, int, error) {
-	query := url.Values{}
-	query.Set("X-Plex-Container-Start", strconv.Itoa(offset))
-	if limit > 0 {
-		query.Set("X-Plex-Container-Size", strconv.Itoa(limit))
-	}
-	container, err := c.getContainer(ctx, fmt.Sprintf("/library/sections/%s/all", libID), query)
-	if err != nil {
-		return nil, 0, err
-	}
-	totalSize := container.TotalSize
-	if totalSize == 0 {
-		totalSize = container.Size // Fallback if TotalSize not provided
-	}
-	return container.Metadata, totalSize, nil
 }
 
 // Libraries returns all available libraries.
@@ -256,14 +136,6 @@ func (c *Client) playableURL(ctx context.Context, itemID string) (string, error)
 	return fmt.Sprintf("%s%s?X-Plex-Token=%s", c.baseURL, mediaPath, c.token), nil
 }
 
-func (c *Client) scrobble(ctx context.Context, path, itemID string) error {
-	query := url.Values{}
-	query.Set("key", itemID)
-	query.Set("identifier", "com.plexapp.plugins.library") // required by some PMS versions
-	_, err := c.get(ctx, path, query)
-	return err
-}
-
 // SetWatched marks an item as watched or unwatched.
 func (c *Client) SetWatched(ctx context.Context, itemID string, played bool) error {
 	if played {
@@ -272,107 +144,80 @@ func (c *Client) SetWatched(ctx context.Context, itemID string, played bool) err
 	return c.scrobble(ctx, "/:/unscrobble", itemID)
 }
 
-func (c *Client) SupportsShowPlaylists() bool { return false }
-
-// Playlists returns all user playlists.
-func (c *Client) Playlists(ctx context.Context) ([]*media.Playlist, error) {
-	container, err := c.getContainer(ctx, "/playlists", nil)
-	if err != nil {
-		return nil, err
-	}
-	return mapPlaylists(container.Metadata), nil
-}
-
-// PlaylistItems returns all items in a playlist.
-func (c *Client) PlaylistItems(ctx context.Context, playlistID string) ([]media.ListItem, error) {
-	container, err := c.getContainer(ctx, fmt.Sprintf("/playlists/%s/items", playlistID), nil)
-	if err != nil {
-		return nil, err
-	}
-	return media.ListItems(mapVideoItems(container.Metadata)), nil
-}
-
-func metadataURI(identity, ids string) string {
-	return fmt.Sprintf("server://%s/com.plexapp.plugins.library/library/metadata/%s", identity, ids)
-}
-
-// CreatePlaylist creates a new playlist with the given title and initial item.
-// Plex does not support creating empty playlists, so itemID is required.
-func (c *Client) CreatePlaylist(ctx context.Context, title, itemID string) error {
-	if itemID == "" {
-		return fmt.Errorf("plex does not support creating empty playlists")
-	}
-
-	identity, err := c.serverIdentity(ctx)
-	if err != nil {
-		return err
-	}
-
+func (c *Client) scrobble(ctx context.Context, path, itemID string) error {
 	query := url.Values{}
-	query.Set("type", "video")
-	query.Set("title", title)
-	query.Set("smart", "0")
-	query.Set("uri", metadataURI(identity, itemID))
-
-	if _, err := c.send(ctx, http.MethodPost, "/playlists", query); err != nil {
-		return fmt.Errorf("failed to create playlist: %w", err)
-	}
-	return nil
+	query.Set("key", itemID)
+	query.Set("identifier", "com.plexapp.plugins.library") // required by some PMS versions
+	_, err := c.get(ctx, path, query)
+	return err
 }
 
-// AddToPlaylist adds an item to an existing playlist.
-func (c *Client) AddToPlaylist(ctx context.Context, playlistID, itemID string) error {
-	if itemID == "" {
-		return nil
+// normalizeClientID ensures a usable X-Plex-Client-Identifier.
+// The identifier must be unique per install: plex.tv tracks devices by it,
+// so a shared static ID makes every kino install look like the same device
+// and re-linking anywhere can invalidate previously issued tokens.
+func normalizeClientID(clientID string) string {
+	if clientID == "" {
+		return "kino-tui-client" // legacy fallback
 	}
-
-	identity, err := c.serverIdentity(ctx)
-	if err != nil {
-		return err
-	}
-	query := url.Values{}
-	query.Set("uri", metadataURI(identity, itemID))
-
-	if _, err := c.send(ctx, http.MethodPut, fmt.Sprintf("/playlists/%s/items", playlistID), query); err != nil {
-		return fmt.Errorf("failed to add item to playlist: %w", err)
-	}
-	return nil
+	return clientID
 }
 
-// RemoveFromPlaylist removes an item from a playlist.
-// Plex requires the playlist-specific entry ID (playlistItemID), not the media's ratingKey.
-// This method fetches playlist items to resolve the correct entry ID internally.
-func (c *Client) RemoveFromPlaylist(ctx context.Context, playlistID string, itemID string) error {
-	container, err := c.getContainer(ctx, fmt.Sprintf("/playlists/%s/items", playlistID), nil)
-	if err != nil {
-		return err
-	}
-
-	var entryID int
-	found := false
-	for _, m := range container.Metadata {
-		if m.RatingKey == itemID && m.PlaylistItemID > 0 {
-			entryID = m.PlaylistItemID
-			found = true
-			break
+// plexHeaders returns the header hook shared by API and plex.tv auth clients.
+func plexHeaders(clientID, token string) func(http.Header) {
+	return func(h http.Header) {
+		if token != "" {
+			h.Set("X-Plex-Token", token)
 		}
+		h.Set("X-Plex-Client-Identifier", clientID)
+		h.Set("X-Plex-Product", "Kino")
+		h.Set("X-Plex-Version", "1.0")
+		h.Set("User-Agent", userAgent)
 	}
-	if !found {
-		return fmt.Errorf("item %s not found in playlist %s", itemID, playlistID)
-	}
-
-	deletePath := fmt.Sprintf("/playlists/%s/items/%d", playlistID, entryID)
-	if _, err := c.send(ctx, http.MethodDelete, deletePath, nil); err != nil {
-		return fmt.Errorf("failed to remove item from playlist: %w", err)
-	}
-	return nil
 }
 
-// DeletePlaylist deletes a playlist
-func (c *Client) DeletePlaylist(ctx context.Context, playlistID string) error {
-	path := fmt.Sprintf("/playlists/%s", playlistID)
-	if _, err := c.send(ctx, http.MethodDelete, path, nil); err != nil {
-		return fmt.Errorf("failed to delete playlist: %w", err)
+// get performs an idempotent request, retried on transient failures.
+func (c *Client) get(ctx context.Context, path string, query url.Values) ([]byte, error) {
+	return c.api.Do(ctx, mediaserver.Request{Method: http.MethodGet, Path: path, Query: query, Retry: true})
+}
+
+// send performs a mutation. It is never retried.
+func (c *Client) send(ctx context.Context, method, path string, query url.Values) ([]byte, error) {
+	return c.api.Do(ctx, mediaserver.Request{Method: method, Path: path, Query: query})
+}
+
+// parseResponse parses a JSON response into mediaContainer.
+func (c *Client) parseResponse(body []byte) (*mediaContainer, error) {
+	var resp apiResponse
+	if err := json.Unmarshal(body, &resp); err != nil {
+		c.logger.Error("JSON parse error", "error", err, "bodyLen", len(body))
+		return nil, fmt.Errorf("failed to parse response: %w", err)
 	}
-	return nil
+	return &resp.MediaContainer, nil
+}
+
+// getContainer fetches a Plex JSON endpoint and returns its MediaContainer.
+func (c *Client) getContainer(ctx context.Context, path string, query url.Values) (*mediaContainer, error) {
+	body, err := c.get(ctx, path, query)
+	if err != nil {
+		return nil, err
+	}
+	return c.parseResponse(body)
+}
+
+func (c *Client) getLibraryPage(ctx context.Context, libID string, offset, limit int) ([]metadataItem, int, error) {
+	query := url.Values{}
+	query.Set("X-Plex-Container-Start", strconv.Itoa(offset))
+	if limit > 0 {
+		query.Set("X-Plex-Container-Size", strconv.Itoa(limit))
+	}
+	container, err := c.getContainer(ctx, fmt.Sprintf("/library/sections/%s/all", libID), query)
+	if err != nil {
+		return nil, 0, err
+	}
+	totalSize := container.TotalSize
+	if totalSize == 0 {
+		totalSize = container.Size // Fallback if TotalSize not provided
+	}
+	return container.Metadata, totalSize, nil
 }

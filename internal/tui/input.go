@@ -120,6 +120,17 @@ func (m *Model) openSearch() tea.Cmd {
 	return cmd
 }
 
+// refreshSearch updates global search results synchronously from the in-memory
+// index for the current query.
+func (m *Model) refreshSearch() {
+	query := m.searchModal.query()
+	if query == "" {
+		m.searchModal.setResults(nil)
+		return
+	}
+	m.searchModal.setResults(m.searchIndex.Search(query, m.libraries))
+}
+
 func (m *Model) handleSort() tea.Cmd {
 	top := m.topColumn()
 	if top == nil {
@@ -262,10 +273,6 @@ func (m *Model) handleNewPlaylist() tea.Cmd {
 	return m.inputModal.open("New Playlist")
 }
 
-// ----------------------------------------------------------------------------
-// Modal input handlers
-// ----------------------------------------------------------------------------
-
 func (m *Model) handleSearchInput(msg tea.KeyMsg) tea.Cmd {
 	cmd, res := m.searchModal.update(msg)
 	switch res {
@@ -299,7 +306,7 @@ func (m *Model) handleSortModalInput(msg tea.KeyMsg) tea.Cmd {
 func (m *Model) handlePlaylistModalInput(msg tea.KeyMsg) tea.Cmd {
 	if m.playlistModal.loading {
 		if msg.String() == "esc" {
-			m.cancelPendingModal()
+			m.cancelMembershipLoad()
 		}
 		return nil
 	}

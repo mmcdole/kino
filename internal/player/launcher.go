@@ -20,21 +20,17 @@ type launcher struct {
 	logger   *slog.Logger
 }
 
-// tokenParamRe matches credential query parameters in stream URLs.
-var tokenParamRe = regexp.MustCompile(`(?i)([?&](?:api_key|apikey|X-Plex-Token)=)[^&\s"']+`)
+// launchSpec is what one launch opens.
+type launchSpec struct {
+	url    string
+	offset time.Duration
+	ipc    string // unix socket for the player to listen on, when it can
+}
 
-// playPathRe matches the play ID in a Kivo media URL, which is its credential.
-var playPathRe = regexp.MustCompile(`(/plays/)[^/\s"']+`)
-
-// redactTokens masks credentials in stream URLs before anything containing
-// one reaches the log file.
-func redactTokens(args []string) []string {
-	out := make([]string, len(args))
-	for i, a := range args {
-		a = tokenParamRe.ReplaceAllString(a, "${1}REDACTED")
-		out[i] = playPathRe.ReplaceAllString(a, "${1}REDACTED")
-	}
-	return out
+// playerProcess tracks a launched player when the OS exposes its process.
+type playerProcess struct {
+	cmd *exec.Cmd // nil when the player's lifetime can't be followed (e.g. macOS open -a)
+	ipc bool      // whether the player was told to listen on the spec's socket
 }
 
 func newLauncher(command string, args []string, seekFlag string, logger *slog.Logger) *launcher {
@@ -60,33 +56,6 @@ func (l *launcher) launch(ctx context.Context, url string, startOffset time.Dura
 	return nil
 }
 
-// launchSpec is what one launch opens.
-type launchSpec struct {
-	url    string
-	offset time.Duration
-	ipc    string // unix socket for the player to listen on, when it can
-}
-
-// running is a launched player.
-type running struct {
-	cmd *exec.Cmd // nil when the player's lifetime can't be followed (e.g. macOS open -a)
-	ipc bool      // whether the player was told to listen on the spec's socket
-}
-
-func (r running) wait() bool {
-	if r.cmd == nil {
-		return false
-	}
-	_ = r.cmd.Wait()
-	return true
-}
-
-func (r running) release() {
-	if r.cmd != nil {
-		go func() { _ = r.cmd.Wait() }()
-	}
-}
-
 // playsHLS reports whether the player start would launch can open HLS. An
 // unknown player is assumed to.
 func (l *launcher) playsHLS() bool {
@@ -99,9 +68,9 @@ func (l *launcher) playsHLS() bool {
 }
 
 // start launches the configured or auto-detected player.
-func (l *launcher) start(ctx context.Context, spec launchSpec) (running, error) {
+func (l *launcher) start(ctx context.Context, spec launchSpec) (playerProcess, error) {
 	if err := ctx.Err(); err != nil {
-		return running{}, err
+		return playerProcess{}, err
 	}
 	if l.command != "" {
 		l.logger.Info("using configured player", "command", l.command)
@@ -109,20 +78,20 @@ func (l *launcher) start(ctx context.Context, spec launchSpec) (running, error) 
 	}
 	p, found := detectPlayer()
 	if !found {
-		return running{}, fmt.Errorf("no media player found — install mpv (or vlc), or set player.command in config.yaml")
+		return playerProcess{}, fmt.Errorf("no media player found — install mpv (or vlc), or set player.command in config.yaml")
 	}
 	l.logger.Info("auto-detected player", "binary", p.Definition.Binary, "executable", p.Executable)
 	args, ipc := detectedArgs(p.Definition, p.Executable, spec)
 	return l.startCmd(p.Executable, args, ipc)
 }
 
-func (l *launcher) startCmd(executable string, args []string, ipc bool) (running, error) {
+func (l *launcher) startCmd(executable string, args []string, ipc bool) (playerProcess, error) {
 	l.logger.Debug("executing player", "executable", executable, "args", redactTokens(args))
 	cmd := exec.Command(executable, args...)
 	if err := cmd.Start(); err != nil {
-		return running{}, err
+		return playerProcess{}, err
 	}
-	return running{cmd: cmd, ipc: ipc}, nil
+	return playerProcess{cmd: cmd, ipc: ipc}, nil
 }
 
 func detectedArgs(def playerDef, executable string, spec launchSpec) ([]string, bool) {
@@ -168,7 +137,7 @@ func formatSeekArgs(flag string, offsetSecs int) []string {
 	return strings.Fields(flag)
 }
 
-func (l *launcher) launchConfigured(spec launchSpec) (running, error) {
+func (l *launcher) launchConfigured(spec launchSpec) (playerProcess, error) {
 	def, known := lookupPlayerDef(l.command)
 	// On macOS, fall back to 'open -a' when command is an app bundle name not
 	// on PATH. open exits immediately and does not expose a child process or
@@ -192,7 +161,7 @@ func (l *launcher) launchConfigured(spec launchSpec) (running, error) {
 
 	args, ipc := buildArgs(def, l.command, spec, l.args, seekFlag, known && def.URLBeforeSeek)
 	if useMacOSOpen {
-		return running{}, l.launchMacOSApp(l.command, args)
+		return playerProcess{}, l.launchMacOSApp(l.command, args)
 	}
 	return l.startCmd(l.command, args, ipc)
 }
@@ -242,6 +211,37 @@ func (l *launcher) launchMacOSApp(appName string, playerArgs []string) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	running{cmd: cmd}.release() // open exits at once; the app is not its child
+	playerProcess{cmd: cmd}.release() // open exits at once; the app is not its child
 	return nil
+}
+
+func (r playerProcess) wait() bool {
+	if r.cmd == nil {
+		return false
+	}
+	_ = r.cmd.Wait()
+	return true
+}
+
+func (r playerProcess) release() {
+	if r.cmd != nil {
+		go func() { _ = r.cmd.Wait() }()
+	}
+}
+
+// tokenParamRe matches credential query parameters in stream URLs.
+var tokenParamRe = regexp.MustCompile(`(?i)([?&](?:api_key|apikey|X-Plex-Token)=)[^&\s"']+`)
+
+// playPathRe matches the play ID in a Kivo media URL, which is its credential.
+var playPathRe = regexp.MustCompile(`(/plays/)[^/\s"']+`)
+
+// redactTokens masks credentials in stream URLs before anything containing
+// one reaches the log file.
+func redactTokens(args []string) []string {
+	out := make([]string, len(args))
+	for i, a := range args {
+		a = tokenParamRe.ReplaceAllString(a, "${1}REDACTED")
+		out[i] = playPathRe.ReplaceAllString(a, "${1}REDACTED")
+	}
+	return out
 }

@@ -14,16 +14,6 @@ import (
 // token. Shown persistently (not auto-cleared) since action is required.
 const authFailedStatusMsg = "Session expired or revoked — press L to log out, then run kino to sign in again"
 
-func (m *Model) notifyError(scope string, err error) tea.Cmd {
-	if err == nil || errors.Is(err, context.Canceled) {
-		return nil
-	}
-	if errors.Is(err, media.ErrAuthFailed) {
-		return m.notify(noticeAlert, authFailedStatusMsg)
-	}
-	return m.notify(noticeError, fmt.Sprintf("%s: %v", scope, err))
-}
-
 // noticeKind classifies footer notifications. The kind decides styling and
 // lifetime — call sites never pick durations.
 type noticeKind int
@@ -75,6 +65,16 @@ func (m *Model) notify(kind noticeKind, text string) tea.Cmd {
 	return tea.Tick(duration, func(time.Time) tea.Msg {
 		return clearNoticeMsg{Seq: seq}
 	})
+}
+
+func (m *Model) notifyError(scope string, err error) tea.Cmd {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return nil
+	}
+	if errors.Is(err, media.ErrAuthFailed) {
+		return m.notify(noticeAlert, authFailedStatusMsg)
+	}
+	return m.notify(noticeError, fmt.Sprintf("%s: %v", scope, err))
 }
 
 // clearNotice removes the current notice unconditionally (explicit dismiss).

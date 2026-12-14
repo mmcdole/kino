@@ -122,19 +122,19 @@ func newRig(t *testing.T, ipc bool) (*sessionRig, *session) {
 		ticker:  func(time.Duration) (<-chan time.Time, func()) { return rig.beat, func() {} },
 		now:     func() time.Time { return time.Unix(0, rig.clock.Load()) },
 	}
-	s.start = func(ctx context.Context, spec launchSpec) (running, error) {
+	s.start = func(ctx context.Context, spec launchSpec) (playerProcess, error) {
 		if !ipc {
 			cmd := exec.Command("sleep", "60")
 			if err := cmd.Start(); err != nil {
-				return running{}, err
+				return playerProcess{}, err
 			}
 			t.Cleanup(func() { _ = cmd.Process.Kill() })
 			rig.launches <- &fakeMPV{spec: spec, conn: &procConn{cmd: cmd}}
-			return running{cmd: cmd}, nil
+			return playerProcess{cmd: cmd}, nil
 		}
 		ln, err := net.Listen("unix", spec.ipc)
 		if err != nil {
-			return running{}, err
+			return playerProcess{}, err
 		}
 		m := &fakeMPV{spec: spec, sawObs: make(chan struct{})}
 		go func() {
@@ -151,7 +151,7 @@ func newRig(t *testing.T, ipc bool) (*sessionRig, *session) {
 			close(m.sawObs)
 			rig.launches <- m
 		}()
-		return running{ipc: true}, nil
+		return playerProcess{ipc: true}, nil
 	}
 	return rig, s
 }
@@ -384,7 +384,9 @@ func TestSessionBlindPlayer(t *testing.T) {
 // doesn't hold a stream slot.
 func TestSessionLaunchFailure(t *testing.T) {
 	rig, s := newRig(t, true)
-	s.start = func(context.Context, launchSpec) (running, error) { return running{}, errors.New("no player") }
+	s.start = func(context.Context, launchSpec) (playerProcess, error) {
+		return playerProcess{}, errors.New("no player")
+	}
 	rig.run(s, context.Background(), oneFile("p1"))
 	if err := <-rig.ready; err == nil {
 		t.Fatal("launch failure not reported")

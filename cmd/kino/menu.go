@@ -35,8 +35,8 @@ The launcher is menu.command in the config, or the first found of:
 vicinae dmenu, fuzzel --dmenu, rofi -dmenu, wofi --dmenu, dmenu.
 `
 
-// menuCommands are the launcher-mode subcommands main dispatches here.
-var menuCommands = map[string]bool{"menu": true, "play": true, "url": true, "pick": true}
+// errDismissed is a launcher closed without a pick partway through.
+var errDismissed = errors.New("dismissed")
 
 func runMenuCommand(name string, args []string) error {
 	fs := flag.NewFlagSet("kino "+name, flag.ContinueOnError)
@@ -54,7 +54,7 @@ func runMenuCommand(name string, args []string) error {
 		return err
 	}
 
-	a, err := openApp()
+	a, err := openMenuApp()
 	if err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ func runMenuCommand(name string, args []string) error {
 
 	switch name {
 	case "menu":
-		entries, err := listEntries(ctx, a, *refresh)
+		entries, err := a.menuEntries(ctx, *refresh)
 		if err != nil {
 			return err
 		}
@@ -73,9 +73,9 @@ func runMenuCommand(name string, args []string) error {
 		if err != nil {
 			return err
 		}
-		return choose(ctx, a, line, name == "url", *refresh)
+		return a.playMenuLine(ctx, line, name == "url", *refresh)
 	default: // pick
-		entries, err := listEntries(ctx, a, *refresh)
+		entries, err := a.menuEntries(ctx, *refresh)
 		if err != nil {
 			return err
 		}
@@ -92,12 +92,25 @@ func runMenuCommand(name string, args []string) error {
 		if err != nil || line == "" {
 			return err // an empty pick is a dismissed launcher
 		}
-		err = chooseFrom(ctx, a, entries, line, asURL, argv)
+		err = a.playMenuEntry(ctx, entries, line, asURL, argv)
 		if errors.Is(err, errDismissed) {
 			return nil
 		}
 		return err
 	}
+}
+
+// openMenuApp loads the config and opens the app for a command that can't run
+// kino's interactive sign-in.
+func openMenuApp() (*app, error) {
+	cfg, logger, err := loadConfig()
+	if err != nil {
+		return nil, err
+	}
+	if !cfg.IsConfigured() {
+		return nil, fmt.Errorf("not signed in: run kino once to set up a server")
+	}
+	return newApp(cfg, logger)
 }
 
 // lineArg is the chosen line from the arguments, or else from stdin.
@@ -126,10 +139,10 @@ func writeLabels(w io.Writer, entries []menu.Entry) error {
 	return err
 }
 
-// listEntries builds the menu from the cache, so a launcher opens at once.
+// menuEntries builds the menu from the cache, so a launcher opens at once.
 // Only what was never cached, or everything with refresh, comes from the
 // server; kino's own browsing keeps the cache current.
-func listEntries(ctx context.Context, a *app, refresh bool) ([]menu.Entry, error) {
+func (a *app) menuEntries(ctx context.Context, refresh bool) ([]menu.Entry, error) {
 	libs, err := a.libraries(ctx, refresh)
 	if err != nil {
 		return nil, fmt.Errorf("loading libraries: %w", err)
@@ -163,25 +176,21 @@ func (a *app) libraryItems(ctx context.Context, lib media.Library, refresh bool)
 	return a.catalog.LibraryItems(ctx, lib, refresh)
 }
 
-func choose(ctx context.Context, a *app, line string, asURL, refresh bool) error {
-	entries, err := listEntries(ctx, a, refresh)
+func (a *app) playMenuLine(ctx context.Context, line string, asURL, refresh bool) error {
+	entries, err := a.menuEntries(ctx, refresh)
 	if err != nil {
 		return err
 	}
-	return chooseFrom(ctx, a, entries, line, asURL, nil)
+	return a.playMenuEntry(ctx, entries, line, asURL, nil)
 }
 
-// errDismissed is a launcher closed without a pick partway through.
-var errDismissed = errors.New("dismissed")
-
-// chooseFrom plays, or prints the stream of, the entry line names. With a
-// launcher, a show opens its episodes in it; without one it plays the next.
-func chooseFrom(ctx context.Context, a *app, entries []menu.Entry, line string, asURL bool, launcher []string) error {
+// playMenuEntry resolves a label and plays the item or prints its stream URL.
+func (a *app) playMenuEntry(ctx context.Context, entries []menu.Entry, line string, asURL bool, launcher []string) error {
 	entry, ok := menu.Find(entries, line)
 	if !ok {
 		return fmt.Errorf("%q isn't in the library list; pass a line exactly as 'kino menu' prints it", strings.TrimSpace(line))
 	}
-	item, err := playable(ctx, a, entry, launcher)
+	item, err := a.resolveMenuItem(ctx, entry, launcher)
 	if err != nil {
 		return err
 	}
@@ -197,9 +206,8 @@ func chooseFrom(ctx context.Context, a *app, entries []menu.Entry, line string, 
 	return a.playback.Play(ctx, *item, at)
 }
 
-// playable is the item to play for an entry, with current watch state: the
-// movie itself, or a show's episode picked in the launcher, or its next.
-func playable(ctx context.Context, a *app, entry menu.Entry, launcher []string) (*media.Item, error) {
+// resolveMenuItem refreshes movie progress or picks an episode for a show.
+func (a *app) resolveMenuItem(ctx context.Context, entry menu.Entry, launcher []string) (*media.Item, error) {
 	switch v := entry.Item.(type) {
 	case *media.Item:
 		// The menu came from the cache; the resume point must not. A fetch
@@ -215,7 +223,7 @@ func playable(ctx context.Context, a *app, entry menu.Entry, launcher []string) 
 		}
 		return v, nil
 	case *media.Show:
-		episodes, err := loadEpisodes(ctx, a, v)
+		episodes, err := a.loadEpisodes(ctx, v)
 		if err != nil {
 			return nil, err
 		}
@@ -248,7 +256,7 @@ func playable(ctx context.Context, a *app, entry menu.Entry, launcher []string) 
 }
 
 // loadEpisodes fetches a show's episodes across all seasons with current watch state.
-func loadEpisodes(ctx context.Context, a *app, show *media.Show) ([]*media.Item, error) {
+func (a *app) loadEpisodes(ctx context.Context, show *media.Show) ([]*media.Item, error) {
 	seasons, err := a.catalog.Seasons(ctx, show.ID, true)
 	if err != nil {
 		return nil, fmt.Errorf("loading %s's seasons: %w", show.Title, err)

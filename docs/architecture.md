@@ -1,9 +1,13 @@
 # Application architecture
 
-Start in `cmd/kino/main.go`. It selects the terminal browser, a menu command,
-or a playback session. `newApp` connects the same server client to the catalog
-and player. Each constructor receives only its own settings. The CLI keeps
-the menu command for launcher mode and passes a logout callback to the TUI.
+Start in `cmd/kino/main.go`. After handling the version flags, Kino selects one of three paths.
+
+- `runBrowser` signs in if needed, builds the app, and starts the Bubble Tea model in `internal/tui/model.go`.
+- `runMenuCommand` in `cmd/kino/menu.go` uses the saved login to list, pick, or play media and print stream URLs.
+- `runPlaySession` runs in a child process that tracks playback after the browser exits.
+
+The browser and menu share `newApp` in `cmd/kino/app.go`. It passes one server client from `server.go` to both `catalog.New` and `player.New`. The session child only needs the player and its server client.
+
 The arrows below show runtime calls.
 
 ```mermaid
@@ -19,6 +23,8 @@ flowchart LR
 
 | Task | Start here |
 | --- | --- |
+| Follow a library read | `internal/catalog/backend.go` defines the server contract. `catalog.go` checks freshness and `pagination.go` fetches pages from the adapter’s `client.go`. |
+| Trace playlist writes | `internal/catalog/writes.go` updates the cache after calling the server adapter’s `playlists.go`. |
 | Follow a key press | `internal/tui/model.go` dispatches messages to `input.go`. Opening the selection continues in `navigation.go`. |
 | Change sorting | `internal/tui/sort.go` defines fields, defaults, and comparisons. `sort_modal.go` handles the picker. `list_column.go` applies the choice to the visible rows. |
 | Change a menu command | `cmd/kino/menu.go` handles flags, selection, and playback. `internal/menu` formats labels and picks the next episode. |

@@ -11,10 +11,6 @@ import (
 
 const loadingIndicatorDelay = 200 * time.Millisecond
 
-// ----------------------------------------------------------------------------
-// Bubble Tea messages
-// ----------------------------------------------------------------------------
-
 type librariesLoadedMsg struct {
 	loadID uint64
 	libs   []media.Library
@@ -63,7 +59,7 @@ type playbackMsg struct {
 	err        error
 }
 
-type playlistModalDataMsg struct {
+type playlistMembershipsMsg struct {
 	seq         uint64
 	memberships []catalog.PlaylistMembership
 	item        media.ListItem
@@ -74,25 +70,21 @@ type tickMsg struct{}
 type showSpinnerMsg struct{ loadID uint64 }
 type logoutCompleteMsg struct{ err error }
 
-// ----------------------------------------------------------------------------
-// Read & timer commands
-// ----------------------------------------------------------------------------
-
-func fetchLibrariesCmd(cat *catalog.Catalog, ctx context.Context, loadID uint64, force bool) tea.Cmd {
+func fetchLibrariesCmd(ctx context.Context, cat *catalog.Catalog, loadID uint64, force bool) tea.Cmd {
 	return func() tea.Msg {
 		libs, err := cat.Libraries(ctx, force)
 		return librariesLoadedMsg{loadID: loadID, libs: libs, err: err}
 	}
 }
 
-func fetchLibraryItemsCmd(cat *catalog.Catalog, ctx context.Context, lib media.Library, loadID uint64, force bool) tea.Cmd {
+func fetchLibraryItemsCmd(ctx context.Context, cat *catalog.Catalog, lib media.Library, loadID uint64, force bool) tea.Cmd {
 	return func() tea.Msg {
 		items, err := cat.LibraryItems(ctx, lib, force)
 		return libraryLoadedMsg{libID: lib.ID, loadID: loadID, items: items, err: err}
 	}
 }
 
-func fetchColumnCmd(cat *catalog.Catalog, ctx context.Context, kind columnKind, id string, loadID uint64, force bool) tea.Cmd {
+func fetchColumnCmd(ctx context.Context, cat *catalog.Catalog, kind columnKind, id string, loadID uint64, force bool) tea.Cmd {
 	return func() tea.Msg {
 		var (
 			items []media.ListItem
@@ -112,7 +104,7 @@ func fetchColumnCmd(cat *catalog.Catalog, ctx context.Context, kind columnKind, 
 	}
 }
 
-func fetchPlaylistsCmd(cat *catalog.Catalog, ctx context.Context, loadID uint64, force bool) tea.Cmd {
+func fetchPlaylistsCmd(ctx context.Context, cat *catalog.Catalog, loadID uint64, force bool) tea.Cmd {
 	return func() tea.Msg {
 		items, err := cat.Playlists(ctx, force)
 		return playlistsLoadedMsg{loadID: loadID, items: items, err: err}
@@ -137,10 +129,6 @@ func logoutCmd(logout func() error) tea.Cmd {
 		return logoutCompleteMsg{err: logout()}
 	}
 }
-
-// ----------------------------------------------------------------------------
-// Mutation & playback starters
-// ----------------------------------------------------------------------------
 
 func (m *Model) beginSetWatched(item media.Item, played bool) tea.Cmd {
 	key := "watch:" + item.ID
@@ -218,16 +206,16 @@ func (m *Model) beginPlayback(item media.Item, at time.Duration) tea.Cmd {
 }
 
 func (m *Model) loadPlaylistMemberships(item media.ListItem) tea.Cmd {
-	if m.cancelModal != nil {
-		m.cancelModal()
+	if m.cancelMemberships != nil {
+		m.cancelMemberships()
 	}
-	m.modalSeq++
-	seq := m.modalSeq
+	m.membershipSeq++
+	seq := m.membershipSeq
 	ctx, cancel := context.WithCancel(m.ctx)
-	m.cancelModal = cancel
+	m.cancelMemberships = cancel
 	cat := m.catalog
 	return func() tea.Msg {
 		memberships, err := cat.PlaylistMemberships(ctx, item.GetID())
-		return playlistModalDataMsg{seq: seq, memberships: memberships, item: item, err: err}
+		return playlistMembershipsMsg{seq: seq, memberships: memberships, item: item, err: err}
 	}
 }

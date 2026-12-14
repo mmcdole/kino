@@ -12,17 +12,14 @@ import (
 	"syscall"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/mmcdole/kino/internal/catalog"
-	"github.com/mmcdole/kino/internal/config"
 	"github.com/mmcdole/kino/internal/player"
 	"github.com/mmcdole/kino/internal/tui"
 )
 
-// Version is set at build time via -ldflags
+// Version is set at build time via -ldflags.
 var Version = "dev"
 
 func main() {
-	// Handle version flag
 	var showVersion bool
 	flag.BoolVar(&showVersion, "v", false, "print version")
 	flag.BoolVar(&showVersion, "version", false, "print version")
@@ -33,42 +30,26 @@ func main() {
 		return
 	}
 
-	if name := flag.Arg(0); menuCommands[name] {
+	switch name := flag.Arg(0); name {
+	case "menu", "play", "url", "pick":
 		if err := runMenuCommand(name, flag.Args()[1:]); err != nil {
-			reportError(err)
+			reportMenuError(err)
 			os.Exit(1)
 		}
-		return
-	}
-
-	if flag.Arg(0) == player.SessionCommand {
+	case player.SessionCommand:
 		if err := runPlaySession(); err != nil {
 			slog.Error("play session failed", "error", err)
 			os.Exit(1)
 		}
-		return
-	}
-
-	if err := run(); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
+	default:
+		if err := runBrowser(); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
 	}
 }
 
-func loadConfig() (*config.Config, *slog.Logger, error) {
-	cfg, err := config.Load()
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to load config: %w", err)
-	}
-	logger, err := openLogger(cfg.Logging)
-	if err != nil {
-		logger = slog.New(slog.DiscardHandler)
-	}
-	slog.SetDefault(logger)
-	return cfg, logger, nil
-}
-
-func run() error {
+func runBrowser() error {
 	cfg, logger, err := loadConfig()
 	if err != nil {
 		return err
@@ -76,13 +57,10 @@ func run() error {
 
 	logger.Info("starting kino", "version", Version)
 
-	// Check if configured
 	if !cfg.IsConfigured() {
-		if err := runSetupFlow(cfg, logger); err != nil {
+		if err := runSetup(cfg, logger); err != nil {
 			return err
 		}
-		// Fall through into normal startup with the fresh credentials —
-		// no need to make the user run kino a second time
 	}
 
 	a, err := newApp(cfg, logger)
@@ -114,47 +92,6 @@ func run() error {
 	}
 	logger.Info("shutting down")
 	return nil
-}
-
-// app holds the catalog, player, and optional launcher command.
-type app struct {
-	catalog     *catalog.Catalog
-	playback    *player.Player
-	menuCommand []string
-}
-
-func playerOptions(cfg config.PlayerConfig) player.Options {
-	return player.Options{
-		Command:  cfg.Command,
-		Args:     cfg.Args,
-		SeekFlag: cfg.StartFlag,
-	}
-}
-
-// newApp connects the configured server to the catalog and player.
-func newApp(cfg *config.Config, logger *slog.Logger) (*app, error) {
-	client, err := newServer(cfg.Server, logger)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create media client: %w", err)
-	}
-	return &app{
-		menuCommand: cfg.Menu.Command,
-		catalog:     catalog.New(client, catalog.CacheDir(cfg.Server.URL, cfg.Server.UserID)),
-		playback:    player.New(playerOptions(cfg.Player), client, logger),
-	}, nil
-}
-
-// openApp loads the config and opens the app for a command that can't run
-// kino's interactive sign-in.
-func openApp() (*app, error) {
-	cfg, logger, err := loadConfig()
-	if err != nil {
-		return nil, err
-	}
-	if !cfg.IsConfigured() {
-		return nil, fmt.Errorf("not signed in: run kino once to set up a server")
-	}
-	return newApp(cfg, logger)
 }
 
 // runPlaySession follows one play the TUI started, from the player's launch

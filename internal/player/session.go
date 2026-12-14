@@ -35,7 +35,7 @@ const (
 // frame, and a stop with the last position.
 type session struct {
 	tracker Tracker
-	start   func(context.Context, launchSpec) (running, error)
+	start   func(context.Context, launchSpec) (playerProcess, error)
 	logger  *slog.Logger
 	ipcDir  string
 	ticker  func(time.Duration) (<-chan time.Time, func())
@@ -127,7 +127,7 @@ func (s *session) run(ctx context.Context, stream media.Stream, ready func(error
 
 // follow reports on a launched player until it exits, calling playing once
 // it has a position.
-func (s *session) follow(ctx context.Context, stream media.Stream, p running, sock string, playing func()) outcome {
+func (s *session) follow(ctx context.Context, stream media.Stream, p playerProcess, sock string, playing func()) outcome {
 	if !p.ipc {
 		playing()
 		return s.followBlind(ctx, stream, p)
@@ -230,7 +230,7 @@ func (s *session) follow(ctx context.Context, stream media.Stream, p running, so
 
 // followBlind keeps a play alive for a player that can't say where it is. Its
 // heartbeats repeat the start, so the resume point stays where it was.
-func (s *session) followBlind(ctx context.Context, stream media.Stream, p running) outcome {
+func (s *session) followBlind(ctx context.Context, stream media.Stream, p playerProcess) outcome {
 	out := outcome{position: stream.Start}
 	if p.cmd == nil {
 		s.logger.Info("player's lifetime can't be followed; the play ends on its own once it stops fetching")

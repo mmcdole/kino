@@ -25,8 +25,8 @@ var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "�
 // clearSpinnerLine clears the spinner line from the terminal
 const clearSpinnerLine = "\r                                    \r"
 
-// runSetupFlow handles the initial setup when not configured
-func runSetupFlow(cfg *config.Config, logger *slog.Logger) error {
+// runSetup signs in to a server and saves the credentials.
+func runSetup(cfg *config.Config, logger *slog.Logger) error {
 	fmt.Println()
 	fmt.Println("Welcome to Kino!")
 	fmt.Println()
