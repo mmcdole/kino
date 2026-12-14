@@ -63,7 +63,7 @@ func (ix *Index) Search(query string, libraries []media.Library) []Result {
 	}
 	type hit struct {
 		entry *Entry
-		match Match
+		match
 	}
 	var hits []hit
 	scanIdx := 0
@@ -81,7 +81,7 @@ func (ix *Index) Search(query string, libraries []media.Library) []Result {
 	})
 	results := make([]Result, len(hits))
 	for i, h := range hits {
-		results[i] = Result{Entry: *h.entry, MatchedIndexes: h.match.MatchedIndexes}
+		results[i] = Result{Entry: *h.entry, MatchedIndexes: h.positions}
 	}
 	return results
 }

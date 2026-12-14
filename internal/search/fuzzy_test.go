@@ -19,21 +19,21 @@ func TestMatchTitlesQualityAndUTF8(t *testing.T) {
 
 	t.Run("word order independent", func(t *testing.T) {
 		got := MatchTitles("robot mr", titles)
-		if len(got) == 0 || titles[got[0].Index] != "Mr. Robot" {
+		if len(got) == 0 || titles[got[0]] != "Mr. Robot" {
 			t.Fatalf("got %+v, want Mr. Robot", got)
 		}
 	})
 
 	t.Run("typo tolerance", func(t *testing.T) {
 		got := MatchTitles("incpetion", titles)
-		if len(got) == 0 || titles[got[0].Index] != "Inception" {
+		if len(got) == 0 || titles[got[0]] != "Inception" {
 			t.Fatalf("got %+v, want Inception", got)
 		}
 	})
 
 	t.Run("subsequence fallback", func(t *testing.T) {
 		got := MatchTitles("mrrbt", titles)
-		if len(got) == 0 || titles[got[0].Index] != "Mr. Robot" {
+		if len(got) == 0 || titles[got[0]] != "Mr. Robot" {
 			t.Fatalf("got %+v, want Mr. Robot", got)
 		}
 	})
@@ -41,12 +41,18 @@ func TestMatchTitlesQualityAndUTF8(t *testing.T) {
 	t.Run("UTF-8 substring highlights use rune offsets", func(t *testing.T) {
 		// "Amélie" runes: 0:A, 1:m, 2:é (2 bytes!), 3:l, 4:i, 5:e
 		got := MatchTitles("lie", titles)
-		if len(got) != 1 || titles[got[0].Index] != "Amélie" {
+		if len(got) != 1 || titles[got[0]] != "Amélie" {
 			t.Fatalf("got %+v, want Amélie", got)
 		}
+		ix := NewIndex()
+		ix.ReplaceLibrary("films", []media.ListItem{&media.Item{Title: "Amélie"}})
+		results := ix.Search("lie", []media.Library{{ID: "films"}})
+		if len(results) != 1 {
+			t.Fatalf("expected one global result, got %v", results)
+		}
 		want := []int{3, 4, 5}
-		if !slices.Equal(got[0].MatchedIndexes, want) {
-			t.Fatalf("MatchedIndexes = %v, want %v", got[0].MatchedIndexes, want)
+		if !slices.Equal(results[0].MatchedIndexes, want) {
+			t.Fatalf("MatchedIndexes = %v, want %v", results[0].MatchedIndexes, want)
 		}
 	})
 }

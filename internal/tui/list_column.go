@@ -292,10 +292,9 @@ func (c *listColumn) rebuild() {
 	for i, idx := range order {
 		titles[i] = displayTitle(c.items[idx])
 	}
-	matches := search.MatchTitles(c.query, titles)
-	c.visible = make([]int, len(matches))
-	for i, match := range matches {
-		c.visible[i] = order[match.Index]
+	c.visible = search.MatchTitles(c.query, titles)
+	for i, idx := range c.visible {
+		c.visible[i] = order[idx]
 	}
 }
 

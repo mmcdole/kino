@@ -8,12 +8,12 @@ import (
 	"unicode/utf8"
 )
 
-// Match is one title matched by MatchTitles, ordered best-first.
-type Match struct {
-	Index          int
-	score          int
-	runeLen        int
-	MatchedIndexes []int // rune positions in the title for highlighting
+// match carries the ranking and highlight positions for one title.
+type match struct {
+	index     int
+	score     int
+	runeLen   int
+	positions []int // rune positions in the title for highlighting
 }
 
 type token struct {
@@ -39,28 +39,31 @@ func prepareTitle(title string) preparedTitle {
 	}
 }
 
-// MatchTitles matches query against raw titles (e.g., in-column filtering),
-// returning results sorted best-first.
-func MatchTitles(query string, titles []string) []Match {
+// MatchTitles returns the indexes of matching titles, best match first.
+func MatchTitles(query string, titles []string) []int {
 	q := prepareQuery(query)
 	if len(q.tokens) == 0 {
 		return nil
 	}
-	var matches []Match
+	var matches []match
 	for i, title := range titles {
 		if m, ok := matchPrepared(prepareTitle(title), q, i); ok {
 			matches = append(matches, m)
 		}
 	}
 	slices.SortFunc(matches, compareMatches)
-	return matches
+	indexes := make([]int, len(matches))
+	for i, m := range matches {
+		indexes[i] = m.index
+	}
+	return indexes
 }
 
-func compareMatches(a, b Match) int {
+func compareMatches(a, b match) int {
 	return cmp.Or(
 		cmp.Compare(a.score, b.score),
 		cmp.Compare(a.runeLen, b.runeLen),
-		cmp.Compare(a.Index, b.Index),
+		cmp.Compare(a.index, b.index),
 	)
 }
 
@@ -110,12 +113,12 @@ func tokenizeRunes(runes []rune) []token {
 
 // matchPrepared tries word-level AND matching (order-independent, typo-tolerant)
 // and falls back to rune subsequence matching (e.g. "mrrbt" -> "Mr. Robot").
-func matchPrepared(pt preparedTitle, q preparedQuery, index int) (Match, bool) {
+func matchPrepared(pt preparedTitle, q preparedQuery, index int) (match, bool) {
 	idxs, score, ok := matchByTokens(pt, q.tokens)
 	if !ok {
 		idxs, score, ok = matchSubsequence(q.subseq, pt.runes)
 	}
-	return Match{Index: index, runeLen: len(pt.runes), score: score, MatchedIndexes: idxs}, ok
+	return match{index: index, runeLen: len(pt.runes), score: score, positions: idxs}, ok
 }
 
 func matchByTokens(pt preparedTitle, queryTokens []token) ([]int, int, bool) {

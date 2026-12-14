@@ -103,6 +103,16 @@ func TestReplaceItemsFallbackClampedIndex(t *testing.T) {
 	}
 }
 
+func TestFilterUsesSortedRowOrder(t *testing.T) {
+	c := newListColumn("Movies", columnConfig{})
+	c.replaceItems(testMovies("Go aa", "Other", "Go bb"))
+	c.applySort(sortTitle, sortDesc)
+	c.setFilter("go")
+	if len(c.visible) != 2 || c.visible[0] != 2 || c.visible[1] != 0 {
+		t.Fatalf("visible rows = %v, want [2 0]", c.visible)
+	}
+}
+
 func TestReplaceItemsPreservesSort(t *testing.T) {
 	c := newListColumn("Movies", columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle})
 	c.setSize(40, 20)
