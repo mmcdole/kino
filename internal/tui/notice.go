@@ -39,7 +39,6 @@ const (
 type notice struct {
 	Text string
 	Kind noticeKind
-	Seq  int
 }
 
 const (
@@ -62,7 +61,7 @@ func (m *Model) notify(kind noticeKind, text string) tea.Cmd {
 	}
 
 	m.noticeSeq++
-	m.notice = notice{Text: text, Kind: kind, Seq: m.noticeSeq}
+	m.notice = notice{Text: text, Kind: kind}
 
 	if kind == noticeAlert {
 		return nil
@@ -85,7 +84,7 @@ func (m *Model) clearNotice() {
 
 // expireNotice clears the notice only if seq still identifies it.
 func (m *Model) expireNotice(seq int) {
-	if m.notice.Seq == seq {
+	if m.noticeSeq == seq {
 		m.clearNotice()
 	}
 }

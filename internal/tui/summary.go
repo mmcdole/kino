@@ -24,7 +24,7 @@ type summaryMsg struct {
 	err  error
 }
 
-func (m *Model) missingSummary(item media.ListItem) string {
+func (i inspector) missingSummary(item media.ListItem) string {
 	var id, text string
 	switch v := item.(type) {
 	case *media.Item:
@@ -37,37 +37,17 @@ func (m *Model) missingSummary(item media.ListItem) string {
 	if text != "" {
 		return ""
 	}
-	if _, asked := m.summaries[id]; asked {
+	if _, asked := i.summaries[id]; asked {
 		return ""
 	}
 	return id
-}
-
-// withSummary returns item with its fetched synopsis, leaving the column's
-// value alone.
-func (m *Model) withSummary(item media.ListItem) media.ListItem {
-	switch v := item.(type) {
-	case *media.Item:
-		if text := m.summaries[v.ID]; v.Summary == "" && text != "" {
-			c := *v
-			c.Summary = text
-			return &c
-		}
-	case *media.Show:
-		if text := m.summaries[v.ID]; v.Summary == "" && text != "" {
-			c := *v
-			c.Summary = text
-			return &c
-		}
-	}
-	return item
 }
 
 func (m *Model) wantSummary() tea.Cmd {
 	id := ""
 	if m.catalog.FetchesSummaries() && m.showInspector {
 		if col := m.topColumn(); col != nil {
-			id = m.missingSummary(col.selectedItem())
+			id = m.inspector.missingSummary(col.selectedItem())
 		}
 	}
 	if id == m.summaryWanted {
@@ -108,6 +88,6 @@ func (m *Model) finishSummary(msg summaryMsg) {
 		m.cancelSummary = nil
 	}
 	if msg.err == nil {
-		m.summaries[msg.id] = msg.text
+		m.inspector.summaries[msg.id] = msg.text
 	}
 }

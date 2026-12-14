@@ -49,7 +49,7 @@ func (m *Model) View() string {
 
 		// Add inspector if visible
 		if layout.inspectorWidth > 0 {
-			columnViews = append(columnViews, m.inspector.view())
+			columnViews = append(columnViews, m.inspector.view(currentCol.selectedItem()))
 		}
 
 		content = lipgloss.JoinHorizontal(lipgloss.Top, columnViews...)

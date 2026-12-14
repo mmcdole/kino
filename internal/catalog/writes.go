@@ -170,7 +170,7 @@ func (c *Catalog) patchWatchLocked(keys []string, target media.Item, played bool
 	for key, e := range entries {
 		var updated []media.ListItem
 		for i, item := range e.Items {
-			replacement := patchWatchItem(item, target, played, delta)
+			replacement := patchWatchItem(item, &target, played, delta)
 			if replacement == nil {
 				continue
 			}
@@ -220,7 +220,7 @@ func unwatchedDelta(entries map[string]cacheEntry, target media.Item, played boo
 }
 
 // patchWatchItem returns a replacement only for the target or an affected parent.
-func patchWatchItem(item media.ListItem, target media.Item, played bool, delta int) media.ListItem {
+func patchWatchItem(item media.ListItem, target *media.Item, played bool, delta int) media.ListItem {
 	switch v := item.(type) {
 	case *media.Item:
 		if v.ID == target.ID && (v.IsPlayed != played || v.ViewOffset != 0) {

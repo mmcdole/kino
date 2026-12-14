@@ -54,8 +54,8 @@ func TestInspectorFetchesMissingSummary(t *testing.T) {
 		t.Fatalf("wanted = %q", m.summaryWanted)
 	}
 	fire(m, "m1")
-	if len(*asked) != 1 || !strings.Contains(m.inspector.view(), "Synopsis of m1") {
-		t.Fatalf("asked %v; inspector:\n%s", *asked, m.inspector.view())
+	if len(*asked) != 1 || !strings.Contains(m.View(), "Synopsis of m1") {
+		t.Fatalf("asked %v; inspector:\n%s", *asked, m.View())
 	}
 	if movie.Summary != "" {
 		t.Fatal("the column's item was changed")
@@ -66,6 +66,24 @@ func TestInspectorFetchesMissingSummary(t *testing.T) {
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("i")})
 	if m.summaryWanted != "" || len(*asked) != 1 {
 		t.Fatalf("asked again: %v", *asked)
+	}
+}
+
+func TestInspectorPrefersListedShowSummary(t *testing.T) {
+	show := &media.Show{ID: "s1", Title: "Show"}
+	m, _ := summaryModel(t, show)
+	updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("i")})
+	fire(m, "s1")
+	if !strings.Contains(m.View(), "Synopsis of s1") || show.Summary != "" {
+		t.Fatal("expected a fetched synopsis without modifying the show")
+	}
+
+	listed := *show
+	listed.Summary = "Updated synopsis"
+	m.topColumn().replaceItems([]media.ListItem{&listed})
+	updateModel(m, struct{}{})
+	if view := m.View(); !strings.Contains(view, listed.Summary) || strings.Contains(view, "Synopsis of s1") {
+		t.Fatal("a cached synopsis displaced the listing")
 	}
 }
 

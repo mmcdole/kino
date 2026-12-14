@@ -50,7 +50,6 @@ type Model struct {
 	noticeSeq     int
 	confirmDelete *media.Playlist
 
-	summaries     map[string]string // fetched synopses by item ID; "" when none
 	summaryWanted string
 	summarySeq    uint64
 	cancelSummary context.CancelFunc
@@ -67,13 +66,12 @@ func New(ctx context.Context, cat *catalog.Catalog, playback Playback, opts Opti
 		playback:      playback,
 		searchIndex:   search.NewIndex(),
 		opts:          opts,
-		inspector:     inspector{libraryStatus: statuses},
+		inspector:     inspector{libraryStatus: statuses, summaries: make(map[string]string)},
 		searchModal:   newSearchModal(),
 		playlistModal: newPlaylistModal(),
 		inputModal:    newInputModal(),
 		libraryStatus: statuses,
 		pending:       make(map[string]bool),
-		summaries:     make(map[string]string),
 	}
 
 	root := newListColumn("Libraries", columnConfig{})
@@ -99,7 +97,6 @@ func (m *Model) Init() tea.Cmd {
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
-	m.updateInspector()
 	cmd = tea.Batch(cmd, m.wantSummary())
 	if !m.ticking && m.animating() {
 		m.ticking = true
@@ -247,14 +244,6 @@ func (m *Model) handlePlayback(msg playbackMsg) tea.Cmd {
 		return m.notifyError("Starting playback", msg.err)
 	}
 	return m.notify(noticeSuccess, "Launched: "+msg.title)
-}
-
-func (m *Model) updateInspector() {
-	if col := m.topColumn(); col != nil {
-		m.inspector.item = m.withSummary(col.selectedItem())
-	} else {
-		m.inspector.item = nil
-	}
 }
 
 // Playback opens a media item in an external player starting at offset at.

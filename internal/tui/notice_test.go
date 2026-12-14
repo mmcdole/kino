@@ -28,7 +28,8 @@ func TestStaleTimerCannotClearNewerNotice(t *testing.T) {
 	m := &Model{}
 
 	m.notify(noticeInfo, "first")
-	firstSeq := m.notice.Seq
+	firstSeq := m.noticeSeq
+	m.clearNotice()
 
 	m.notify(noticeSuccess, "second")
 
@@ -37,7 +38,7 @@ func TestStaleTimerCannotClearNewerNotice(t *testing.T) {
 		t.Fatalf("stale timer cleared newer notice: %+v", m.notice)
 	}
 
-	m.expireNotice(m.notice.Seq) // the right timer clears it
+	m.expireNotice(m.noticeSeq) // the right timer clears it
 	if m.notice.Text != "" {
 		t.Fatalf("matching timer failed to clear: %+v", m.notice)
 	}

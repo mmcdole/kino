@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -17,7 +18,7 @@ type inspectorContent struct {
 
 // inspector displays detailed metadata for the selected item.
 type inspector struct {
-	item          media.ListItem
+	summaries     map[string]string // fetched synopses by ID, empty when none
 	width         int
 	height        int
 	maxVisible    int
@@ -33,12 +34,12 @@ func (i *inspector) setSize(width, height int) {
 }
 
 // view renders the component.
-func (i *inspector) view() string {
+func (i *inspector) view(item media.ListItem) string {
 	style := inactiveBorder
 
 	// Border takes 2 chars (1 each side), leave 1 char safety margin.
 	contentWidth := max(10, i.width-3)
-	content := i.renderInspector(contentWidth)
+	content := i.renderInspector(item, contentWidth)
 
 	// Title line (styled, matching other columns).
 	titleLine := accentStyle.Render(truncate("Info", contentWidth))
@@ -84,12 +85,12 @@ func (i *inspector) view() string {
 }
 
 // renderInspector renders the inspector panel content as three zones
-func (i inspector) renderInspector(width int) inspectorContent {
-	switch v := i.item.(type) {
+func (i inspector) renderInspector(item media.ListItem, width int) inspectorContent {
+	switch v := item.(type) {
 	case *media.Item:
 		return inspectorContent{
 			header: renderMediaHeader(*v, width),
-			body:   renderSummary(v.Summary, width),
+			body:   i.renderSummary(v.ID, v.Summary, width),
 			footer: renderMediaFooter(*v, width),
 		}
 	case *media.Show:
@@ -117,7 +118,8 @@ func renderRating(rating float64) string {
 	}
 }
 
-func renderSummary(summary string, width int) string {
+func (i inspector) renderSummary(id, summary string, width int) string {
+	summary = cmp.Or(summary, i.summaries[id])
 	if summary == "" {
 		return ""
 	}
@@ -297,7 +299,7 @@ func (i inspector) renderShowInspector(show media.Show, width int) inspectorCont
 
 	return inspectorContent{
 		header: strings.TrimRight(header.String(), "\n"),
-		body:   renderSummary(show.Summary, width),
+		body:   i.renderSummary(show.ID, show.Summary, width),
 	}
 }
 
