@@ -54,10 +54,10 @@ flowchart LR
   spawn `kino play-session`, which follows mpv-family players over IPC to report
   progress/stop and fall back to transcoding if direct play fails before its
   first frame.
-- **Backend capabilities:** every backend implements playlist operations
-  (`catalog.PlaylistBackend`). Support for shows in playlists (`catalog.ShowPlaylistBackend`),
-  on-demand synopses (`catalog.SummaryBackend`), and play tracking
-  (`player.Tracker`) are optional interfaces checked via type assertion.
+- **Backend capabilities:** every server implements the playlist methods on
+  `catalog.Backend` and reports whether it accepts shows as playlist entries.
+  Only Kivo accepts shows. On-demand synopses (`catalog.SummaryBackend`) and
+  play tracking (`player.Tracker`) remain optional.
 
 ## Caching, freshness, and offline behavior
 

@@ -143,30 +143,30 @@ func (c *Client) Summary(ctx context.Context, itemID string) (string, error) {
 }
 
 // LibraryItems returns a page of items from a movies or shows library.
-func (c *Client) LibraryItems(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error) {
-	switch libType {
+func (c *Client) LibraryItems(ctx context.Context, lib media.Library, offset, limit int) ([]media.ListItem, int, error) {
+	switch lib.Type {
 	case media.LibraryMovie:
-		works, total, err := c.browse(ctx, libID, []string{"movie"}, offset, limit)
+		works, total, err := c.browse(ctx, lib.ID, []string{"movie"}, offset, limit)
 		if err != nil {
 			return nil, 0, err
 		}
 		items := make([]media.ListItem, 0, len(works))
 		for _, w := range works {
-			items = append(items, mapItem(w, libID))
+			items = append(items, mapItem(w, lib.ID))
 		}
 		return items, total, nil
 	case media.LibraryShow:
-		works, total, err := c.browse(ctx, libID, []string{"series"}, offset, limit)
+		works, total, err := c.browse(ctx, lib.ID, []string{"series"}, offset, limit)
 		if err != nil {
 			return nil, 0, err
 		}
 		shows := make([]media.ListItem, 0, len(works))
 		for _, w := range works {
-			shows = append(shows, mapShow(w, libID))
+			shows = append(shows, mapShow(w, lib.ID))
 		}
 		return shows, total, nil
 	default:
-		return nil, 0, fmt.Errorf("kivo does not support %q libraries", libType)
+		return nil, 0, fmt.Errorf("kivo does not support %q libraries", lib.Type)
 	}
 }
 

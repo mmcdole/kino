@@ -10,29 +10,21 @@ import (
 // Backend describes the server operations consumed by Catalog.
 // Concrete adapters remain independently testable.
 type Backend interface {
-	PlaylistBackend
+	// Browsing and watch status
 	Libraries(ctx context.Context) ([]media.Library, error)
-	LibraryItems(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error)
+	LibraryItems(ctx context.Context, lib media.Library, offset, limit int) ([]media.ListItem, int, error)
 	Seasons(ctx context.Context, showID string) ([]*media.Season, error)
 	Episodes(ctx context.Context, seasonID string) ([]*media.Item, error)
 	SetWatched(ctx context.Context, itemID string, played bool) error
-}
 
-// PlaylistBackend groups the playlist operations required by Backend.
-type PlaylistBackend interface {
+	// Playlists
+	SupportsShowPlaylists() bool
 	Playlists(ctx context.Context) ([]*media.Playlist, error)
 	PlaylistItems(ctx context.Context, playlistID string) ([]media.ListItem, error)
 	CreatePlaylist(ctx context.Context, title, itemID string) error
 	AddToPlaylist(ctx context.Context, playlistID, itemID string) error
 	RemoveFromPlaylist(ctx context.Context, playlistID, itemID string) error
 	DeletePlaylist(ctx context.Context, playlistID string) error
-}
-
-// ShowPlaylistBackend is an optional interface implemented by backends whose
-// playlists can hold TV shows as first-class entries (Kivo), rather than only
-// movies and episodes (Plex, Jellyfin).
-type ShowPlaylistBackend interface {
-	SupportsShowPlaylists() bool
 }
 
 // SummaryBackend is a Backend whose listings leave out synopses, so the

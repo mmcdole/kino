@@ -69,7 +69,7 @@ func TestLibrariesLeaveOutAudiobooks(t *testing.T) {
 func TestBrowseReturnsFirstPageTotalAndZeroOnLaterPages(t *testing.T) {
 	c, fake, _ := testClient(t, map[string]route{"POST /works/query": {200, "movies_page1.json"}})
 	ctx := context.Background()
-	movies, total, err := c.LibraryItems(ctx, movieLib, media.LibraryMovie, 0, 2)
+	movies, total, err := c.LibraryItems(ctx, media.Library{ID: movieLib, Type: media.LibraryMovie}, 0, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestBrowseReturnsFirstPageTotalAndZeroOnLaterPages(t *testing.T) {
 	assertWorkQuery(t, fake.requests()[0], movieLib, "movie", 0, 2)
 
 	fake.routes["POST /works/query"] = route{200, "movies_page2.json"}
-	_, total, err = c.LibraryItems(ctx, movieLib, media.LibraryMovie, 2, 2)
+	_, total, err = c.LibraryItems(ctx, media.Library{ID: movieLib, Type: media.LibraryMovie}, 2, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestBrowseReturnsFirstPageTotalAndZeroOnLaterPages(t *testing.T) {
 // stays zero (unknown) rather than made up.
 func TestShowsCarryUnplayedCountOnly(t *testing.T) {
 	c, fake, _ := testClient(t, map[string]route{"POST /works/query": {200, "shows_page1.json"}})
-	shows, total, err := c.LibraryItems(context.Background(), showLib, media.LibraryShow, 0, 2)
+	shows, total, err := c.LibraryItems(context.Background(), media.Library{ID: showLib, Type: media.LibraryShow}, 0, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -27,10 +27,9 @@ const (
 // Catalog caches media server listings in memory and on disk and keeps the
 // cache consistent across remote writes.
 type Catalog struct {
-	backend       Backend
-	showPlaylists bool           // true when playlists can hold TV shows directly
-	summaries     SummaryBackend // nil when listings already carry synopses
-	disk          *diskCache     // nil in memory-only mode
+	backend   Backend
+	summaries SummaryBackend // nil when listings already carry synopses
+	disk      *diskCache     // nil in memory-only mode
 
 	mu      sync.Mutex // protects entries and disk reads/writes; never held across HTTP
 	entries map[string]cacheEntry
@@ -49,23 +48,18 @@ func New(backend Backend, cacheDir string) *Catalog {
 			slog.Warn("cache unavailable, continuing memory-only", "error", err)
 		}
 	}
-	showPlaylists := false
-	if sp, ok := backend.(ShowPlaylistBackend); ok {
-		showPlaylists = sp.SupportsShowPlaylists()
-	}
 	summaries, _ := backend.(SummaryBackend)
 	return &Catalog{
-		backend:       backend,
-		showPlaylists: showPlaylists,
-		summaries:     summaries,
-		disk:          disk,
-		entries:       make(map[string]cacheEntry),
-		now:           time.Now,
+		backend:   backend,
+		summaries: summaries,
+		disk:      disk,
+		entries:   make(map[string]cacheEntry),
+		now:       time.Now,
 	}
 }
 
 // SupportsShowPlaylists reports whether playlists can hold TV shows directly.
-func (c *Catalog) SupportsShowPlaylists() bool { return c.showPlaylists }
+func (c *Catalog) SupportsShowPlaylists() bool { return c.backend.SupportsShowPlaylists() }
 
 // FetchesSummaries reports whether synopses must be fetched on demand.
 func (c *Catalog) FetchesSummaries() bool { return c.summaries != nil }
@@ -151,9 +145,8 @@ func (c *Catalog) Libraries(ctx context.Context, force bool) ([]media.Library, e
 }
 
 func (c *Catalog) LibraryItems(ctx context.Context, lib media.Library, force bool) ([]media.ListItem, error) {
-	libType := lib.Type
-	if libType == "" {
-		libType = media.LibraryMixed
+	if lib.Type == "" {
+		lib.Type = media.LibraryMixed
 	}
 	key := keyLibrary(lib.ID)
 
@@ -164,7 +157,7 @@ func (c *Catalog) LibraryItems(ctx context.Context, lib media.Library, force boo
 	ctx, cancel := context.WithTimeout(ctx, contentTimeout)
 	defer cancel()
 	items, err := fetchAll(ctx, func(ctx context.Context, offset, limit int) ([]media.ListItem, int, error) {
-		return c.backend.LibraryItems(ctx, lib.ID, libType, offset, limit)
+		return c.backend.LibraryItems(ctx, lib, offset, limit)
 	}, pageSize)
 	if err != nil {
 		return nil, err

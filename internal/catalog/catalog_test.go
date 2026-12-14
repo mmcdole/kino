@@ -12,7 +12,7 @@ import (
 
 type stubBackend struct {
 	libraries     func(context.Context) ([]media.Library, error)
-	items         func(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error)
+	items         func(ctx context.Context, lib media.Library, offset, limit int) ([]media.ListItem, int, error)
 	seasons       func(ctx context.Context, showID string) ([]*media.Season, error)
 	episodes      func(ctx context.Context, seasonID string) ([]*media.Item, error)
 	setWatch      func(ctx context.Context, itemID string, played bool) error
@@ -31,11 +31,11 @@ func (b *stubBackend) Libraries(ctx context.Context) ([]media.Library, error) {
 	return b.libraries(ctx)
 }
 
-func (b *stubBackend) LibraryItems(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error) {
+func (b *stubBackend) LibraryItems(ctx context.Context, lib media.Library, offset, limit int) ([]media.ListItem, int, error) {
 	if b.items == nil {
 		return nil, 0, nil
 	}
-	return b.items(ctx, libID, libType, offset, limit)
+	return b.items(ctx, lib, offset, limit)
 }
 
 func (b *stubBackend) Seasons(ctx context.Context, showID string) ([]*media.Season, error) {
@@ -58,6 +58,8 @@ func (b *stubBackend) SetWatched(ctx context.Context, itemID string, played bool
 	}
 	return b.setWatch(ctx, itemID, played)
 }
+
+func (b *stubBackend) SupportsShowPlaylists() bool { return false }
 
 func (b *stubBackend) Playlists(ctx context.Context) ([]*media.Playlist, error) {
 	if b.playlists == nil {
@@ -173,7 +175,7 @@ func TestLibraryItemsTTLForceAndVersionInvalidation(t *testing.T) {
 	var fetches atomic.Int32
 	serverCount := 2
 	b := &stubBackend{
-		items: func(_ context.Context, _ string, _ media.LibraryType, offset, limit int) ([]media.ListItem, int, error) {
+		items: func(_ context.Context, _ media.Library, offset, limit int) ([]media.ListItem, int, error) {
 			fetches.Add(1)
 			if offset > 0 {
 				return nil, serverCount, nil

@@ -98,7 +98,7 @@ for such a show. If Kivo adds `episodeCount` to the series card, the full
 progress line comes back with no kino change.
 
 Kivo exposes the user's Watchlist (`builtIn`), manual lists, and smart lists
-(`kind == "smart"`) through `catalog.PlaylistBackend`. Lists can hold movies,
+(`kind == "smart"`) through `catalog.Backend`. Lists can hold movies,
 TV shows, and episodes: shows can be drilled into directly from a list and
 added/removed via `Space` or `x`. Smart lists are browseable and deletable,
 rendered with `✦`, excluded from the `Space` membership modal, and refuse

@@ -27,10 +27,10 @@ type stubBackend struct {
 	added      []string
 	removed    []string
 
-	onItems     func(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error)
-	onSetWatch  func(ctx context.Context, itemID string, played bool) error
-	onDeletePl  func(ctx context.Context, id string) error
-	onSummary   func(ctx context.Context, id string) (string, error)
+	onItems    func(ctx context.Context, lib media.Library, offset, limit int) ([]media.ListItem, int, error)
+	onSetWatch func(ctx context.Context, itemID string, played bool) error
+	onDeletePl func(ctx context.Context, id string) error
+	onSummary  func(ctx context.Context, id string) (string, error)
 }
 
 func (b *stubBackend) Libraries(context.Context) ([]media.Library, error) {
@@ -38,15 +38,15 @@ func (b *stubBackend) Libraries(context.Context) ([]media.Library, error) {
 	return b.libraries, nil
 }
 
-func (b *stubBackend) LibraryItems(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error) {
+func (b *stubBackend) LibraryItems(ctx context.Context, lib media.Library, offset, limit int) ([]media.ListItem, int, error) {
 	b.itemCalls.Add(1)
 	if b.onItems != nil {
-		return b.onItems(ctx, libID, libType, offset, limit)
+		return b.onItems(ctx, lib, offset, limit)
 	}
 	if offset > 0 {
-		return nil, len(b.items[libID]), nil
+		return nil, len(b.items[lib.ID]), nil
 	}
-	list := b.items[libID]
+	list := b.items[lib.ID]
 	return list, len(list), nil
 }
 

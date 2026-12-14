@@ -188,15 +188,15 @@ func (c *Client) Libraries(ctx context.Context) ([]media.Library, error) {
 
 // LibraryItems returns one page of items from a library section.
 // If limit == 0, Plex uses its default page size; catalog drives pagination.
-func (c *Client) LibraryItems(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error) {
-	if libType != media.LibraryMovie && libType != media.LibraryShow {
-		return nil, 0, fmt.Errorf("plex does not support %q libraries", libType)
+func (c *Client) LibraryItems(ctx context.Context, lib media.Library, offset, limit int) ([]media.ListItem, int, error) {
+	if lib.Type != media.LibraryMovie && lib.Type != media.LibraryShow {
+		return nil, 0, fmt.Errorf("plex does not support %q libraries", lib.Type)
 	}
-	meta, total, err := c.getLibraryPage(ctx, libID, offset, limit)
+	meta, total, err := c.getLibraryPage(ctx, lib.ID, offset, limit)
 	if err != nil {
 		return nil, 0, err
 	}
-	if libType == media.LibraryShow {
+	if lib.Type == media.LibraryShow {
 		return media.ListItems(mapShows(meta)), total, nil
 	}
 	return media.ListItems(mapMovies(meta)), total, nil
@@ -271,6 +271,8 @@ func (c *Client) SetWatched(ctx context.Context, itemID string, played bool) err
 	}
 	return c.scrobble(ctx, "/:/unscrobble", itemID)
 }
+
+func (c *Client) SupportsShowPlaylists() bool { return false }
 
 // Playlists returns all user playlists.
 func (c *Client) Playlists(ctx context.Context) ([]*media.Playlist, error) {

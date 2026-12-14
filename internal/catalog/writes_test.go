@@ -92,7 +92,7 @@ func TestSetWatchedFailureExpiresCacheAndForcesNextFetch(t *testing.T) {
 	var fetches atomic.Int32
 	b := &stubBackend{
 		setWatch: func(context.Context, string, bool) error { return media.ErrServerOffline },
-		items: func(context.Context, string, media.LibraryType, int, int) ([]media.ListItem, int, error) {
+		items: func(context.Context, media.Library, int, int) ([]media.ListItem, int, error) {
 			fetches.Add(1)
 			return []media.ListItem{&media.Item{ID: "m1", IsPlayed: true}}, 1, nil
 		},

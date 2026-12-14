@@ -94,7 +94,7 @@ func TestOpeningLibraryReusesInFlightSyncWithoutDuplicateFetch(t *testing.T) {
 	release := make(chan struct{})
 	b := &stubBackend{
 		libraries: []media.Library{{ID: "movies", Name: "Movies", Type: media.LibraryMovie}},
-		onItems: func(context.Context, string, media.LibraryType, int, int) ([]media.ListItem, int, error) {
+		onItems: func(context.Context, media.Library, int, int) ([]media.ListItem, int, error) {
 			close(started)
 			<-release
 			return []media.ListItem{&media.Item{ID: "m1", Title: "Dune"}}, 1, nil
@@ -299,7 +299,7 @@ func TestMixedSmartAndBuiltInLists(t *testing.T) {
 		t.Fatalf("smart list item removal should be blocked: removed=%v notice=%+v", b.removed, m.notice)
 	}
 
-	// On backends without SupportsShowPlaylists (Plex/Jellyfin), Space on a show is rejected.
+	// On Plex and Jellyfin, Space on a show is rejected.
 	plexStub := &stubBackend{
 		libraries: []media.Library{{ID: "shows", Name: "TV Shows", Type: media.LibraryShow}},
 		items: map[string][]media.ListItem{

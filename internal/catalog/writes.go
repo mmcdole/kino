@@ -34,24 +34,24 @@ func (c *Catalog) SetWatched(ctx context.Context, item media.Item, played bool) 
 // CreatePlaylist creates a playlist on the server (with optional initial itemID)
 // and expires cached playlist lists.
 func (c *Catalog) CreatePlaylist(ctx context.Context, title, itemID string) error {
-	return c.runPlaylistWrite(ctx, "", func(ctx context.Context, p PlaylistBackend) error {
-		return p.CreatePlaylist(ctx, title, itemID)
+	return c.runPlaylistWrite(ctx, "", func(ctx context.Context) error {
+		return c.backend.CreatePlaylist(ctx, title, itemID)
 	})
 }
 
 // AddToPlaylist adds itemID to playlistID on the server and expires affected
 // playlist caches.
 func (c *Catalog) AddToPlaylist(ctx context.Context, playlistID, itemID string) error {
-	return c.runPlaylistWrite(ctx, playlistID, func(ctx context.Context, p PlaylistBackend) error {
-		return p.AddToPlaylist(ctx, playlistID, itemID)
+	return c.runPlaylistWrite(ctx, playlistID, func(ctx context.Context) error {
+		return c.backend.AddToPlaylist(ctx, playlistID, itemID)
 	})
 }
 
 // RemoveFromPlaylist removes itemID from playlistID on the server and expires
 // affected playlist caches.
 func (c *Catalog) RemoveFromPlaylist(ctx context.Context, playlistID, itemID string) error {
-	return c.runPlaylistWrite(ctx, playlistID, func(ctx context.Context, p PlaylistBackend) error {
-		return p.RemoveFromPlaylist(ctx, playlistID, itemID)
+	return c.runPlaylistWrite(ctx, playlistID, func(ctx context.Context) error {
+		return c.backend.RemoveFromPlaylist(ctx, playlistID, itemID)
 	})
 }
 
@@ -74,11 +74,11 @@ func (c *Catalog) DeletePlaylist(ctx context.Context, playlistID string) error {
 	return err
 }
 
-func (c *Catalog) runPlaylistWrite(ctx context.Context, playlistID string, fn func(context.Context, PlaylistBackend) error) error {
+func (c *Catalog) runPlaylistWrite(ctx context.Context, playlistID string, fn func(context.Context) error) error {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 
-	err := fn(ctx, c.backend)
+	err := fn(ctx)
 
 	keys := []string{keyPlaylists}
 	if playlistID != "" {

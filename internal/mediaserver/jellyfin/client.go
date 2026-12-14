@@ -111,26 +111,26 @@ func (c *Client) Libraries(ctx context.Context) ([]media.Library, error) {
 }
 
 // LibraryItems returns one page of items from a movie, show, or mixed library.
-func (c *Client) LibraryItems(ctx context.Context, libID string, libType media.LibraryType, offset, limit int) ([]media.ListItem, int, error) {
-	switch libType {
+func (c *Client) LibraryItems(ctx context.Context, lib media.Library, offset, limit int) ([]media.ListItem, int, error) {
+	switch lib.Type {
 	case media.LibraryMovie:
-		resp, err := c.getLibraryItems(ctx, libID, "Movie", "Overview,DateCreated,MediaSources,MediaStreams", offset, limit)
+		resp, err := c.getLibraryItems(ctx, lib.ID, "Movie", "Overview,DateCreated,MediaSources,MediaStreams", offset, limit)
 		if err != nil {
 			return nil, 0, err
 		}
-		return media.ListItems(mapMovies(resp.Items, libID)), resp.TotalRecordCount, nil
+		return media.ListItems(mapMovies(resp.Items, lib.ID)), resp.TotalRecordCount, nil
 	case media.LibraryShow:
-		resp, err := c.getLibraryItems(ctx, libID, "Series", "Overview,ChildCount,RecursiveItemCount,DateCreated,DateLastMediaAdded,MediaSources,MediaStreams", offset, limit)
+		resp, err := c.getLibraryItems(ctx, lib.ID, "Series", "Overview,ChildCount,RecursiveItemCount,DateCreated,DateLastMediaAdded,MediaSources,MediaStreams", offset, limit)
 		if err != nil {
 			return nil, 0, err
 		}
-		return media.ListItems(mapShows(resp.Items, libID)), resp.TotalRecordCount, nil
+		return media.ListItems(mapShows(resp.Items, lib.ID)), resp.TotalRecordCount, nil
 	default:
-		resp, err := c.getLibraryItems(ctx, libID, "Movie,Series", "Overview,ChildCount,RecursiveItemCount,DateCreated,DateLastMediaAdded,MediaSources,MediaStreams", offset, limit)
+		resp, err := c.getLibraryItems(ctx, lib.ID, "Movie,Series", "Overview,ChildCount,RecursiveItemCount,DateCreated,DateLastMediaAdded,MediaSources,MediaStreams", offset, limit)
 		if err != nil {
 			return nil, 0, err
 		}
-		return mapLibraryContent(resp.Items, libID), resp.TotalRecordCount, nil
+		return mapLibraryContent(resp.Items, lib.ID), resp.TotalRecordCount, nil
 	}
 }
 
@@ -211,6 +211,8 @@ func (c *Client) SetWatched(ctx context.Context, itemID string, played bool) err
 	}
 	return nil
 }
+
+func (c *Client) SupportsShowPlaylists() bool { return false }
 
 // Playlists returns all user playlists.
 func (c *Client) Playlists(ctx context.Context) ([]*media.Playlist, error) {
