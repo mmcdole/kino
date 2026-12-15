@@ -57,6 +57,44 @@ func TestMatchTitlesQualityAndUTF8(t *testing.T) {
 	})
 }
 
+func TestAccentInsensitiveSearch(t *testing.T) {
+	for _, tc := range []struct {
+		title, query string
+		want         []int
+	}{
+		{"Shōgun", "sho", []int{0, 1, 2}},
+		{"SHŌGUN", "shogun", []int{0, 1, 2, 3, 4, 5}},
+		{"Shogun", "Shōgun", []int{0, 1, 2, 3, 4, 5}},
+		{"Sho\u0304gun", "sho", []int{0, 1, 2, 3}},
+		{"Sho\u0304gun", "gun", []int{4, 5, 6}},
+		{"Shōgun", "sho\u0304gun", []int{0, 1, 2, 3, 4, 5}},
+		{"Sho\u0304gun", "shogun", []int{0, 1, 2, 3, 4, 5, 6}},
+		{"Shōgun", "sgn", []int{0, 3, 5}},
+		{"Amélie", "ame", []int{0, 1, 2}},
+		{"São Tomé", "sao tome", []int{0, 1, 2, 4, 5, 6, 7}},
+	} {
+		t.Run(tc.title+"/"+tc.query, func(t *testing.T) {
+			local := MatchTitles(tc.query, []string{tc.title})
+			if len(local) != 1 || !slices.Equal(local[0].MatchedIndexes, tc.want) {
+				t.Errorf("local = %+v, want %v", local, tc.want)
+			}
+			ix := NewIndex()
+			ix.ReplaceLibrary("tv", []media.ListItem{&media.Show{Title: tc.title}})
+			global := ix.Search(tc.query, []media.Library{{ID: "tv"}})
+			if len(global) != 1 || global[0].Title != tc.title || !slices.Equal(global[0].MatchedIndexes, tc.want) {
+				t.Errorf("global = %+v, want %q at %v", global, tc.title, tc.want)
+			}
+		})
+	}
+}
+
+func TestAccentsDoNotConsumeTypoAllowance(t *testing.T) {
+	got := MatchTitles("shogun", []string{"Shogan", "Shōgun"})
+	if len(got) != 2 || got[0].Index != 1 {
+		t.Fatalf("expected Shōgun before Shogan, got %+v", got)
+	}
+}
+
 func BenchmarkSearch10kTitles(b *testing.B) {
 	ix := NewIndex()
 	items := make([]media.ListItem, 10000)

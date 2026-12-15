@@ -67,7 +67,8 @@ With Kivo, kino reports where you are as you watch, so your resume point follows
 | `q` / `Ctrl+c` | Quit |
 
 Press `?` to see actions for the current selection. The footer shows up to two of them.
-Both `/` and `f` highlight matching characters. While filtering, press Enter to keep
+Both `/` and `f` highlight matching characters. Latin accents are optional, so `shogun` finds `Shōgun`.
+While filtering, press Enter to keep
 the results and browse them. Esc clears the filter.
 
 ### Launcher Mode
