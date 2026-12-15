@@ -1,6 +1,6 @@
 # Kino
 
-![Kino Demo](demo.gif?v=3)
+![Kino browsing movies, filtering for Blade Runner, and finding Shōgun with global search](demo.gif?v=4)
 
 > A fast terminal client for browsing and playing media from [Kivo](https://github.com/kivodev/kivo), Plex and Jellyfin servers
 

@@ -1,93 +1,66 @@
-# VHS Demo for Kino
+# Record against a sample library with Movies first and Shōgun in TV Shows.
 Output demo.gif
+Require kino
+Set Shell "bash"
+Set FontFamily "Menlo"
+Set FontSize 20
+Set Width 1280
+Set Height 720
+Set Padding 16
+Set LineHeight 1.1
+Set Framerate 15
+Set Theme {"background":"#1D1F21","foreground":"#E6E6E6","cursor":"#E5A00D"}
 
-Set FontSize 18
-Set FontFamily "Hack"
-Set Width 1200
-Set Theme "TokyoNight"
-
+# Start and end on the same film for a seamless loop.
+Hide
+Type@5ms "unset NO_COLOR; export CLICOLOR_FORCE=1 COLORTERM=truecolor TERM=xterm-256color"
+Enter
 Type "kino"
 Enter
+Sleep 1s
+Enter
+Sleep 600ms
+Type "i"
+Sleep 300ms
+Show
 Sleep 2s
 
-# Enter Movies Library
-Enter
+# Browse movies and filter the current column.
+Down
 Sleep 1s
-
-# Navigate down through movies
-Type "j"
-Sleep 400ms
-Type "j"
-Sleep 400ms
-Type "j"
-Sleep 400ms
-
-# Show playlist modal
-Space
-Sleep 1s
-Space
-Sleep 500ms
-Escape
-Sleep 500ms
-
-# Toggle inspector
-Type "i"
-Sleep 1.5s
-
-# Navigate more with inspector open
-Type "j"
-Sleep 400ms
-Type "j"
-Sleep 1s
-
-# Filter
+Down
+Sleep 2s
 Type "/"
-Sleep 250ms
-Type "1"
-Sleep 250ms
-Type "3"
-Sleep 250ms
-Enter
-Sleep 500ms
-
-# Navigate filtered results
-Type "j"
-Sleep 400ms
-Type "j"
-Sleep 500ms
-
-# Go back to library column
-Type "h"
-Sleep 800ms
-
-# Navigate to TV
-Type "j"
 Sleep 300ms
-Type "j"
-Sleep 300ms
-Type "j"
-Sleep 500ms
+Type@230ms "blade"
+Sleep 700ms
+Enter
+Sleep 600ms
+Down
+Sleep 1.5s
+Escape
+Sleep 900ms
 
-# Enter TV Shows
-Enter
-Sleep 800ms
-
-# Navigate and drill down
-Type "j"
-Sleep 300ms
-Type "j"
-Sleep 500ms
-Enter
-Sleep 800ms
-Enter
-Sleep 800ms
-Enter
-Sleep 1s
-
-# Global search
+# Search across libraries without typing the macron.
 Type "f"
 Sleep 500ms
-Type "abys"
+Type@250ms "shogun"
+Sleep 1.5s
+Enter
 Sleep 1s
 Enter
+Sleep 1s
+Down@450ms 2
+Sleep 1.6s
+Type "i"
 Sleep 2s
+Type "i"
+Sleep 500ms
+
+# Return to Movies.
+Type "hhh"
+Sleep 700ms
+Up
+Sleep 500ms
+Enter
+Sleep 800ms
