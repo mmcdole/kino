@@ -5,9 +5,33 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mmcdole/kino/internal/media"
 )
+
+func TestScrollingKeepsInspectorWithinWindow(t *testing.T) {
+	m, _ := summaryModel(t,
+		&media.Show{Title: "Short", UnwatchedCount: 1},
+		&media.Show{Title: "Jersey Shore: Family Vacation", Year: 2018, ContentRating: "TV-14", Rating: 7.3, UnwatchedCount: 193},
+		&media.Item{Title: "Long summary", Summary: strings.Repeat("界", 120), VideoCodec: "HEVC", AudioCodec: "TrueHD"},
+	)
+	m.showInspector = true
+	for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 27}, {Width: 64, Height: 10}, {Width: 100, Height: 30}} {
+		updateModel(m, size)
+		for _, row := range []int{0, 1, 2, 1, 0} {
+			m.topColumn().moveTo(row)
+			view := m.View()
+			if w, h := lipgloss.Size(view); w != size.Width || h != size.Height {
+				t.Fatalf("row %d rendered %dx%d, want %dx%d\n%s", row, w, h, size.Width, size.Height, view)
+			}
+			if row == 1 && size.Width == 80 && !strings.Contains(view, "193") {
+				t.Fatal("wrapped episode count is missing")
+			}
+		}
+	}
+}
 
 func TestInspectorDistinguishesUnknownZeroAndRefreshing(t *testing.T) {
 	var i inspector

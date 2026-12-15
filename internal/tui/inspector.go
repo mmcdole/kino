@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/cellbuf"
 	"github.com/mmcdole/kino/internal/media"
 )
 
@@ -21,7 +22,6 @@ type inspector struct {
 	summaries     map[string]string // fetched synopses by ID, empty when none
 	width         int
 	height        int
-	maxVisible    int
 	libraryStatus map[string]*libraryStatus
 }
 
@@ -29,59 +29,34 @@ type inspector struct {
 func (i *inspector) setSize(width, height int) {
 	i.width = width
 	i.height = height
-	// Reserve border, title line, and blank line below title.
-	i.maxVisible = max(1, height-borderHeight-2)
 }
 
-// view renders the component.
+// view measures wrapped rows before adding the border. Lip Gloss treats
+// Height as a minimum, so even one extra row scrolls the whole terminal.
 func (i *inspector) view(item media.ListItem) string {
-	style := inactiveBorder
+	frameW, frameH := inactiveBorder.GetFrameSize()
+	width := max(1, i.width-frameW)
+	height := max(1, i.height-frameH)
+	content := i.renderInspector(item, max(1, width-1))
 
-	// Border takes 2 chars (1 each side), leave 1 char safety margin.
-	contentWidth := max(10, i.width-3)
-	content := i.renderInspector(item, contentWidth)
+	lines := make([]string, height)
+	lines[0] = accentStyle.Render(truncate("Info", width))
+	space := lines[min(2, height):] // leave a blank line after the title
+	headerHeight := copy(space, wrappedLines(content.header, width))
+	space = space[headerHeight:]
 
-	// Title line (styled, matching other columns).
-	titleLine := accentStyle.Render(truncate("Info", contentWidth))
+	footer := wrappedLines(content.footer, width)
+	bodyHeight := max(0, len(space)-len(footer))
+	copy(space[bodyHeight:], footer)
 
-	// Three-zone layout: fixed header, truncated body, bottom-pinned footer.
-	headerLines := splitLines(content.header)
-	footerLines := splitLines(content.footer)
-	bodyLines := splitLines(content.body)
-
-	availableForBody := max(1, i.maxVisible-len(headerLines)-len(footerLines))
-	visibleBody := bodyLines
-	if len(visibleBody) > availableForBody {
-		visibleBody = append([]string(nil), bodyLines[:availableForBody]...)
-		last := visibleBody[availableForBody-1]
-		visibleBody[availableForBody-1] = ansi.Truncate(last, max(1, contentWidth-1), "") + "…"
+	body := wrappedLines(content.body, width)
+	copy(space[:bodyHeight], body)
+	if bodyHeight > 0 && len(body) > bodyHeight {
+		last := bodyHeight - 1
+		space[last] = ansi.Truncate(space[last], width-1, "") + "…"
 	}
 
-	var parts []string
-	parts = append(parts, titleLine, "")
-
-	if len(headerLines) > 0 && content.header != "" {
-		parts = append(parts, strings.Join(headerLines, "\n"))
-	}
-	if len(visibleBody) > 0 {
-		parts = append(parts, strings.Join(visibleBody, "\n"))
-	}
-	for j := len(visibleBody); j < availableForBody; j++ {
-		parts = append(parts, "")
-	}
-	if len(footerLines) > 0 && content.footer != "" {
-		parts = append(parts, strings.Join(footerLines, "\n"))
-	}
-
-	rendered := strings.Join(parts, "\n")
-
-	// Subtract frame (border) size so total rendered size equals i.width x i.height.
-	frameW, frameH := style.GetFrameSize()
-
-	return style.
-		Width(i.width - frameW).
-		Height(i.height - frameH).
-		Render(rendered)
+	return inactiveBorder.Width(width).Render(strings.Join(lines, "\n"))
 }
 
 // renderInspector renders the inspector panel content as three zones
@@ -403,12 +378,11 @@ func (i inspector) renderPlaylistInspector(playlist media.Playlist, width int) s
 	return b.String()
 }
 
-// splitLines splits a string into lines, returning empty slice for empty string
-func splitLines(s string) []string {
+func wrappedLines(s string, width int) []string {
 	if s == "" {
 		return nil
 	}
-	return strings.Split(s, "\n")
+	return strings.Split(cellbuf.Wrap(s, width, ""), "\n")
 }
 
 // renderLibraryStatus shows a library's item count, refresh status, or error.
