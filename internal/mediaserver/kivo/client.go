@@ -124,7 +124,7 @@ func (c *Client) Episodes(ctx context.Context, seasonID string) ([]*media.Item, 
 // SetWatched marks a work played or unplayed (clearing its resume position).
 func (c *Client) SetWatched(ctx context.Context, itemID string, played bool) error {
 	path := "/works/" + url.PathEscape(itemID) + "/user-state"
-	if err := c.send(ctx, http.MethodPatch, path, userStateUpdate{Played: played}, nil); err != nil {
+	if err := c.send(ctx, http.MethodPatch, path, playedUpdate{Played: played}, nil); err != nil {
 		return fmt.Errorf("failed to mark as played=%t: %w", played, err)
 	}
 	return nil
@@ -142,7 +142,7 @@ func (c *Client) Summary(ctx context.Context, itemID string) (string, error) {
 // browse returns one page of a library's top-level works and the reported
 // total (0 on pages where Kivo omits total; the catalog keeps the first total).
 func (c *Client) browse(ctx context.Context, libID string, kinds []string, offset, limit int) ([]work, int, error) {
-	req := workQueryRequest{Query: workQuery{Kinds: kinds}, Library: libID, Offset: offset, Limit: limit}
+	req := workQueryRequest{Query: workQuery{Kinds: kinds}, LibraryID: libID, Offset: offset, Limit: limit}
 	var resp workPage
 	if err := c.doJSON(ctx, http.MethodPost, "/works/query", true, req, &resp); err != nil {
 		return nil, 0, err

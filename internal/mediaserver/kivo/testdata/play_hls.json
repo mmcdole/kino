@@ -8,7 +8,6 @@
     },
     {
       "endMs": 161000,
-      "marker": "intro",
       "startMs": 129000,
       "title": "Intro"
     },
@@ -19,10 +18,13 @@
     },
     {
       "endMs": 2502848,
-      "marker": "credits",
       "startMs": 2437000,
       "title": "End Credits"
     }
+  ],
+  "markers": [
+    {"kind": "intro", "startMs": 129000, "endMs": 161000, "source": "chapter"},
+    {"kind": "credits", "startMs": 2437000, "endMs": 2502848, "source": "chapter"}
   ],
   "delivery": "stream",
   "dialogueBoost": {

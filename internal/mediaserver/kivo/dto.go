@@ -31,10 +31,10 @@ type workPage struct {
 }
 
 type workQueryRequest struct {
-	Query   workQuery `json:"query"`
-	Library string    `json:"library"`
-	Offset  int       `json:"offset"`
-	Limit   int       `json:"limit,omitempty"`
+	Query     workQuery `json:"query"`
+	LibraryID string    `json:"libraryId"`
+	Offset    int       `json:"offset"`
+	Limit     int       `json:"limit,omitempty"`
 }
 
 type workQuery struct {
@@ -83,11 +83,11 @@ type userState struct {
 	PositionMs int64 `json:"positionMs"`
 }
 
-type userStateUpdate struct {
+type playedUpdate struct {
 	Played bool `json:"played"`
 }
 
-type workListList struct {
+type workLists struct {
 	Items []workList `json:"items"`
 }
 
@@ -155,8 +155,8 @@ type playStarted struct {
 	} `json:"parts"`
 }
 
-// playUpdate is the heartbeat, PATCH /api/v1/plays/{id}.
-type playUpdate struct {
+// playHeartbeat is the heartbeat, PATCH /api/v1/plays/{id}.
+type playHeartbeat struct {
 	PositionMs         int64  `json:"positionMs"`
 	State              string `json:"state"`
 	SeekToFirstFrameMs int64  `json:"seekToFirstFrameMs,omitempty"`
@@ -166,7 +166,7 @@ type playStop struct {
 	PositionMs int64 `json:"positionMs"`
 }
 
-type fallbackRequest struct {
+type playFallbackRequest struct {
 	PositionMs int64  `json:"positionMs"`
 	Code       string `json:"code"`
 	Detail     string `json:"detail,omitempty"`
@@ -179,11 +179,11 @@ type deviceCodeStart struct {
 }
 
 type deviceCode struct {
-	Code      string    `json:"code"`
-	Secret    string    `json:"secret"`
-	ExpiresAt time.Time `json:"expiresAt"`
-	Interval  int       `json:"interval"`
-	LinkURL   string    `json:"linkUrl"`
+	Code                string    `json:"code"`
+	Secret              string    `json:"secret"`
+	ExpiresAt           time.Time `json:"expiresAt"`
+	PollIntervalSeconds int       `json:"pollIntervalSeconds"`
+	LinkURL             string    `json:"linkUrl"`
 }
 
 type deviceCodePoll struct {
@@ -202,7 +202,7 @@ type problem struct {
 	Detail string `json:"detail"`
 	Reason string `json:"reason"`
 	Plays  []struct {
-		Title  string `json:"title"`
-		Client string `json:"client"`
+		Title      string `json:"title"`
+		ClientName string `json:"clientName"`
 	} `json:"plays"`
 }

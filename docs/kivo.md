@@ -5,7 +5,11 @@ kino's columns directly, but its playback doesn't fit the pull-a-URL model the
 other two use. This note records how kino fits Kivo and what was checked
 against a real server.
 
-## Playback is a session, not a URL
+Kino targets the coordinated API change in Kivo `e58ddb36` (#386). Update
+the server and Kino together. The HTTP prefix remains `/api/v1` even though
+the library query and device sign-in fields changed.
+
+## Playback sessions
 
 A Kivo play is something the server keeps:
 
@@ -21,6 +25,10 @@ A Kivo play is something the server keeps:
   resume-point sync, and automatic transcode fallback working.
 - `POST /plays/{id}/stop` saves the position. `POST /plays/{id}/fallback`
   retries a play the player couldn't open as a full transcode, once.
+
+Kino leaves track selection to Kivo and the external player. It omits
+`saveForSeries` on both start and heartbeat requests, so watching an episode
+does not overwrite saved series preferences.
 
 ### How kino follows a play
 
@@ -79,9 +87,9 @@ stream PotPlayer can't open.
 | kino | Kivo |
 | --- | --- |
 | libraries | `GET /libraries`: `movies` and `shows`. `audiobooks` and `videos` (folders of loose videos) have no columns in kino and are left out. |
-| movies, shows | `POST /works/query` with `library`, `query.kinds`, `offset` and `limit`. The total comes on the first page only, and `Catalog.LibraryItems` retains it for later pages. |
+| movies, shows | `POST /works/query` with `libraryId`, `query.kinds`, `offset` and `limit`. The total comes on the first page only, and `Catalog.LibraryItems` retains it for later pages. |
 | seasons, episodes | `GET /works/{id}/children`; episode metadata uses `seasonNumber`. |
-| lists | `GET /lists?counts=true` (Watchlist, manual lists, and smart lists), `GET /lists/{id}/works` (paginated, `movie`, `series`, `episode`), `POST /lists`, `POST /lists/{id}/works`, `DELETE /lists/{id}/works/{workId}`, `DELETE /lists/{id}`. |
+| lists | `GET /lists?previews=true` (Watchlist, manual lists, and smart lists), `GET /lists/{id}/works` (paginated, `movie`, `series`, `episode`), `POST /lists`, `POST /lists/{id}/works`, `DELETE /lists/{id}/works/{workId}`, `DELETE /lists/{id}`. |
 | mark played, unplayed | `PATCH /works/{id}/user-state {played}` |
 | synopsis | Episodes: `episode.overview` in a season's children. Movies and shows: `GET /works/{id}`, while the inspector is open. |
 
@@ -96,6 +104,9 @@ clamps the unwatched count to a zero episode count, which made a show look
 watched after one episode, and the inspector shows "Unwatched episodes: N"
 for such a show. If Kivo adds `episodeCount` to the series card, the full
 progress line comes back with no kino change.
+
+Kino requests previews because Kivo only returns smart-list counts with
+that flag. It reads `workCount` and loads the full list separately when opened.
 
 Kivo exposes the user's Watchlist (`builtIn`), manual lists, and smart lists
 (`kind == "smart"`) through `catalog.Backend`. Lists can hold movies,
@@ -112,7 +123,7 @@ per-item removal. Watchlist is protected from deletion. Empty list creation
 and Plex because it is the most specific check. Sign-in uses a device code:
 `POST /device-codes {name: "kino on <host>", kind: app, clientId: device_id}`,
 with no platform; the API accepts platform identity through request headers.
-kino prints the `/link` URL and code, polls at the given interval, and reads
+kino prints the `/link` URL and code, polls every `pollIntervalSeconds` seconds, and reads
 `/users/me` for the user ID and name. A denied code (`403`) or an expired one
 (`410`) ends the setup with that reason.
 
@@ -137,7 +148,7 @@ log play IDs.
 
 - **Fixtures** in `internal/mediaserver/kivo/testdata` were recorded from a
   real server (Kivo `a7edf8d3`), trimmed and scrubbed, then adapted to the
-  API at `a352108` (2026-11-12). These adapted fixtures are contract-checked,
+  API at `e58ddb36`. These adapted fixtures are contract-checked,
   not new live-server recordings. The streamLimit, transcodeBusy, noFallback,
   nameTaken, conflict and 401 problem documents, the approved session, and the
   list fixtures (`lists.json`, `list_created.json`, `list_works_page*.json`)
@@ -145,8 +156,14 @@ log play IDs.
 - **Contract:** the tests' fake server checks every request the client sends,
   and every fixture it replays, against Kivo's `openapi.yaml` using
   kin-openapi. The Kivo repository is private, so the spec is read from a
-  sibling checkout (`../kivo`, or `$KIVO_OPENAPI`) and the checks are
-  skipped without it. A planted bad heartbeat state was caught.
+  compatible sibling checkout (`../kivo`). If it is missing or predates
+  `libraryId`, the fixture tests still run and `TestSpecLoads` reports a skip.
+  Set `KIVO_OPENAPI` to require a specific spec. An invalid path or incompatible
+  contract then fails the suite.
+
+  ```sh
+  KIVO_OPENAPI=/path/to/kivo/server/internal/api/openapi.yaml go test -count=1 ./internal/mediaserver/kivo
+  ```
 - **Lifecycle:** session tests run a scripted fake mpv on a real unix socket
   with a controlled clock. They cover the normal run, connecting after the
   first frame, pause, seek timing, end, one fallback then a stop, no fallback

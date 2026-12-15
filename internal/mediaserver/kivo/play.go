@@ -70,6 +70,8 @@ func (c *Client) StartPlay(ctx context.Context, itemID string, at time.Duration,
 	if !hls {
 		caps = fileOnlyCapabilities
 	}
+	// Kino makes no explicit track choices. Omit saveForSeries so playback
+	// never changes the viewer's saved audio or subtitle preferences.
 	req := playCreate{WorkID: itemID, PositionMs: at.Milliseconds(), Capabilities: caps}
 	var resp playStarted
 	if err := c.send(ctx, http.MethodPost, "/plays", req, &resp); err != nil {
@@ -81,7 +83,7 @@ func (c *Client) StartPlay(ctx context.Context, itemID string, at time.Duration,
 // ReportPlay is the heartbeat. A play the server no longer has is
 // media.ErrItemNotFound.
 func (c *Client) ReportPlay(ctx context.Context, playID string, p media.Progress) error {
-	req := playUpdate{PositionMs: p.Position.Milliseconds(), State: string(p.State), SeekToFirstFrameMs: p.SeekToFirstFrame.Milliseconds()}
+	req := playHeartbeat{PositionMs: p.Position.Milliseconds(), State: string(p.State), SeekToFirstFrameMs: p.SeekToFirstFrame.Milliseconds()}
 	return c.send(ctx, http.MethodPatch, "/plays/"+url.PathEscape(playID), req, nil)
 }
 
@@ -96,7 +98,7 @@ func (c *Client) FallbackPlay(ctx context.Context, playID string, at time.Durati
 	if len(detail) > 1000 {
 		detail = detail[:1000]
 	}
-	req := fallbackRequest{PositionMs: at.Milliseconds(), Code: "mediaSourceError", Detail: detail}
+	req := playFallbackRequest{PositionMs: at.Milliseconds(), Code: "mediaSourceError", Detail: detail}
 	var resp playStarted
 	if err := c.send(ctx, http.MethodPost, "/plays/"+url.PathEscape(playID)+"/fallback", req, &resp); err != nil {
 		return media.Stream{}, err
@@ -128,8 +130,8 @@ func problemError(err error) error {
 	case "streamLimit":
 		var where []string
 		for _, pl := range p.Plays {
-			if pl.Client != "" {
-				where = append(where, fmt.Sprintf("%s (%s)", pl.Client, pl.Title))
+			if pl.ClientName != "" {
+				where = append(where, fmt.Sprintf("%s (%s)", pl.ClientName, pl.Title))
 			} else {
 				where = append(where, pl.Title)
 			}

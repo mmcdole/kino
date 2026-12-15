@@ -1,6 +1,7 @@
 package kivo
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,15 +36,17 @@ func assertWorkQuery(t *testing.T, r recorded, library, kind string, offset, lim
 		Query struct {
 			Kinds []string `json:"kinds"`
 		} `json:"query"`
-		Library string `json:"library"`
-		Offset  int    `json:"offset"`
-		Limit   int    `json:"limit"`
+		LibraryID string `json:"libraryId"`
+		Offset    int    `json:"offset"`
+		Limit     int    `json:"limit"`
 	}
-	if err := json.Unmarshal(r.body, &body); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(r.body))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil {
 		t.Fatal(err)
 	}
 	if r.method != "POST" || r.path != "/works/query" || r.query != "" ||
-		body.Library != library || strings.Join(body.Query.Kinds, ",") != kind || body.Offset != offset || body.Limit != limit {
+		body.LibraryID != library || strings.Join(body.Query.Kinds, ",") != kind || body.Offset != offset || body.Limit != limit {
 		t.Fatalf("work query = %s %s?%s %s", r.method, r.path, r.query, r.body)
 	}
 }
@@ -138,6 +141,7 @@ func TestSetWatchedPatchesUserState(t *testing.T) {
 	if err := c.SetWatched(context.Background(), episode, true); err != nil {
 		t.Fatal(err)
 	}
+	fake.routes["PATCH /works/"+episode+"/user-state"] = route{200, "unplayed.json"}
 	if err := c.SetWatched(context.Background(), episode, false); err != nil {
 		t.Fatal(err)
 	}
@@ -145,6 +149,24 @@ func TestSetWatchedPatchesUserState(t *testing.T) {
 	if string(got[0].body) != `{"played":true}` || string(got[1].body) != `{"played":false}` {
 		t.Fatalf("bodies = %s, %s", got[0].body, got[1].body)
 	}
+}
+
+// The server accepts unknown keys. Check the wire fields independently of
+// playCreate so an implicit track selection or preference save fails here.
+func decodePlayCreate(t *testing.T, body []byte) playCreate {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if len(fields) != 3 || fields["workId"] == nil || fields["positionMs"] == nil || fields["capabilities"] == nil {
+		t.Fatalf("unexpected play fields: %s", body)
+	}
+	var sent playCreate
+	if err := json.Unmarshal(body, &sent); err != nil {
+		t.Fatal(err)
+	}
+	return sent
 }
 
 // StartPlay sends the position and the player's capabilities, and resolves
@@ -159,10 +181,7 @@ func TestStartPlayFile(t *testing.T) {
 	if stream.PlayID != playFile || stream.URL != want || stream.Start != 730956*time.Millisecond {
 		t.Fatalf("stream = %+v", stream)
 	}
-	var sent playCreate
-	if err := json.Unmarshal(fake.requests()[0].body, &sent); err != nil {
-		t.Fatal(err)
-	}
+	sent := decodePlayCreate(t, fake.requests()[0].body)
 	if sent.WorkID != episode || sent.PositionMs != 730956 || len(sent.Capabilities.File.Containers) == 0 {
 		t.Fatalf("start request = %+v", sent)
 	}
@@ -196,10 +215,7 @@ func TestStartPlayWithoutHLS(t *testing.T) {
 	if _, err := c.StartPlay(context.Background(), episode, 0, false); err != nil {
 		t.Fatal(err)
 	}
-	var sent playCreate
-	if err := json.Unmarshal(fake.requests()[0].body, &sent); err != nil {
-		t.Fatal(err)
-	}
+	sent := decodePlayCreate(t, fake.requests()[0].body)
 	for _, v := range sent.Capabilities.Video {
 		if strings.Join(v.Delivery, ",") != "file" {
 			t.Fatalf("video delivery = %v", v.Delivery)
@@ -338,7 +354,7 @@ func TestDeviceCodeSignIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dc.Code != "F5WUFZ" || dc.secret != "device-secret" {
+	if dc.Code != "F5WUFZ" || dc.secret != "device-secret" || dc.interval != 2*time.Second {
 		t.Fatalf("device code = %+v", dc)
 	}
 	dc.interval, dc.expires = time.Millisecond, time.Now().Add(time.Minute)
@@ -401,8 +417,8 @@ func TestPlaylists(t *testing.T) {
 	if pls[2].BuiltIn || !pls[2].Smart || pls[2].Title != "Unwatched 80s" || pls[2].ItemCount != 14 {
 		t.Fatalf("smart list = %+v", pls[2])
 	}
-	if q := fake.requests()[0].query; q != "counts=true" {
-		t.Fatalf("query = %q, want counts=true", q)
+	if q := fake.requests()[0].query; q != "previews=true" {
+		t.Fatalf("query = %q, want previews=true", q)
 	}
 }
 

@@ -18,10 +18,8 @@ import (
 	"github.com/getkin/kin-openapi/routers/gorillamux"
 )
 
-// The spec lives in the Kivo repository, which is private: the contract
-// checks run where it is checked out beside kino (or at $KIVO_OPENAPI) and
-// are skipped elsewhere. The fixtures in testdata are responses recorded from
-// a real server.
+// KIVO_OPENAPI selects an explicit contract. Otherwise use a compatible
+// sibling checkout when present. Fixture tests always run.
 func specPath() string {
 	if p := os.Getenv("KIVO_OPENAPI"); p != "" {
 		return p
@@ -46,6 +44,16 @@ func loadSpec() (routers.Router, error) {
 		if err := doc.Validate(context.Background()); err != nil {
 			specErr = err
 			return
+		}
+		// Both sides of the breaking change identify as API 1.0.0.
+		// Only ignore an auto-discovered checkout with the old query field.
+		if os.Getenv("KIVO_OPENAPI") == "" {
+			if schema := doc.Components.Schemas["WorkQueryRequest"]; schema != nil {
+				fields := schema.Value.Properties
+				if fields["library"] != nil && fields["libraryId"] == nil {
+					return
+				}
+			}
 		}
 		specRouter, specErr = gorillamux.NewRouter(doc)
 	})
@@ -122,8 +130,8 @@ func (f *fakeKivo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (f *fakeKivo) validate(r *http.Request, body []byte, status int, out []byte) {
 	router, err := loadSpec()
-	if err != nil {
-		return // no spec here; the fixtures still exercise the client
+	if err != nil || router == nil {
+		return // TestSpecLoads reports missing, outdated or broken specs.
 	}
 	// Match the spec's server ("/"): the request as the server sees it.
 	req := r.Clone(context.Background())
@@ -132,6 +140,14 @@ func (f *fakeKivo) validate(r *http.Request, body []byte, status int, out []byte
 	if err != nil {
 		f.t.Errorf("%s %s is not in the spec: %v", r.Method, r.URL.Path, err)
 		return
+	}
+	// kin-openapi accepts undeclared query parameters, which the server
+	// can silently ignore (for example, a misspelled previews flag).
+	for name := range req.URL.Query() {
+		if route.Operation.Parameters.GetByInAndName("query", name) == nil &&
+			route.PathItem.Parameters.GetByInAndName("query", name) == nil {
+			f.t.Errorf("%s %s has undeclared query parameter %q", r.Method, r.URL.Path, name)
+		}
 	}
 	in := &openapi3filter.RequestValidationInput{
 		Request: req, PathParams: params, Route: route,
@@ -161,10 +177,14 @@ func (f *fakeKivo) validate(r *http.Request, body []byte, status int, out []byte
 // The spec loads where it's checked out; a broken path would quietly turn
 // every contract check off.
 func TestSpecLoads(t *testing.T) {
-	if _, err := os.Stat(specPath()); err != nil {
+	if _, err := os.Stat(specPath()); os.IsNotExist(err) && os.Getenv("KIVO_OPENAPI") == "" {
 		t.Skipf("Kivo spec not checked out at %s", specPath())
 	}
-	if _, err := loadSpec(); err != nil {
+	router, err := loadSpec()
+	if err != nil {
 		t.Fatalf("spec: %v", err)
+	}
+	if router == nil {
+		t.Skip("sibling Kivo predates libraryId. Set KIVO_OPENAPI to the current spec")
 	}
 }

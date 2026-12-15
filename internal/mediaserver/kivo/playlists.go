@@ -20,8 +20,9 @@ func (c *Client) SupportsShowPlaylists() bool { return true }
 
 // Playlists returns the user's lists (Watchlist, manual lists, and smart lists).
 func (c *Client) Playlists(ctx context.Context) ([]*media.Playlist, error) {
-	var resp workListList
-	if err := c.get(ctx, "/lists", url.Values{"counts": {"true"}}, &resp); err != nil {
+	// Smart lists only include workCount when previews are requested.
+	var resp workLists
+	if err := c.get(ctx, "/lists", url.Values{"previews": {"true"}}, &resp); err != nil {
 		return nil, err
 	}
 	out := make([]*media.Playlist, 0, len(resp.Items))

@@ -83,7 +83,7 @@ func (a *AuthClient) StartDeviceCode(ctx context.Context, name, clientID string)
 		Code:     dc.Code,
 		LinkURL:  dc.LinkURL,
 		secret:   dc.Secret,
-		interval: time.Duration(max(dc.Interval, 1)) * time.Second,
+		interval: time.Duration(max(dc.PollIntervalSeconds, 1)) * time.Second,
 		expires:  dc.ExpiresAt,
 	}, nil
 }

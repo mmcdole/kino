@@ -4,7 +4,7 @@
   "limits": {},
   "playback": {
     "bookSpeed": 1,
-    "rememberTracks": true,
+    "rememberSeriesTracks": true,
     "subtitleMode": "forced",
     "autoplayNext": true
   },

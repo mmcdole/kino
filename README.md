@@ -34,6 +34,8 @@ kino
 
 You'll be prompted to enter your server URL. Kino automatically detects whether it's a [Kivo](https://github.com/kivodev/kivo), Plex or Jellyfin server and guides you through the appropriate authentication. Kivo signs in by code: approve it at the link kino prints, or in any signed-in Kivo app.
 
+Update Kino and Kivo together for the [Kivo API changes](docs/kivo.md) in Kivo `e58ddb36`.
+
 With Kivo, kino reports where you are as you watch, so your resume point follows you to Kivo's other apps. That needs mpv (or IINA or Celluloid, which are built on it); other players play, but leave the resume point where it was. Kivo's audiobooks and videos libraries aren't shown yet.
 
 ## Usage
