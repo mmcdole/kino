@@ -240,4 +240,5 @@ func (m *Model) reconcileNavigation() {
 		m.notify(noticeAlert, "Item no longer exists in this view — navigation reset")
 		return
 	}
+	m.updateLayout()
 }

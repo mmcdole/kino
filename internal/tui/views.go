@@ -23,7 +23,7 @@ func (m *Model) View() string {
 	}
 
 	stackLen := len(m.columns)
-	layout := m.calculateColumnLayout(m.width)
+	layout := m.layout
 
 	var content string
 

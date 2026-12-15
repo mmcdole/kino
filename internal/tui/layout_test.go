@@ -1,0 +1,66 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/mmcdole/kino/internal/media"
+)
+
+func TestLibraryWidthFollowsLabelsNotSelection(t *testing.T) {
+	m, _ := summaryModel(t, &media.Show{Title: "Short"}, &media.Show{Title: strings.Repeat("Long", 30)})
+	m.setLibraries([]media.Library{{ID: "a", Name: "TV"}, {ID: "b", Name: "Indian Movies"}})
+	m.showInspector = true
+	updateModel(m, tea.WindowSizeMsg{Width: 120, Height: 27})
+	if m.layout.parentWidth != 19 || !strings.Contains(m.View(), "Indian Movies") {
+		t.Fatalf("libraries should fit the longest name: %+v", m.layout)
+	}
+	before := m.layout
+	m.topColumn().moveTo(1)
+	m.libraryColumn().setFilter("TV")
+	m.updateLayout()
+	if m.layout != before {
+		t.Fatalf("columns shifted from %+v to %+v", before, m.layout)
+	}
+	m.libraryColumn().clearFilter()
+	m.libraryColumn().showLibraryCounts = true
+	m.statusFor("b").finishSync(1234, nil)
+	m.reconcileNavigation()
+	if !strings.Contains(m.View(), "Indian Movies (1234)") {
+		t.Fatalf("count did not fit after refresh: %+v", m.layout)
+	}
+}
+
+func TestColumnLayoutFitsWindow(t *testing.T) {
+	m, _ := summaryModel(t, &media.Show{Title: "A show"})
+	m.topColumn().kind = colLibrary
+	m.setLibraries([]media.Library{{ID: "a", Name: strings.Repeat("界", 50)}})
+	seasons := newListColumn("A show", columnConfig{})
+	seasons.kind = colSeasons
+	seasons.replaceItems([]media.ListItem{&media.Season{SeasonNum: 1}})
+	episodes := newListColumn("Season 1", columnConfig{})
+	episodes.kind = colEpisodes
+	episodes.replaceItems([]media.ListItem{&media.Item{Title: "Pilot", Type: media.TypeEpisode}})
+	stack := append(m.columns, seasons, episodes)
+	for depth := 1; depth <= len(stack); depth++ {
+		m.columns = stack[:depth]
+		for _, inspect := range []bool{false, true} {
+			m.showInspector = inspect
+			for _, width := range []int{32, 40, 41, 47, 48, 55, 56, 62, 63, 64, 80, 120, 200, 80} {
+				updateModel(m, tea.WindowSizeMsg{Width: width, Height: 25})
+				l := m.layout
+				if w, h := lipgloss.Size(m.View()); w != width || h != 25 || l.activeWidth < minActiveWidth {
+					t.Fatalf("depth %d inspector %t at %d: got %dx%d, %+v", depth, inspect, width, w, h, l)
+				}
+				if (l.inspectorWidth > 0) != (inspect && width >= 48) {
+					t.Fatalf("inspector visibility at %d: %+v", width, l)
+				}
+				if depth == 4 && width == 120 && l.parentWidth != 15 {
+					t.Fatalf("season column should fit Season 1: %+v", l)
+				}
+			}
+		}
+	}
+}

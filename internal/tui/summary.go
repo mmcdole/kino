@@ -45,7 +45,7 @@ func (i inspector) missingSummary(item media.ListItem) string {
 
 func (m *Model) wantSummary() tea.Cmd {
 	id := ""
-	if m.catalog.FetchesSummaries() && m.showInspector {
+	if m.catalog.FetchesSummaries() && m.layout.inspectorWidth > 0 {
 		if col := m.topColumn(); col != nil {
 			id = m.inspector.missingSummary(col.selectedItem())
 		}

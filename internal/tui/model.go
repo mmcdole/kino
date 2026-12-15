@@ -39,6 +39,7 @@ type Model struct {
 
 	ready         bool
 	width, height int
+	layout        columnLayout
 	columns       []*listColumn
 	inspector     inspector
 	showInspector bool

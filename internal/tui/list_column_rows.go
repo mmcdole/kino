@@ -44,6 +44,13 @@ func titleWithYear(title string, year int) string {
 	return title
 }
 
+func (c *listColumn) libraryLabel(id, name string) string {
+	if st := c.libraryStatus[id]; c.showLibraryCounts && st != nil && st.known {
+		return fmt.Sprintf("%s (%d)", name, st.count)
+	}
+	return name
+}
+
 func (c *listColumn) renderLibraryItem(lib media.Library, selected bool, width int) string {
 	st := c.libraryStatus[lib.ID]
 
@@ -60,11 +67,7 @@ func (c *listColumn) renderLibraryItem(lib media.Library, selected bool, width i
 		}
 	}
 
-	title := lib.Name
-	if c.showLibraryCounts && st != nil && st.known {
-		title = fmt.Sprintf("%s (%d)", lib.Name, st.count)
-	}
-	title = truncate(title, width-4)
+	title := truncate(c.libraryLabel(lib.ID, lib.Name), width-4)
 
 	parts := []rowPart{
 		{Text: prefix, Foreground: &prefixFg},
