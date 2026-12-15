@@ -14,6 +14,9 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 
 	switch m.overlay {
 	case overlayHelp:
+		if msg.String() == " " && m.nextHelpPage() {
+			return nil
+		}
 		m.overlay = overlayNone
 		return nil
 	case overlayConfirmLogout:
@@ -53,6 +56,7 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 		m.cancel()
 		return tea.Quit
 	case "?":
+		m.helpPage = 0
 		m.overlay = overlayHelp
 		return nil
 	case "esc":

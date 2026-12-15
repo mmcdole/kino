@@ -99,3 +99,53 @@ func TestToggleBordersPreservesLayout(t *testing.T) {
 		t.Fatal("restoring borderless view changed the view")
 	}
 }
+
+func TestHelpLayout(t *testing.T) {
+	for _, size := range []tea.WindowSizeMsg{{Width: 104, Height: 30}, {Width: 80, Height: 24}, {Width: 40, Height: 24}, {Width: 32, Height: 12}} {
+		m := &Model{ready: true, width: size.Width, height: size.Height}
+		key := func(r rune) { m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}) }
+		key('?')
+		var pages string
+		for m.overlay == overlayHelp {
+			if m.helpPage > 10 {
+				t.Fatal("help did not close")
+			}
+			view := m.View()
+			if w, h := lipgloss.Size(view); w != size.Width || h != size.Height {
+				t.Fatalf("help at %+v rendered %dx%d", size, w, h)
+			}
+			pages += ansi.Strip(view)
+			key(' ')
+		}
+		for _, label := range []string{"Navigation", "Search & view", "Playback", "Playlists", "General", "Quit from anywhere"} {
+			if !strings.Contains(pages, label) {
+				t.Fatalf("missing %q at %+v:\n%s", label, size, pages)
+			}
+		}
+		if size.Width >= 80 {
+			if m.helpPage != 0 {
+				t.Fatal("wide help should fit on one page")
+			}
+			column := -1
+			for _, line := range strings.Split(pages, "\n") {
+				for _, label := range []string{"Playback", "Playlists", "General"} {
+					if i := strings.Index(line, label); i >= 0 {
+						x := lipgloss.Width(line[:i])
+						if column >= 0 && x != column {
+							t.Fatalf("misaligned help headings:\n%s", pages)
+						}
+						column = x
+					}
+				}
+			}
+		}
+		key('?')
+		if m.helpPage != 0 {
+			t.Fatal("help reopened on a later page")
+		}
+		m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyEsc})
+		if m.overlay != overlayNone {
+			t.Fatal("escape did not close help")
+		}
+	}
+}

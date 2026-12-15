@@ -149,32 +149,6 @@ func (m *Model) renderFooter() string {
 	return left + strings.Repeat(" ", leftPad) + center + strings.Repeat(" ", rightPad) + right
 }
 
-// renderHelp renders the help screen
-func (m *Model) renderHelp() string {
-	help := `
-NAVIGATION                      PLAYBACK
-  j/k        Up/down               Enter  Play/resume
-  h/l        Back/drill in         p      Play from start
-  Backspace  Back                  w      Mark watched
-  g/Home     First item            u      Mark unwatched
-  G/End      Last item
-  PgUp/PgDn  Scroll page         PLAYLISTS
-  Ctrl+u/d   Scroll half page      Space  Add/remove item
-                                   n      New playlist
-SEARCH & VIEW                      x      Delete / remove
-  /          Filter              OTHER
-  f          Global search         r      Refresh view
-  s          Sort                  R      Refresh all
-  i          Toggle inspector      q      Quit
-  b          Toggle borders        L      Logout
-                                   Esc    Close / Cancel
-
-Press any key to return...
-`
-
-	return theme.modalStyle.Render(help)
-}
-
 // renderLogoutConfirmation renders the logout confirmation modal
 func (m *Model) renderLogoutConfirmation() string {
 	modal := `

@@ -44,6 +44,7 @@ type Model struct {
 	inspector     inspector
 	showInspector bool
 	showBorders   bool
+	helpPage      int
 	spinnerFrame  int
 	ticking       bool // a spinner tick is scheduled
 
