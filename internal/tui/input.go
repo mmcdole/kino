@@ -81,7 +81,7 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 	case "p":
 		return m.handlePlay()
 	case "b":
-		m.borderless = !m.borderless
+		m.showBorders = !m.showBorders
 		return nil
 	case "i":
 		m.showInspector = !m.showInspector

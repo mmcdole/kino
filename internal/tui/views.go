@@ -33,7 +33,7 @@ func (m *Model) View() string {
 
 		// Build columns list based on what's visible
 		var columnViews []string
-		active, inactive := panelStyles(m.borderless)
+		active, inactive := panelStyles(m.showBorders)
 
 		// Add grandparent column if visible (3+ columns, inspector hidden)
 		if layout.grandparentWidth > 0 {

@@ -100,3 +100,12 @@ func TestInspectorSmartAndBuiltInPlaylists(t *testing.T) {
 		t.Fatalf("unexpected smart list inspector:\n%s", smartView)
 	}
 }
+
+func TestInspectorTitleWrapsAtTwoLines(t *testing.T) {
+	if got := ansi.Strip(inspectorTitle("Jersey Shore: Family Vacation", 18)); got != "Jersey Shore:\nFamily Vacation" {
+		t.Fatalf("wrapped title = %q", got)
+	}
+	if got := ansi.Strip(inspectorTitle(strings.Repeat("界", 36), 18)); strings.Count(got, "\n") != 1 || !strings.HasSuffix(got, "…") {
+		t.Fatalf("long title = %q", got)
+	}
+}

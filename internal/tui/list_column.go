@@ -7,15 +7,15 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/mmcdole/kino/internal/media"
 	"github.com/mmcdole/kino/internal/search"
 )
 
 // Layout constants for list columns.
 const (
-	borderWidth          = 2 // left + right border
-	borderHeight         = 2 // top + bottom border
-	scrollIndicatorLines = 2 // "↑ more" and "↓ more"
+	borderWidth  = 2 // left + right border
+	borderHeight = 2 // top + bottom border
 )
 
 // columnKind identifies what kind of list a column displays.
@@ -306,7 +306,7 @@ func (c *listColumn) clearFilter() {
 }
 
 func (c *listColumn) resizeRows() {
-	rows := c.height - borderHeight - scrollIndicatorLines - 1 // -1 for title
+	rows := c.height - borderHeight - 2 // heading and status line
 	if c.filterActive {
 		rows--
 	}
@@ -314,14 +314,28 @@ func (c *listColumn) resizeRows() {
 	c.scroll()
 }
 
+func (c *listColumn) heading(style panelStyle, width int) string {
+	// Align the heading with the first character after the row indicator.
+	prefix := "  "
+	if c.isRefreshing() && c.load.showSpinner {
+		prefix = spinnerFrames[c.spinnerFrame%len(spinnerFrames)] + " "
+	}
+	if c.kind != colLibraries {
+		prefix = " " + prefix
+	}
+	title := prefix + c.title
+	if count := len(c.visible); count > c.rows {
+		position := fmt.Sprintf("%d/%d ", c.cursor+1, count)
+		if gap := width - lipgloss.Width(title) - len(position); gap >= 2 {
+			return style.heading.Render(title) + strings.Repeat(" ", gap) + dimStyle.Render(position)
+		}
+	}
+	return style.heading.Render(truncate(title, width))
+}
+
 func (c *listColumn) renderContent(style panelStyle) string {
 	itemWidth := max(c.width-borderWidth, 10)
-
-	title := "  " + c.title
-	if c.isRefreshing() && c.load.showSpinner {
-		title = spinnerFrames[c.spinnerFrame%len(spinnerFrames)] + " " + c.title
-	}
-	titleLine := style.heading.Render(truncate(title, itemWidth))
+	titleLine := c.heading(style, itemWidth)
 
 	if c.isLoading() {
 		spinner := spinnerFrames[c.spinnerFrame%len(spinnerFrames)]
@@ -357,23 +371,18 @@ func (c *listColumn) renderContent(style panelStyle) string {
 	}
 
 	end := min(c.offset+c.rows, count)
-	lines := make([]string, 0, end-c.offset)
-	for pos := c.offset; pos < end; pos++ {
-		lines = append(lines, c.renderRow(c.items[c.visible[pos]], pos == c.cursor, itemWidth))
-	}
-
-	header := " "
+	lines := []string{titleLine, ""}
 	if c.hasLoadFailed() {
-		header = errorStyle.Render(truncate("Refresh failed · r to retry", itemWidth))
-	} else if c.offset > 0 {
-		header = dimStyle.Render("↑ more")
+		lines[1] = errorStyle.Render(truncate("Refresh failed · r to retry", itemWidth))
 	}
-	footer := " "
-	if end < count {
-		footer = dimStyle.Render("↓ more")
+	for pos := c.offset; pos < end; pos++ {
+		state := normalRow
+		if pos == c.cursor {
+			state = style.selection
+		}
+		lines = append(lines, c.renderRow(c.items[c.visible[pos]], state, itemWidth))
 	}
-
-	content := titleLine + "\n" + header + "\n" + strings.Join(lines, "\n") + "\n" + footer
+	content := strings.Join(lines, "\n")
 	if c.filterActive {
 		content += "\n" + c.renderFilterBar()
 	}

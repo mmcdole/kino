@@ -66,7 +66,8 @@ func (m *Model) calculateColumnLayout(width int) columnLayout {
 		layout.parentWidth = m.columns[top-1].contextWidth(remaining-minActiveWidth, width/3)
 		remaining -= layout.parentWidth
 		if top > 1 {
-			layout.grandparentWidth = m.columns[top-2].contextWidth(remaining-minActiveWidth, width/4)
+			// A compact season list leaves room for the show titles beside it.
+			layout.grandparentWidth = m.columns[top-2].contextWidth(remaining-minActiveWidth, remaining*40/100)
 			remaining -= layout.grandparentWidth
 		}
 	}

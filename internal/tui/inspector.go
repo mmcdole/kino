@@ -50,6 +50,10 @@ func (i *inspector) view(item media.ListItem, style panelStyle) string {
 	copy(space[bodyHeight:], footer)
 
 	body := wrappedLines(content.body, width)
+	if headerHeight > 0 && len(body) > 0 && bodyHeight > 2 {
+		space = space[1:]
+		bodyHeight--
+	}
 	copy(space[:bodyHeight], body)
 	if bodyHeight > 0 && len(body) > bodyHeight {
 		last := bodyHeight - 1
@@ -110,6 +114,18 @@ func renderEpisodeProgress(total, unwatched int) string {
 	return dimStyle.Render(fmt.Sprintf("Progress: %.0f%% (%d/%d)", progress, watched, total))
 }
 
+func inspectorTitle(title string, width int) string {
+	lines := strings.SplitN(cellbuf.Wrap(title, width, ""), "\n", 3)
+	if len(lines) > 2 {
+		lines = lines[:2]
+		lines[1] = ansi.Truncate(lines[1], width-1, "") + "…"
+	}
+	for i, line := range lines {
+		lines[i] = titleStyle.Render(line)
+	}
+	return strings.Join(lines, "\n")
+}
+
 func renderMediaHeader(item media.Item, width int) string {
 	var b strings.Builder
 
@@ -118,7 +134,7 @@ func renderMediaHeader(item media.Item, width int) string {
 	if item.Type == media.TypeEpisode {
 		title = fmt.Sprintf("%s - %s", episodeCode(item), item.Title)
 	}
-	b.WriteString(titleStyle.Render(truncate(title, width)))
+	b.WriteString(inspectorTitle(title, width))
 	b.WriteString("\n")
 
 	// Show title for episodes
@@ -236,7 +252,7 @@ func (i inspector) renderShowInspector(show media.Show, width int) inspectorCont
 	var header strings.Builder
 
 	// Title
-	header.WriteString(titleStyle.Render(truncate(show.Title, width)))
+	header.WriteString(inspectorTitle(show.Title, width))
 	header.WriteString("\n")
 
 	// Meta line: Year • Content Rating
@@ -265,7 +281,7 @@ func (i inspector) renderShowInspector(show media.Show, width int) inspectorCont
 		header.WriteString("\n")
 	}
 	if show.EpisodeCount == 0 {
-		header.WriteString(dimStyle.Render(fmt.Sprintf("Unwatched episodes: %d", show.UnwatchedCount)))
+		header.WriteString(dimStyle.Render(fmt.Sprintf("%d unwatched episodes", show.UnwatchedCount)))
 	} else {
 		header.WriteString(dimStyle.Render(fmt.Sprintf("Episodes: %d", show.EpisodeCount)))
 		header.WriteString("\n")

@@ -101,7 +101,7 @@ or that there is none, for the session.
 A series card carries its unplayed count but not its episode or season count.
 `Show.EpisodeCount` stays zero, meaning unknown. The watch roll-up no longer
 clamps the unwatched count to a zero episode count, which made a show look
-watched after one episode, and the inspector shows "Unwatched episodes: N"
+watched after one episode, and the inspector shows "N unwatched episodes"
 for such a show. If Kivo adds `episodeCount` to the series card, the full
 progress line comes back with no kino change.
 

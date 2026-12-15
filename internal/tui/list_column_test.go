@@ -4,8 +4,10 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mmcdole/kino/internal/media"
 )
 
@@ -21,7 +23,7 @@ func TestLibraryCountVisibilityIsIndependentOfActivity(t *testing.T) {
 				c.libraryStatus = map[string]*libraryStatus{
 					"lib": {known: true, count: count, loadState: loadState{loading: active, showSpinner: active}},
 				}
-				view := c.view(focused)
+				view := ansi.Strip(c.view(focused))
 				if strings.Contains(view, "Movies (") != show || strings.Contains(view, "✓") {
 					t.Fatalf("count visibility depends on activity: show=%v active=%v count=%d: %s", show, active, count, view)
 				}
@@ -55,7 +57,7 @@ func TestFailedRefreshKeepsKnownEmptyColumnAndRetry(t *testing.T) {
 	c.setSize(40, 20)
 	c.replaceItems(nil)
 	c.load.err = errors.New("offline")
-	view := c.view(focused)
+	view := ansi.Strip(c.view(focused))
 	if !strings.Contains(view, "No items") || !strings.Contains(view, "Refresh failed") || !strings.Contains(view, "r to retry") {
 		t.Fatal("known empty column lost its meaning after failed refresh")
 	}
@@ -158,7 +160,7 @@ func TestRowsFollowItemTypeNotColumn(t *testing.T) {
 		c.setSize(60, 10)
 		c.replaceItems(nil)
 		c.replaceItems([]media.ListItem{episode, &media.Show{ID: "s", Title: "Mixed Show", Year: 2020}})
-		view := c.view(focused)
+		view := ansi.Strip(c.view(focused))
 		if !strings.Contains(view, tc.want) || !strings.Contains(view, "Mixed Show (2020)") {
 			t.Fatalf("rows ignored item types: %s", view)
 		}
@@ -191,5 +193,39 @@ func TestLoadFailureAndRetryKeepCachedContentVisible(t *testing.T) {
 	c.load.loading, c.load.err = true, nil
 	if c.isLoading() || !c.isRefreshing() {
 		t.Fatal("empty list treated as no content")
+	}
+}
+
+func TestWatchIndicatorsAndYearFit(t *testing.T) {
+	c := newListColumn("TV", columnConfig{})
+	c.showWatchStatus = true
+	item := &media.Item{Title: "Pantheon", Year: 2022}
+	for _, tc := range []struct {
+		played bool
+		offset time.Duration
+		mark   string
+	}{{false, 0, " "}, {false, time.Minute, "◐"}, {true, 0, "✓"}} {
+		item.IsPlayed, item.ViewOffset = tc.played, tc.offset
+		got := ansi.Strip(c.renderRow(item, normalRow, 16))
+		if got != " "+tc.mark+" Pantheon     " {
+			t.Fatalf("partial year or misaligned mark: %q", got)
+		}
+	}
+	c.showWatchStatus = false
+	if got := ansi.Strip(c.renderRow(item, activeRow, 20)); got != "   Pantheon (2022)  " {
+		t.Fatalf("hidden watch indicator or full year: %q", got)
+	}
+}
+
+func TestHeadingShowsPositionWhenScrolling(t *testing.T) {
+	c := newListColumn("TV", columnConfig{})
+	c.kind = colLibrary
+	c.setSize(32, 7)
+	c.replaceItems(testMovies("A", "B", "C", "D", "E"))
+	c.moveTo(3)
+	active, _ := panelStyles(false)
+	view := ansi.Strip(c.renderContent(active))
+	if !strings.HasPrefix(view, "   TV") || !strings.Contains(view, "4/5") || strings.Contains(view, "more") {
+		t.Fatalf("unexpected column:\n%s", view)
 	}
 }

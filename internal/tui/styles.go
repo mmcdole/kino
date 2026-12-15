@@ -20,20 +20,28 @@ var (
 	errorColor     = lipgloss.Color("#EF4444")
 )
 
+type rowState uint8
+
+const (
+	normalRow rowState = iota
+	parentRow
+	activeRow
+)
+
 type panelStyle struct {
-	frame   lipgloss.Style
-	heading lipgloss.Style
+	frame     lipgloss.Style
+	heading   lipgloss.Style
+	selection rowState
 }
 
 // Hidden borders preserve the same gutters, row count and wrapping.
-func panelStyles(borderless bool) (active, inactive panelStyle) {
-	if borderless {
-		frame := lipgloss.NewStyle().Border(lipgloss.HiddenBorder())
-		return panelStyle{frame, accentStyle}, panelStyle{frame, dimStyle}
+func panelStyles(showBorders bool) (active, inactive panelStyle) {
+	frame := lipgloss.NewStyle().Border(lipgloss.HiddenBorder())
+	if showBorders {
+		frame = frame.Border(lipgloss.RoundedBorder())
 	}
-	frame := lipgloss.NewStyle().Border(lipgloss.RoundedBorder())
-	return panelStyle{frame.BorderForeground(accentColor), accentStyle},
-		panelStyle{frame.BorderForeground(mutedColor), accentStyle}
+	return panelStyle{frame.BorderForeground(accentColor), accentStyle.Bold(true), activeRow},
+		panelStyle{frame.BorderForeground(mutedColor), subtitleStyle.Bold(true), parentRow}
 }
 
 // Text styles
@@ -62,13 +70,6 @@ var (
 
 	successStyle = lipgloss.NewStyle().
 			Foreground(successColor)
-)
-
-// Raw watch status characters (unstyled)
-const (
-	unplayedChar   = "●"
-	inProgressChar = "◐"
-	playedChar     = "✓"
 )
 
 // Modal styles
@@ -129,48 +130,37 @@ func renderModalRow(text string, width int, selected, active bool) string {
 	return style.Render(pad(text, width))
 }
 
-// renderListRow renders a complete list row with uniform background when selected.
-// Each part is styled explicitly to avoid ANSI reset code issues.
-// Nil Foreground uses the default foreground color.
-func renderListRow(parts []rowPart, selected bool, width int) string {
-	margin := " "
-	if selected {
-		margin = lipgloss.NewStyle().Background(highlightColor).Render(margin)
+func (state rowState) style() lipgloss.Style {
+	switch state {
+	case activeRow:
+		return titleStyle.Background(highlightColor)
+	case parentRow:
+		return lipgloss.NewStyle().Foreground(brightColor).Background(lipgloss.Color("#292E36"))
+	default:
+		return subtitleStyle
 	}
-	return margin + renderRowParts(parts, selected, width-2) + margin
 }
 
-func renderRowParts(parts []rowPart, selected bool, width int) string {
-	var result string
-	visibleLen := 0
+func renderListRow(parts []rowPart, state rowState, width int) string {
+	margin := state.style().Render(" ")
+	return margin + renderRowParts(parts, state, width-2) + margin
+}
 
+func renderRowParts(parts []rowPart, state rowState, width int) string {
+	var row strings.Builder
+	base := state.style()
 	for _, part := range parts {
-		style := lipgloss.NewStyle()
+		style := base
 		if part.Foreground != nil {
-			style = style.Foreground(*part.Foreground)
-		} else if selected {
-			style = style.Foreground(brightColor)
-		} else {
-			style = style.Foreground(textColor)
+			style = style.Foreground(*part.Foreground).Bold(false)
 		}
-		if selected {
-			style = style.Background(highlightColor)
-		}
-		result += style.Render(part.Text)
-		visibleLen += lipgloss.Width(part.Text)
+		row.WriteString(style.Render(part.Text))
+		width -= lipgloss.Width(part.Text)
 	}
-
-	// Pad the rest of the row.
-	paddingNeeded := width - visibleLen
-	if paddingNeeded > 0 {
-		padStyle := lipgloss.NewStyle()
-		if selected {
-			padStyle = padStyle.Background(highlightColor)
-		}
-		result += padStyle.Render(strings.Repeat(" ", paddingNeeded))
+	if width > 0 {
+		row.WriteString(base.Render(strings.Repeat(" ", width)))
 	}
-
-	return result
+	return row.String()
 }
 
 // rowPart represents a part of a row with optional foreground color.

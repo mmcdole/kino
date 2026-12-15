@@ -72,12 +72,13 @@ func TestToggleBordersPreservesLayout(t *testing.T) {
 	m.showInspector = true
 	updateModel(m, tea.WindowSizeMsg{Width: 100, Height: 25})
 	toggle := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("b")}
+	plain := ansi.Strip(m.View())
+	updateModel(m, toggle)
 	framed := ansi.Strip(m.View())
 	if !strings.Contains(framed, "│  Indian Movies  │") || !strings.Contains(framed, "│  Libraries") {
 		t.Fatalf("expected aligned heading and balanced library margins:\n%s", framed)
 	}
-	updateModel(m, toggle)
-	plain := ansi.Strip(m.View())
+
 	if strings.ContainsAny(plain, "╭╮╰╯│─") {
 		t.Fatalf("unexpected border:\n%s", plain)
 	}
@@ -94,7 +95,7 @@ func TestToggleBordersPreservesLayout(t *testing.T) {
 		t.Fatalf("toggling borders moved content:\n%s\n%s", framed, plain)
 	}
 	updateModel(m, toggle)
-	if ansi.Strip(m.View()) != framed {
-		t.Fatal("restoring borders changed the view")
+	if ansi.Strip(m.View()) != plain {
+		t.Fatal("restoring borderless view changed the view")
 	}
 }
