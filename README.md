@@ -56,6 +56,7 @@ With Kivo, kino reports where you are as you watch, so your resume point follows
 | `/` | Local filter (current column) |
 | `s` | Sort options |
 | `i` | Toggle inspector panel |
+| `b` | Toggle column borders |
 | `r` | Refresh current view |
 | `R` | Refresh all libraries |
 | `g` / `G` | Jump to top / bottom |

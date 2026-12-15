@@ -33,14 +33,14 @@ func (i *inspector) setSize(width, height int) {
 
 // view measures wrapped rows before adding the border. Lip Gloss treats
 // Height as a minimum, so even one extra row scrolls the whole terminal.
-func (i *inspector) view(item media.ListItem) string {
-	frameW, frameH := inactiveBorder.GetFrameSize()
+func (i *inspector) view(item media.ListItem, style panelStyle) string {
+	frameW, frameH := style.frame.GetFrameSize()
 	width := max(1, i.width-frameW)
 	height := max(1, i.height-frameH)
 	content := i.renderInspector(item, max(1, width-1))
 
 	lines := make([]string, height)
-	lines[0] = accentStyle.Render(truncate("Info", width))
+	lines[0] = style.heading.Render(truncate("Info", width))
 	space := lines[min(2, height):] // leave a blank line after the title
 	headerHeight := copy(space, wrappedLines(content.header, width))
 	space = space[headerHeight:]
@@ -56,7 +56,7 @@ func (i *inspector) view(item media.ListItem) string {
 		space[last] = ansi.Truncate(space[last], width-1, "") + "…"
 	}
 
-	return inactiveBorder.Width(width).Render(strings.Join(lines, "\n"))
+	return style.frame.Width(width).Render(strings.Join(lines, "\n"))
 }
 
 // renderInspector renders the inspector panel content as three zones

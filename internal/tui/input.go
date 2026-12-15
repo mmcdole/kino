@@ -80,6 +80,9 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 		return m.handleSetWatched(false)
 	case "p":
 		return m.handlePlay()
+	case "b":
+		m.borderless = !m.borderless
+		return nil
 	case "i":
 		m.showInspector = !m.showInspector
 		m.updateLayout()

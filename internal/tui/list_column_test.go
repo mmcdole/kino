@@ -10,6 +10,7 @@ import (
 )
 
 func TestLibraryCountVisibilityIsIndependentOfActivity(t *testing.T) {
+	focused, _ := panelStyles(false)
 	for _, show := range []bool{false, true} {
 		for _, count := range []int{0, 12} {
 			for _, active := range []bool{false, true} {
@@ -20,7 +21,7 @@ func TestLibraryCountVisibilityIsIndependentOfActivity(t *testing.T) {
 				c.libraryStatus = map[string]*libraryStatus{
 					"lib": {known: true, count: count, loadState: loadState{loading: active, showSpinner: active}},
 				}
-				view := c.view(true)
+				view := c.view(focused)
 				if strings.Contains(view, "Movies (") != show || strings.Contains(view, "✓") {
 					t.Fatalf("count visibility depends on activity: show=%v active=%v count=%d: %s", show, active, count, view)
 				}
@@ -30,29 +31,31 @@ func TestLibraryCountVisibilityIsIndependentOfActivity(t *testing.T) {
 }
 
 func TestColumnIndicatorDoesNotMoveTitleOrHideContent(t *testing.T) {
+	focused, _ := panelStyles(false)
 	c := newListColumn("Movies", columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle})
 	c.setSize(40, 20)
 	c.replaceItems(testMovies("Alpha"))
 	c.load.loading = true
-	before := strings.Split(c.renderContent(), "\n")[0]
+	before := strings.Split(c.renderContent(focused), "\n")[0]
 	c.load.showSpinner = true
-	during := strings.Split(c.renderContent(), "\n")[0]
+	during := strings.Split(c.renderContent(focused), "\n")[0]
 	beforePrefix := before[:strings.Index(before, "Movies")]
 	duringPrefix := during[:strings.Index(during, "Movies")]
 	if lipgloss.Width(beforePrefix) != lipgloss.Width(duringPrefix) {
 		t.Fatal("loading indicator moved the title")
 	}
-	if !strings.Contains(c.view(true), "Alpha") {
+	if !strings.Contains(c.view(focused), "Alpha") {
 		t.Fatal("refresh hides cached items")
 	}
 }
 
 func TestFailedRefreshKeepsKnownEmptyColumnAndRetry(t *testing.T) {
+	focused, _ := panelStyles(false)
 	c := newListColumn("Movies", columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle})
 	c.setSize(40, 20)
 	c.replaceItems(nil)
 	c.load.err = errors.New("offline")
-	view := c.view(true)
+	view := c.view(focused)
 	if !strings.Contains(view, "No items") || !strings.Contains(view, "Refresh failed") || !strings.Contains(view, "r to retry") {
 		t.Fatal("known empty column lost its meaning after failed refresh")
 	}
@@ -142,6 +145,7 @@ func TestReplaceItemsOnEmptyColumn(t *testing.T) {
 }
 
 func TestRowsFollowItemTypeNotColumn(t *testing.T) {
+	focused, _ := panelStyles(false)
 	episode := &media.Item{ID: "e", Title: "Pilot", Type: media.TypeEpisode, ShowTitle: "Show", SeasonNum: 1, EpisodeNum: 1}
 	for _, tc := range []struct {
 		opts columnConfig
@@ -154,7 +158,7 @@ func TestRowsFollowItemTypeNotColumn(t *testing.T) {
 		c.setSize(60, 10)
 		c.replaceItems(nil)
 		c.replaceItems([]media.ListItem{episode, &media.Show{ID: "s", Title: "Mixed Show", Year: 2020}})
-		view := c.view(true)
+		view := c.view(focused)
 		if !strings.Contains(view, tc.want) || !strings.Contains(view, "Mixed Show (2020)") {
 			t.Fatalf("rows ignored item types: %s", view)
 		}
@@ -162,11 +166,12 @@ func TestRowsFollowItemTypeNotColumn(t *testing.T) {
 }
 
 func TestLoadFailureAndRetryKeepCachedContentVisible(t *testing.T) {
+	focused, _ := panelStyles(false)
 	c := newListColumn("Movies", columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle})
 	c.setSize(50, 20)
 	c.load.loading = true
 	c.load.loading, c.load.err = false, errors.New("offline")
-	if c.isLoading() || !strings.Contains(c.view(true), "press r to retry") {
+	if c.isLoading() || !strings.Contains(c.view(focused), "press r to retry") {
 		t.Fatal("cold failure did not become retryable")
 	}
 	c.load.loading, c.load.err = true, nil
@@ -175,7 +180,7 @@ func TestLoadFailureAndRetryKeepCachedContentVisible(t *testing.T) {
 	}
 	c.replaceItems(testMovies("Alpha"))
 	c.load.loading, c.load.err = false, errors.New("offline")
-	if !strings.Contains(c.view(true), "Refresh failed") || !strings.Contains(c.view(true), "Alpha") {
+	if !strings.Contains(c.view(focused), "Refresh failed") || !strings.Contains(c.view(focused), "Alpha") {
 		t.Fatal("refresh failure hid cached content or retry state")
 	}
 	c.load.loading, c.load.err = true, nil

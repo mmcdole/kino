@@ -33,23 +33,24 @@ func (m *Model) View() string {
 
 		// Build columns list based on what's visible
 		var columnViews []string
+		active, inactive := panelStyles(m.borderless)
 
 		// Add grandparent column if visible (3+ columns, inspector hidden)
 		if layout.grandparentWidth > 0 {
-			columnViews = append(columnViews, m.columns[topIdx-2].view(false))
+			columnViews = append(columnViews, m.columns[topIdx-2].view(inactive))
 		}
 
 		// Add parent column if visible (2+ columns)
 		if layout.parentWidth > 0 {
-			columnViews = append(columnViews, m.columns[topIdx-1].view(false))
+			columnViews = append(columnViews, m.columns[topIdx-1].view(inactive))
 		}
 
 		// Active column is always visible
-		columnViews = append(columnViews, currentCol.view(true))
+		columnViews = append(columnViews, currentCol.view(active))
 
 		// Add inspector if visible
 		if layout.inspectorWidth > 0 {
-			columnViews = append(columnViews, m.inspector.view(currentCol.selectedItem()))
+			columnViews = append(columnViews, m.inspector.view(currentCol.selectedItem(), inactive))
 		}
 
 		content = lipgloss.JoinHorizontal(lipgloss.Top, columnViews...)
@@ -165,7 +166,7 @@ SEARCH & VIEW                      x      Delete / remove
   f          Global search         r      Refresh view
   s          Sort                  R      Refresh all
   i          Toggle inspector      q      Quit
-                                   L      Logout
+  b          Toggle borders        L      Logout
                                    Esc    Close / Cancel
 
 Press any key to return...

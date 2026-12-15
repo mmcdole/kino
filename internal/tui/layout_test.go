@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mmcdole/kino/internal/media"
 )
 
@@ -62,5 +63,38 @@ func TestColumnLayoutFitsWindow(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestToggleBordersPreservesLayout(t *testing.T) {
+	m, _ := summaryModel(t, &media.Show{Title: "Selected show", Summary: "Synopsis"})
+	m.setLibraries([]media.Library{{ID: "a", Name: "Indian Movies"}})
+	m.showInspector = true
+	updateModel(m, tea.WindowSizeMsg{Width: 100, Height: 25})
+	toggle := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("b")}
+	framed := ansi.Strip(m.View())
+	if !strings.Contains(framed, "│  Indian Movies  │") || !strings.Contains(framed, "│  Libraries") {
+		t.Fatalf("expected aligned heading and balanced library margins:\n%s", framed)
+	}
+	updateModel(m, toggle)
+	plain := ansi.Strip(m.View())
+	if strings.ContainsAny(plain, "╭╮╰╯│─") {
+		t.Fatalf("unexpected border:\n%s", plain)
+	}
+	if w, h := lipgloss.Size(plain); w != 100 || h != 25 {
+		t.Fatalf("borderless size = %dx%d", w, h)
+	}
+	withoutFrame := strings.Map(func(r rune) rune {
+		if strings.ContainsRune("╭╮╰╯│─", r) {
+			return ' '
+		}
+		return r
+	}, framed)
+	if plain != withoutFrame {
+		t.Fatalf("toggling borders moved content:\n%s\n%s", framed, plain)
+	}
+	updateModel(m, toggle)
+	if ansi.Strip(m.View()) != framed {
+		t.Fatal("restoring borders changed the view")
 	}
 }

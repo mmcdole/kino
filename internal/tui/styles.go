@@ -20,16 +20,21 @@ var (
 	errorColor     = lipgloss.Color("#EF4444")
 )
 
-// Borders
-var (
-	activeBorder = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(accentColor)
+type panelStyle struct {
+	frame   lipgloss.Style
+	heading lipgloss.Style
+}
 
-	inactiveBorder = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(mutedColor)
-)
+// Hidden borders preserve the same gutters, row count and wrapping.
+func panelStyles(borderless bool) (active, inactive panelStyle) {
+	if borderless {
+		frame := lipgloss.NewStyle().Border(lipgloss.HiddenBorder())
+		return panelStyle{frame, accentStyle}, panelStyle{frame, dimStyle}
+	}
+	frame := lipgloss.NewStyle().Border(lipgloss.RoundedBorder())
+	return panelStyle{frame.BorderForeground(accentColor), accentStyle},
+		panelStyle{frame.BorderForeground(mutedColor), accentStyle}
+}
 
 // Text styles
 var (
@@ -128,6 +133,14 @@ func renderModalRow(text string, width int, selected, active bool) string {
 // Each part is styled explicitly to avoid ANSI reset code issues.
 // Nil Foreground uses the default foreground color.
 func renderListRow(parts []rowPart, selected bool, width int) string {
+	margin := " "
+	if selected {
+		margin = lipgloss.NewStyle().Background(highlightColor).Render(margin)
+	}
+	return margin + renderRowParts(parts, selected, width-2) + margin
+}
+
+func renderRowParts(parts []rowPart, selected bool, width int) string {
 	var result string
 	visibleLen := 0
 
@@ -147,8 +160,8 @@ func renderListRow(parts []rowPart, selected bool, width int) string {
 		visibleLen += lipgloss.Width(part.Text)
 	}
 
-	// Add padding to fill width (subtract 2 for left/right margin).
-	paddingNeeded := width - visibleLen - 2
+	// Pad the rest of the row.
+	paddingNeeded := width - visibleLen
 	if paddingNeeded > 0 {
 		padStyle := lipgloss.NewStyle()
 		if selected {
@@ -157,14 +170,7 @@ func renderListRow(parts []rowPart, selected bool, width int) string {
 		result += padStyle.Render(strings.Repeat(" ", paddingNeeded))
 	}
 
-	// Add margins.
-	marginStyle := lipgloss.NewStyle()
-	if selected {
-		marginStyle = marginStyle.Background(highlightColor)
-	}
-	margin := marginStyle.Render(" ")
-
-	return margin + result + margin
+	return result
 }
 
 // rowPart represents a part of a row with optional foreground color.

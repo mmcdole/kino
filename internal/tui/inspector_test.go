@@ -60,10 +60,11 @@ func TestInspectorDistinguishesUnknownZeroAndRefreshing(t *testing.T) {
 }
 
 func TestInspectorMixedLibraryTypeAndStyledTruncation(t *testing.T) {
+	_, inactive := panelStyles(false)
 	var i inspector
 	i.setSize(30, 12)
 	library := &media.Library{ID: "mix", Name: "Home Videos", Type: media.LibraryMixed}
-	if view := ansi.Strip(i.view(library)); !strings.Contains(view, "Type: Mixed") {
+	if view := ansi.Strip(i.view(library, inactive)); !strings.Contains(view, "Type: Mixed") {
 		t.Fatalf("expected Type: Mixed in inspector, got:\n%s", view)
 	}
 
@@ -73,7 +74,7 @@ func TestInspectorMixedLibraryTypeAndStyledTruncation(t *testing.T) {
 		Title:   "Long Summary",
 		Summary: strings.Repeat("word ", 60),
 	}
-	stripped := ansi.Strip(i.view(movie))
+	stripped := ansi.Strip(i.view(movie, inactive))
 	if strings.Contains(stripped, "...…") {
 		t.Fatalf("double ellipsis in truncated inspector body:\n%s", stripped)
 	}
@@ -83,17 +84,18 @@ func TestInspectorMixedLibraryTypeAndStyledTruncation(t *testing.T) {
 }
 
 func TestInspectorSmartAndBuiltInPlaylists(t *testing.T) {
+	_, inactive := panelStyles(false)
 	var i inspector
 	i.setSize(34, 14)
 
 	watchlist := &media.Playlist{ID: "wl", Title: "Watchlist", BuiltIn: true, ItemCount: 3}
-	wlView := ansi.Strip(i.view(watchlist))
+	wlView := ansi.Strip(i.view(watchlist, inactive))
 	if !strings.Contains(wlView, "Type: Built-in List") || strings.Contains(wlView, "x: Delete Playlist") {
 		t.Fatalf("unexpected built-in inspector:\n%s", wlView)
 	}
 
 	smart := &media.Playlist{ID: "s1", Title: "Unwatched 80s", Smart: true, ItemCount: 14}
-	smartView := ansi.Strip(i.view(smart))
+	smartView := ansi.Strip(i.view(smart, inactive))
 	if !strings.Contains(smartView, "Type: Smart List") || !strings.Contains(smartView, "x: Delete Playlist") {
 		t.Fatalf("unexpected smart list inspector:\n%s", smartView)
 	}

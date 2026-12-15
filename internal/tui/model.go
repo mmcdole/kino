@@ -43,6 +43,7 @@ type Model struct {
 	columns       []*listColumn
 	inspector     inspector
 	showInspector bool
+	borderless    bool
 	spinnerFrame  int
 	ticking       bool // a spinner tick is scheduled
 

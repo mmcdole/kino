@@ -73,7 +73,8 @@ func (c *listColumn) renderLibraryItem(lib media.Library, selected bool, width i
 		{Text: prefix, Foreground: &prefixFg},
 		{Text: title},
 	}
-	return renderListRow(parts, selected, width)
+	// The status prefix doubles as the two-cell left margin.
+	return renderRowParts(parts, selected, width)
 }
 
 func (c *listColumn) watchPart(status media.WatchStatus) rowPart {

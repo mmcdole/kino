@@ -131,16 +131,12 @@ func (c *listColumn) update(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
-func (c *listColumn) view(focused bool) string {
-	style := inactiveBorder
-	if focused {
-		style = activeBorder
-	}
-	frameW, frameH := style.GetFrameSize()
-	return style.
+func (c *listColumn) view(style panelStyle) string {
+	frameW, frameH := style.frame.GetFrameSize()
+	return style.frame.
 		Width(c.width - frameW).
 		Height(c.height - frameH).
-		Render(c.renderContent())
+		Render(c.renderContent(style))
 }
 
 func (c *listColumn) setSize(width, height int) {
@@ -318,14 +314,14 @@ func (c *listColumn) resizeRows() {
 	c.scroll()
 }
 
-func (c *listColumn) renderContent() string {
+func (c *listColumn) renderContent(style panelStyle) string {
 	itemWidth := max(c.width-borderWidth, 10)
 
 	title := "  " + c.title
 	if c.isRefreshing() && c.load.showSpinner {
 		title = spinnerFrames[c.spinnerFrame%len(spinnerFrames)] + " " + c.title
 	}
-	titleLine := accentStyle.Render(truncate(title, itemWidth))
+	titleLine := style.heading.Render(truncate(title, itemWidth))
 
 	if c.isLoading() {
 		spinner := spinnerFrames[c.spinnerFrame%len(spinnerFrames)]
