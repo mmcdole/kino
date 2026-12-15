@@ -106,7 +106,7 @@ func TestOpeningLibraryReusesInFlightSyncWithoutDuplicateFetch(t *testing.T) {
 	m.setLibraries(b.libraries)
 
 	// Start background sync (without waiting yet).
-	syncCmd := m.loadLibrary(b.libraries[0], false)
+	syncCmd := m.loadLibrary(b.libraries[0], normalLoad)
 	done := make(chan tea.Msg, 1)
 	go func() {
 		// Extract the fetch command from the batch.
@@ -157,7 +157,7 @@ func TestRemovedShowPrunesOrphanedColumns(t *testing.T) {
 
 	// Server removes show1; refreshing the shows library prunes the seasons column.
 	b.items["shows"] = nil
-	runCmd(m, m.loadLibrary(b.libraries[0], true))
+	runCmd(m, m.loadLibrary(b.libraries[0], forcedLoad))
 	if len(m.columns) != 2 || m.notice.Kind != noticeAlert {
 		t.Fatalf("orphaned column was not pruned: cols=%d notice=%+v", len(m.columns), m.notice)
 	}
@@ -220,7 +220,7 @@ func TestFilteredParentIsNotFalselyPrunedAndRefreshAllFetchesOnce(t *testing.T) 
 		t.Fatalf("refresh-all fetched %d library calls for 2 libraries, want 2", got)
 	}
 	// A non-forced load must use the refreshed library version and hit the cache.
-	runCmd(m, m.loadColumn(m.topColumn(), false))
+	runCmd(m, m.loadColumn(m.topColumn(), normalLoad))
 	if got := b.itemCalls.Load() - before; got != 2 {
 		t.Fatalf("reloading the open library bypassed the fresh cache: %d calls", got)
 	}
@@ -344,7 +344,7 @@ func TestOpenPlaylistUsesRefreshedRulesEvenWhenFilteredOut(t *testing.T) {
 	parent.setFilter("Other")
 
 	b.playlists[0] = &media.Playlist{ID: "p", Title: "Recommended", Smart: true}
-	runCmd(m, m.loadPlaylists(true))
+	runCmd(m, m.loadPlaylists(forcedLoad))
 	if col := m.topColumn(); col.kind != colPlaylistItems || col.title != "Recommended" || col.selectedMediaItem() == nil {
 		t.Fatalf("expected renamed playlist with its movie, got %q (%v)", col.title, col.kind)
 	}
@@ -358,9 +358,9 @@ func TestBackKeepsSharedLoadAndCancelsChild(t *testing.T) {
 	m := testModel(t)
 	m.openLibrary(m.libraries[0])
 	lib := m.topColumn()
-	shared, _ := m.beginLoad(lib.load)
+	shared, _ := m.beginLoad(lib.load, normalLoad)
 	m.openSeasons(lib.id, &media.Show{ID: "show"})
-	child, _ := m.beginLoad(m.topColumn().load)
+	child, _ := m.beginLoad(m.topColumn().load, normalLoad)
 	m.popTo(1)
 	if child.Err() != context.Canceled || shared.Err() != nil {
 		t.Fatalf("unexpected cancellation: child=%v shared=%v", child.Err(), shared.Err())
@@ -371,9 +371,9 @@ func TestSupersededLoadIgnoresLateSpinnerAndResult(t *testing.T) {
 	m := testModel(t)
 	m.openLibrary(m.libraries[0])
 	col := m.topColumn()
-	previous, old := m.beginLoad(col.load)
+	previous, old := m.beginLoad(col.load, normalLoad)
 	m.revealSpinner(old)
-	m.loadColumn(col, true)
+	m.loadColumn(col, forcedLoad)
 	if previous.Err() != context.Canceled {
 		t.Fatal("refresh did not cancel previous load")
 	}
@@ -381,5 +381,40 @@ func TestSupersededLoadIgnoresLateSpinnerAndResult(t *testing.T) {
 	m.handleLibraryLoaded(libraryLoadedMsg{libID: col.id, loadID: old, err: errors.New("late failure")})
 	if !col.load.loading || col.load.showSpinner || col.load.err != nil {
 		t.Fatalf("superseded load changed current state: %+v", col.load)
+	}
+}
+
+func TestManualRefreshFeedback(t *testing.T) {
+	b := &stubBackend{libraries: []media.Library{{ID: "tv", Name: "TV", Type: media.LibraryShow}, {ID: "films", Name: "Films", Type: media.LibraryMovie}}}
+	m := New(context.Background(), catalog.New(b, ""), &stubPlayback{}, Options{})
+	t.Cleanup(m.cancel)
+	runCmd(m, m.Init())
+	tv := m.statusFor("tv")
+	if tv.refreshed() {
+		t.Fatal("startup showed manual feedback")
+	}
+	m.libraryColumn().moveTo(0)
+	m.handleRefresh()
+	st := m.statusFor(m.libraryColumn().selectedLibrary().ID)
+	old := clearRefreshMsg{&st.loadState, st.loadID}
+	if cmd := st.finishSync(0, nil); cmd == nil || !st.refreshed() {
+		t.Fatal("fast refresh had no feedback")
+	}
+	runCmd(m, m.handleRefreshAll())
+	m.update(old)
+	for _, id := range []string{"tv", "films", playlistsLibraryID} {
+		s := m.statusFor(id)
+		if !s.refreshed() {
+			t.Fatalf("missing feedback for %s", id)
+		}
+		m.update(clearRefreshMsg{&s.loadState, s.loadID})
+		if s.refreshed() {
+			t.Fatal("feedback did not expire")
+		}
+	}
+	m.handleRefresh()
+	st.finishSync(0, errors.New("offline"))
+	if st.refreshed() {
+		t.Fatal("failed refresh marked successful")
 	}
 }

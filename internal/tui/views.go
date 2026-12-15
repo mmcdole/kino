@@ -9,7 +9,7 @@ import (
 
 // renderSpinner renders a loading spinner
 func renderSpinner(frame int) string {
-	return accentStyle.Render(spinnerFrames[frame%len(spinnerFrames)])
+	return theme.accentStyle.Render(spinnerFrames[frame%len(spinnerFrames)])
 }
 
 // View renders the application
@@ -94,13 +94,13 @@ func (m *Model) renderFooter() string {
 	if m.notice.Text != "" {
 		switch m.notice.Kind {
 		case noticeAlert:
-			left = alertStyle.Render(m.notice.Text) + dimStyle.Render("  esc to dismiss")
+			left = theme.alertStyle.Render(m.notice.Text) + theme.dimStyle.Render("  esc to dismiss")
 		case noticeError:
-			left = errorStyle.Render(m.notice.Text)
+			left = theme.errorStyle.Render(m.notice.Text)
 		case noticeSuccess:
-			left = successStyle.Render(m.notice.Text)
+			left = theme.successStyle.Render(m.notice.Text)
 		default:
-			left = dimStyle.Render(m.notice.Text)
+			left = theme.dimStyle.Render(m.notice.Text)
 		}
 	}
 
@@ -110,23 +110,23 @@ func (m *Model) renderFooter() string {
 		switch top.kind {
 		case colPlaylists:
 			if pl := top.selectedPlaylist(); pl != nil && pl.CanDelete() {
-				center = accentStyle.Render("x") + dimStyle.Render(" Delete")
+				center = theme.accentStyle.Render("x") + theme.dimStyle.Render(" Delete")
 			}
 		case colPlaylistItems:
 			if pl := m.currentPlaylist(); pl != nil && pl.CanEdit() {
-				center = accentStyle.Render("x") + dimStyle.Render(" Remove")
+				center = theme.accentStyle.Render("x") + theme.dimStyle.Render(" Remove")
 			}
 		}
 	}
 
 	// Right side: compact background-sync segment + "? help" hint
-	right := accentStyle.Render("?") + dimStyle.Render(" help")
+	right := theme.accentStyle.Render("?") + theme.dimStyle.Render(" help")
 	if n := m.activeSyncCount(); n > 0 {
-		right = renderSpinner(m.spinnerFrame) + dimStyle.Render(fmt.Sprintf(" %d syncing", n)) + "   " + right
+		right = renderSpinner(m.spinnerFrame) + theme.dimStyle.Render(fmt.Sprintf(" %d syncing", n)) + "   " + right
 	}
 
 	if pending := len(m.pending); pending > 0 {
-		right = renderSpinner(m.spinnerFrame) + dimStyle.Render(fmt.Sprintf(" %d pending", pending)) + "   " + right
+		right = renderSpinner(m.spinnerFrame) + theme.dimStyle.Render(fmt.Sprintf(" %d pending", pending)) + "   " + right
 	}
 
 	// Layout: left + centered hints + right
@@ -172,7 +172,7 @@ SEARCH & VIEW                      x      Delete / remove
 Press any key to return...
 `
 
-	return modalStyle.Render(help)
+	return theme.modalStyle.Render(help)
 }
 
 // renderLogoutConfirmation renders the logout confirmation modal
@@ -186,7 +186,7 @@ func (m *Model) renderLogoutConfirmation() string {
         [Y] Yes      [N] No
 `
 
-	return modalStyle.Render(modal)
+	return theme.modalStyle.Render(modal)
 }
 
 // renderDeletePlaylistConfirmation renders the playlist delete confirmation
@@ -202,5 +202,5 @@ func (m *Model) renderDeletePlaylistConfirmation() string {
       [Y] Yes      [N] No
 `, name)
 
-	return modalStyle.Render(modal)
+	return theme.modalStyle.Render(modal)
 }

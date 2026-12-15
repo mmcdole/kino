@@ -106,8 +106,8 @@ func (m *sortModal) view() string {
 
 	hintText := "← asc   desc →"
 	hintPad := max((20-lipgloss.Width(hintText))/2, 0)
-	hint := dimStyle.Render(strings.Repeat(" ", hintPad) + hintText)
+	hint := theme.dimStyle.Render(strings.Repeat(" ", hintPad) + hintText)
 	content := strings.Join(lines, "\n") + "\n\n" + hint
 
-	return modalStyle.Padding(0, 1).Render(modalTitleStyle.Render("Sort by") + "\n" + content)
+	return theme.modalStyle.Padding(0, 1).Render(theme.modalTitleStyle.Render("Sort by") + "\n" + content)
 }

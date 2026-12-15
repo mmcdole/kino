@@ -7,18 +7,74 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Theme color palette.
-var (
-	accentColor    = lipgloss.Color("#E5A00D")
-	infoColor      = lipgloss.Color("#60A5FA")
-	surfaceColor   = lipgloss.Color("#1F2937")
-	highlightColor = lipgloss.Color("#374151")
-	mutedColor     = lipgloss.Color("#6B7280")
-	textColor      = lipgloss.Color("#9CA3AF")
-	brightColor    = lipgloss.Color("#F9FAFB")
-	successColor   = lipgloss.Color("#10B981")
-	errorColor     = lipgloss.Color("#EF4444")
-)
+var theme styles
+
+type styles struct {
+	borders             bool
+	watched, inProgress string
+	accentColor         lipgloss.Color
+	infoColor           lipgloss.Color
+	surfaceColor        lipgloss.Color
+	highlightColor      lipgloss.Color
+	mutedColor          lipgloss.Color
+	textColor           lipgloss.Color
+	brightColor         lipgloss.Color
+	successColor        lipgloss.Color
+	errorColor          lipgloss.Color
+	parentColor         lipgloss.Color
+	titleStyle          lipgloss.Style
+	subtitleStyle       lipgloss.Style
+	dimStyle            lipgloss.Style
+	accentStyle         lipgloss.Style
+	errorStyle          lipgloss.Style
+	alertStyle          lipgloss.Style
+	successStyle        lipgloss.Style
+	modalStyle          lipgloss.Style
+	modalTitleStyle     lipgloss.Style
+	filterPromptStyle   lipgloss.Style
+	surface             lipgloss.Style
+	surfaceTitle        lipgloss.Style
+	surfaceDim          lipgloss.Style
+	surfaceAccent       lipgloss.Style
+	surfaceText         lipgloss.Style
+	searchMatch         lipgloss.Style
+	selectedText        lipgloss.Style
+	selectedMatch       lipgloss.Style
+}
+
+func newStyles(cfg themeConfig) styles {
+	t := styles{borders: cfg.Borders, watched: cfg.Watched, inProgress: cfg.InProgress}
+	base := lipgloss.NewStyle()
+	t.accentColor = cfg.Colors["accent"]
+	t.infoColor = cfg.Colors["info"]
+	t.surfaceColor = cfg.Colors["surface"]
+	t.highlightColor = cfg.Colors["selection"]
+	t.mutedColor = cfg.Colors["muted"]
+	t.textColor = cfg.Colors["text"]
+	t.brightColor = cfg.Colors["bright"]
+	t.successColor = cfg.Colors["success"]
+	t.errorColor = cfg.Colors["error"]
+	t.parentColor = cfg.Colors["parent_selection"]
+	t.titleStyle = base.Foreground(t.brightColor).Bold(true)
+	t.subtitleStyle = base.Foreground(t.textColor)
+	t.dimStyle = base.Foreground(t.mutedColor)
+	t.accentStyle = base.Foreground(t.accentColor)
+	t.errorStyle = base.Foreground(t.errorColor)
+	t.alertStyle = t.errorStyle.Bold(true)
+	t.successStyle = base.Foreground(t.successColor)
+	t.modalStyle = t.subtitleStyle.Background(t.surfaceColor).Padding(1, 2)
+	t.modalTitleStyle = t.titleStyle.MarginBottom(1)
+	t.filterPromptStyle = t.accentStyle.Bold(true)
+	t.surface = base.Background(t.surfaceColor)
+	t.surfaceTitle = t.titleStyle.Background(t.surfaceColor)
+	t.surfaceDim = t.dimStyle.Background(t.surfaceColor)
+	t.surfaceAccent = t.accentStyle.Background(t.surfaceColor)
+	t.surfaceText = t.subtitleStyle.Background(t.surfaceColor)
+	t.searchMatch = t.surfaceAccent.Bold(true)
+	t.selectedText = base.Foreground(t.brightColor).Background(t.highlightColor)
+	t.selectedMatch = t.searchMatch.Background(t.highlightColor)
+	return t
+}
 
 type rowState uint8
 
@@ -40,58 +96,12 @@ func panelStyles(showBorders bool) (active, inactive panelStyle) {
 	if showBorders {
 		frame = frame.Border(lipgloss.RoundedBorder())
 	}
-	return panelStyle{frame.BorderForeground(accentColor), accentStyle.Bold(true), activeRow},
-		panelStyle{frame.BorderForeground(mutedColor), subtitleStyle.Bold(true), parentRow}
+	return panelStyle{frame.BorderForeground(theme.accentColor), theme.accentStyle.Bold(true), activeRow},
+		panelStyle{frame.BorderForeground(theme.mutedColor), theme.subtitleStyle.Bold(true), parentRow}
 }
-
-// Text styles
-var (
-	titleStyle = lipgloss.NewStyle().
-			Foreground(brightColor).
-			Bold(true)
-
-	subtitleStyle = lipgloss.NewStyle().
-			Foreground(textColor)
-
-	dimStyle = lipgloss.NewStyle().
-			Foreground(mutedColor)
-
-	accentStyle = lipgloss.NewStyle().
-			Foreground(accentColor)
-
-	errorStyle = lipgloss.NewStyle().
-			Foreground(errorColor)
-
-	// alertStyle marks persistent, actionable notices (bold to stand apart
-	// from transient errors).
-	alertStyle = lipgloss.NewStyle().
-			Foreground(errorColor).
-			Bold(true)
-
-	successStyle = lipgloss.NewStyle().
-			Foreground(successColor)
-)
-
-// Modal styles
-var (
-	modalStyle = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(accentColor).
-			Padding(1, 2).
-			Background(surfaceColor)
-
-	modalTitleStyle = lipgloss.NewStyle().
-			Foreground(brightColor).
-			Bold(true).
-			MarginBottom(1)
-)
 
 // spinnerFrames contains the animation frames for the loading spinner
 var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
-
-var filterPromptStyle = lipgloss.NewStyle().
-	Foreground(accentColor).
-	Bold(true)
 
 // truncate truncates a string to the given display width with ellipsis.
 func truncate(s string, width int) string {
@@ -121,11 +131,11 @@ func renderModalRow(text string, width int, selected, active bool) string {
 	style := lipgloss.NewStyle()
 	switch {
 	case selected:
-		style = style.Foreground(brightColor).Background(highlightColor)
+		style = style.Foreground(theme.brightColor).Background(theme.highlightColor)
 	case active:
-		style = style.Foreground(accentColor)
+		style = style.Foreground(theme.accentColor)
 	default:
-		style = style.Foreground(textColor)
+		style = style.Foreground(theme.textColor)
 	}
 	return style.Render(pad(text, width))
 }
@@ -133,11 +143,11 @@ func renderModalRow(text string, width int, selected, active bool) string {
 func (state rowState) style() lipgloss.Style {
 	switch state {
 	case activeRow:
-		return titleStyle.Background(highlightColor)
+		return theme.titleStyle.Background(theme.highlightColor)
 	case parentRow:
-		return lipgloss.NewStyle().Foreground(brightColor).Background(lipgloss.Color("#292E36"))
+		return lipgloss.NewStyle().Foreground(theme.brightColor).Background(theme.parentColor)
 	default:
-		return subtitleStyle
+		return theme.subtitleStyle
 	}
 }
 

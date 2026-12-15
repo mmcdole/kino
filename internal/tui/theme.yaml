@@ -1,0 +1,17 @@
+# Copy any settings you want to change into theme.yaml next to config.yaml.
+borders: false
+# Each marker must occupy one terminal cell.
+watched: "✓"
+in_progress: "▶"
+
+colors:
+  bright: "#E6E6E6"
+  text: "#A6A6A6"
+  muted: "#808080"
+  accent: "#E5A00D"
+  selection: "#383838"
+  parent_selection: "#292929"
+  surface: "#262626"
+  info: "#A6A6A6"
+  success: "#46B887"
+  error: "#F06464"

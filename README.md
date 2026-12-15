@@ -86,6 +86,25 @@ On WSL and Windows, Kino detects Windows-side players (PotPlayer, mpv.exe, VLC) 
 
 If no media player is found, Kino returns an error prompting you to install mpv (or VLC) or set `player.command`.
 
+### Appearance
+
+Create `theme.yaml` beside your active `config.yaml` (usually `~/.config/kino/theme.yaml`) and restart Kino. Include only the settings you want to change. The [built-in theme](internal/tui/theme.yaml) lists every color and default.
+
+```yaml
+borders: true
+watched: "✓"
+in_progress: ">"
+colors:
+  accent: "#E5A00D"
+  selection: "#383838"
+```
+
+Kino starts borderless by default. Press `b` to toggle column borders for this session. The browser uses your terminal background. Quote `#RRGGBB` colors so YAML preserves them.
+
+Each marker must be one printable character that fits in one terminal cell. The default `▶` marks items in progress. Set `ui.show_watch_status` to `false` in `config.yaml` to hide both markers in lists.
+
+After a manual refresh (`r` or `R`), a check briefly appears beside each successfully refreshed library or column heading.
+
 ## Development
 
 See the [architecture guide](docs/architecture.md) for the package layout, key workflows, and verification commands.

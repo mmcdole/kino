@@ -71,8 +71,9 @@ func newListColumn(title string, opts columnConfig) *listColumn {
 	ti := textinput.New()
 	ti.Placeholder = "type to filter..."
 	ti.Prompt = "/ "
-	ti.PromptStyle = filterPromptStyle
-	ti.TextStyle = accentStyle
+	ti.PromptStyle = theme.filterPromptStyle
+	ti.TextStyle = theme.accentStyle
+	ti.PlaceholderStyle = theme.dimStyle
 
 	return &listColumn{
 		opts:        opts,
@@ -319,15 +320,17 @@ func (c *listColumn) heading(style panelStyle, width int) string {
 	prefix := "  "
 	if c.isRefreshing() && c.load.showSpinner {
 		prefix = spinnerFrames[c.spinnerFrame%len(spinnerFrames)] + " "
+	} else if c.load.refreshed() {
+		prefix = "✓ "
 	}
 	if c.kind != colLibraries {
 		prefix = " " + prefix
 	}
 	title := prefix + c.title
 	if count := len(c.visible); count > c.rows {
-		position := fmt.Sprintf("%d/%d ", c.cursor+1, count)
+		position := fmt.Sprintf(" %d / %d ", c.cursor+1, count)
 		if gap := width - lipgloss.Width(title) - len(position); gap >= 2 {
-			return style.heading.Render(title) + strings.Repeat(" ", gap) + dimStyle.Render(position)
+			return style.heading.Render(title) + strings.Repeat(" ", gap) + theme.dimStyle.Render(position)
 		}
 	}
 	return style.heading.Render(truncate(title, width))
@@ -341,27 +344,27 @@ func (c *listColumn) renderContent(style panelStyle) string {
 		spinner := spinnerFrames[c.spinnerFrame%len(spinnerFrames)]
 		loadingLine := " "
 		if c.load.showSpinner {
-			loadingLine = dimStyle.Render(spinner + " Loading...")
+			loadingLine = theme.dimStyle.Render(spinner + " Loading...")
 		}
 		return titleLine + "\n" + " " + "\n" + loadingLine + "\n" + " "
 	}
 
 	if c.hasLoadFailed() && !c.hasContent {
-		failedLine := errorStyle.Render("✗ Failed to load")
-		retryLine := dimStyle.Render("press r to retry")
+		failedLine := theme.errorStyle.Render("✗ Failed to load")
+		retryLine := theme.dimStyle.Render("press r to retry")
 		return titleLine + "\n" + " " + "\n" + failedLine + "\n" + retryLine
 	}
 
 	count := len(c.visible)
 	if count == 0 {
-		emptyMsg := dimStyle.Render("No items")
+		emptyMsg := theme.dimStyle.Render("No items")
 		if c.filterActive && c.query != "" {
-			emptyMsg = dimStyle.Render("No matches")
+			emptyMsg = theme.dimStyle.Render("No matches")
 		}
 		header, footer := " ", " "
 		if c.hasLoadFailed() {
-			header = errorStyle.Render("Refresh failed")
-			footer = dimStyle.Render("press r to retry")
+			header = theme.errorStyle.Render("Refresh failed")
+			footer = theme.dimStyle.Render("press r to retry")
 		}
 		content := titleLine + "\n" + header + "\n" + emptyMsg + "\n" + footer
 		if c.filterActive {
@@ -373,7 +376,7 @@ func (c *listColumn) renderContent(style panelStyle) string {
 	end := min(c.offset+c.rows, count)
 	lines := []string{titleLine, ""}
 	if c.hasLoadFailed() {
-		lines[1] = errorStyle.Render(truncate("Refresh failed · r to retry", itemWidth))
+		lines[1] = theme.errorStyle.Render(truncate("Refresh failed · r to retry", itemWidth))
 	}
 	for pos := c.offset; pos < end; pos++ {
 		state := normalRow
@@ -394,7 +397,7 @@ func (c *listColumn) renderFilterBar() string {
 	if c.query == "" {
 		return input
 	}
-	return input + dimStyle.Render(fmt.Sprintf(" [%d/%d]", len(c.visible), len(c.items)))
+	return input + theme.dimStyle.Render(fmt.Sprintf(" [%d/%d]", len(c.visible), len(c.items)))
 }
 
 func displayTitle(item media.ListItem) string {

@@ -173,6 +173,15 @@ func defaultLogPath() string {
 	}
 }
 
+// ThemePath locates the optional theme beside the active config file.
+func (c *Config) ThemePath() string {
+	dir := defaultConfigPath()
+	if c.path != "" {
+		dir = filepath.Dir(c.path)
+	}
+	return filepath.Join(dir, "theme.yaml")
+}
+
 // defaultConfigPath returns the default config file path for the current OS
 func defaultConfigPath() string {
 	switch runtime.GOOS {

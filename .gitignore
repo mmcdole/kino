@@ -11,6 +11,7 @@ combined.go.txt
 
 # Config with secrets
 config.yaml
+/theme.yaml
 
 # Local Claude Code config
 .claude/settings.json

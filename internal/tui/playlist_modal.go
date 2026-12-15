@@ -39,6 +39,9 @@ func newPlaylistModal() playlistModal {
 	ti := textinput.New()
 	ti.Placeholder = "Playlist name..."
 	ti.Prompt = "> "
+	ti.PromptStyle = theme.surfaceAccent
+	ti.TextStyle = theme.surfaceText
+	ti.PlaceholderStyle = theme.surfaceDim
 	ti.CharLimit = 50
 	ti.Width = 33
 
@@ -143,7 +146,7 @@ func (m *playlistModal) update(msg tea.Msg) (tea.Cmd, outcome, bool) {
 // view renders the playlist modal; its parent owns screen placement.
 func (m *playlistModal) view() string {
 	if m.loading {
-		return modalStyle.Render("Loading playlists…\n\nEsc: Cancel")
+		return theme.modalStyle.Render("Loading playlists…\n\nEsc: Cancel")
 	}
 	modalWidth := 40
 	if m.width > 0 && m.width < 60 {
@@ -158,7 +161,7 @@ func (m *playlistModal) view() string {
 	if m.item != nil {
 		title = "Add to Playlist: " + truncate(m.item.GetTitle(), 25)
 	}
-	lines = append(lines, modalTitleStyle.Render(title), "")
+	lines = append(lines, theme.modalTitleStyle.Render(title), "")
 
 	rowWidth := modalWidth - 4
 	for i, row := range m.rows {
@@ -177,9 +180,9 @@ func (m *playlistModal) view() string {
 	case m.cursor == len(m.rows):
 		createLine = renderModalRow("[+] Create new playlist...", rowWidth, true, false)
 	default:
-		createLine = dimStyle.Render(pad("[+] Create new playlist...", rowWidth))
+		createLine = theme.dimStyle.Render(pad("[+] Create new playlist...", rowWidth))
 	}
-	lines = append(lines, "", "  "+createLine, "", dimStyle.Render("Space: Toggle  n: New  Esc: Done"))
+	lines = append(lines, "", "  "+createLine, "", theme.dimStyle.Render("Space: Toggle  n: New  Esc: Done"))
 
-	return modalStyle.Width(modalWidth).Render(strings.Join(lines, "\n"))
+	return theme.modalStyle.Width(modalWidth).Render(strings.Join(lines, "\n"))
 }

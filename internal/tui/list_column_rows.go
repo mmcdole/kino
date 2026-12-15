@@ -48,15 +48,18 @@ func (c *listColumn) renderLibraryItem(lib media.Library, state rowState, width 
 	st := c.libraryStatus[lib.ID]
 
 	prefix := "  "
-	prefixFg := mutedColor
+	prefixFg := theme.mutedColor
 	if st != nil {
 		switch {
 		case st.loading && st.showSpinner:
 			prefix = spinnerFrames[c.spinnerFrame%len(spinnerFrames)] + " "
-			prefixFg = accentColor
+			prefixFg = theme.accentColor
+		case st.refreshed():
+			prefix = "✓ "
+			prefixFg = theme.successColor
 		case st.err != nil:
 			prefix = "✗ "
-			prefixFg = errorColor
+			prefixFg = theme.errorColor
 		}
 	}
 
@@ -76,9 +79,9 @@ func (c *listColumn) watchPart(status media.WatchStatus) rowPart {
 	}
 	switch status {
 	case media.WatchStatusWatched:
-		return rowPart{Text: "✓", Foreground: &mutedColor}
+		return rowPart{Text: theme.watched, Foreground: &theme.mutedColor}
 	case media.WatchStatusInProgress:
-		return rowPart{Text: "◐", Foreground: &accentColor}
+		return rowPart{Text: theme.inProgress, Foreground: &theme.accentColor}
 	default:
 		return rowPart{Text: " "}
 	}
@@ -97,7 +100,7 @@ func (c *listColumn) renderWatchedRow(status media.WatchStatus, title string, ye
 	if year > 0 {
 		suffix := fmt.Sprintf(" (%d)", year)
 		if lipgloss.Width(title)+len(suffix) <= availableForTitle {
-			parts = append(parts, rowPart{Text: suffix, Foreground: &mutedColor})
+			parts = append(parts, rowPart{Text: suffix, Foreground: &theme.mutedColor})
 		}
 	}
 	parts = appendSortTag(parts, tag, width)
@@ -106,9 +109,9 @@ func (c *listColumn) renderWatchedRow(status media.WatchStatus, title string, ye
 
 func (c *listColumn) renderEpisodeItem(item media.Item, state rowState, width int) string {
 	code := episodeCode(item)
-	codeColor := mutedColor
+	codeColor := theme.mutedColor
 	if state == activeRow {
-		codeColor = accentColor
+		codeColor = theme.accentColor
 	}
 	tag := c.sortTag(&item)
 
@@ -129,15 +132,15 @@ func (c *listColumn) renderEpisodeItem(item media.Item, state rowState, width in
 func (c *listColumn) renderPlaylistItem(playlist media.Playlist, state rowState, width int) string {
 	countStr := fmt.Sprintf(" (%d)", playlist.ItemCount)
 	title := truncate(playlist.Title, max(5, width-4-len(countStr)))
-	icon := "▶ "
+	icon := "≡ "
 	if playlist.Smart {
 		icon = "✦ "
 	}
 
 	parts := []rowPart{
-		{Text: icon, Foreground: &mutedColor},
+		{Text: icon, Foreground: &theme.mutedColor},
 		{Text: title},
-		{Text: countStr, Foreground: &mutedColor},
+		{Text: countStr, Foreground: &theme.mutedColor},
 	}
 	return renderListRow(parts, state, width)
 }
@@ -179,5 +182,5 @@ func appendSortTag(parts []rowPart, tag string, width int) []rowPart {
 		used += lipgloss.Width(p.Text)
 	}
 	gap := max(1, width-used-len(tag))
-	return append(parts, rowPart{Text: strings.Repeat(" ", gap) + tag, Foreground: &mutedColor})
+	return append(parts, rowPart{Text: strings.Repeat(" ", gap) + tag, Foreground: &theme.mutedColor})
 }

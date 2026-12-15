@@ -204,7 +204,7 @@ func TestWatchIndicatorsAndYearFit(t *testing.T) {
 		played bool
 		offset time.Duration
 		mark   string
-	}{{false, 0, " "}, {false, time.Minute, "◐"}, {true, 0, "✓"}} {
+	}{{false, 0, " "}, {false, time.Minute, "▶"}, {true, 0, "✓"}} {
 		item.IsPlayed, item.ViewOffset = tc.played, tc.offset
 		got := ansi.Strip(c.renderRow(item, normalRow, 16))
 		if got != " "+tc.mark+" Pantheon     " {
@@ -225,7 +225,7 @@ func TestHeadingShowsPositionWhenScrolling(t *testing.T) {
 	c.moveTo(3)
 	active, _ := panelStyles(false)
 	view := ansi.Strip(c.renderContent(active))
-	if !strings.HasPrefix(view, "   TV") || !strings.Contains(view, "4/5") || strings.Contains(view, "more") {
+	if !strings.HasPrefix(view, "   TV") || !strings.Contains(view, "4 / 5") || strings.Contains(view, "more") {
 		t.Fatalf("unexpected column:\n%s", view)
 	}
 }

@@ -200,7 +200,7 @@ func (m *Model) pushColumn(c *listColumn) tea.Cmd {
 	m.populateFromCache(c)
 	m.columns = append(m.columns, c)
 	m.updateLayout()
-	return m.loadColumn(c, false)
+	return m.loadColumn(c, normalLoad)
 }
 
 func (m *Model) handleBack() tea.Cmd {

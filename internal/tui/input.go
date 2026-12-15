@@ -155,28 +155,28 @@ func (m *Model) handleRefresh() tea.Cmd {
 	}
 	if top.kind == colLibraries {
 		if top.load.err != nil {
-			return m.loadLibraries(true)
+			return m.loadLibraries(manualRefresh)
 		}
 		lib := top.selectedLibrary()
 		if lib == nil {
-			return m.loadLibraries(true)
+			return m.loadLibraries(manualRefresh)
 		}
 		if lib.ID == playlistsLibraryID {
-			return m.loadPlaylists(true)
+			return m.loadPlaylists(manualRefresh)
 		}
-		return m.loadLibrary(*lib, true)
+		return m.loadLibrary(*lib, manualRefresh)
 	}
-	return m.loadColumn(top, true)
+	return m.loadColumn(top, manualRefresh)
 }
 
 func (m *Model) handleRefreshAll() tea.Cmd {
 	m.refreshAllPending = true
 	cmds := []tea.Cmd{
-		m.loadLibraries(true),
+		m.loadLibraries(forcedLoad),
 	}
 	for _, c := range m.columns[1:] {
 		if !c.sharesLoad() {
-			cmds = append(cmds, m.loadColumn(c, true))
+			cmds = append(cmds, m.loadColumn(c, manualRefresh))
 		}
 	}
 	return tea.Batch(cmds...)

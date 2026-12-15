@@ -97,6 +97,7 @@ func New(ctx context.Context, cat *catalog.Catalog, playback Playback, opts Opti
 	ctx, cancel := context.WithCancel(ctx)
 	statuses := make(map[string]*libraryStatus)
 	m := &Model{
+		showBorders:   theme.borders,
 		ctx:           ctx,
 		cancel:        cancel,
 		catalog:       cat,
@@ -129,7 +130,7 @@ func New(ctx context.Context, cat *catalog.Catalog, playback Playback, opts Opti
 }
 
 func (m *Model) Init() tea.Cmd {
-	return m.loadLibraries(true)
+	return m.loadLibraries(forcedLoad)
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -177,6 +178,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		return tick()
+	case clearRefreshMsg:
+		if msg.state.loadID == msg.loadID {
+			msg.state.mode = normalLoad
+		}
+		return nil
 	case showSpinnerMsg:
 		m.revealSpinner(msg.loadID)
 		return nil
@@ -240,7 +246,7 @@ func (m *Model) handleWatched(msg watchedMsg) tea.Cmd {
 		var cmds []tea.Cmd
 		cmds = append(cmds, m.notifyError("Update failed", msg.err))
 		if top := m.topColumn(); top != nil && top.kind != colLibraries {
-			cmds = append(cmds, m.loadColumn(top, true))
+			cmds = append(cmds, m.loadColumn(top, forcedLoad))
 		}
 		return tea.Batch(cmds...)
 	}
@@ -254,11 +260,11 @@ func (m *Model) handleWatched(msg watchedMsg) tea.Cmd {
 
 func (m *Model) handlePlaylistAction(msg playlistActionMsg) tea.Cmd {
 	delete(m.pending, msg.pendingKey)
-	cmds := []tea.Cmd{m.loadPlaylists(true)}
+	cmds := []tea.Cmd{m.loadPlaylists(forcedLoad)}
 	if msg.playlistID != "" && !msg.deleted {
 		for _, c := range m.columns {
 			if c.kind == colPlaylistItems && c.id == msg.playlistID {
-				cmds = append(cmds, m.loadColumn(c, true))
+				cmds = append(cmds, m.loadColumn(c, forcedLoad))
 			}
 		}
 	}
