@@ -121,7 +121,7 @@ func (m *Model) navigateToSearchResult(item search.Entry) tea.Cmd {
 	m.popTo(1)
 	lib := m.findLibrary(item.LibraryID)
 	if lib == nil {
-		return m.notify(noticeError, "Library no longer available")
+		return m.footer.show(noticeError, "Library no longer available")
 	}
 	root := m.libraryColumn()
 	root.clearFilter()
@@ -129,7 +129,7 @@ func (m *Model) navigateToSearchResult(item search.Entry) tea.Cmd {
 	cmd := m.openLibrary(*lib)
 	top := m.topColumn()
 	if top == nil || !top.selectByID(item.ID) {
-		return tea.Batch(cmd, m.notify(noticeError, "Item not found (library may have changed)"))
+		return tea.Batch(cmd, m.footer.show(noticeError, "Item not found (library may have changed)"))
 	}
 	if show, ok := top.selectedItem().(*media.Show); ok {
 		return tea.Batch(cmd, m.openSeasons(lib.ID, show))
@@ -200,7 +200,7 @@ func (m *Model) pushColumn(c *listColumn) tea.Cmd {
 	m.populateFromCache(c)
 	m.columns = append(m.columns, c)
 	m.updateLayout()
-	return m.loadColumn(c, false)
+	return m.loadColumn(c, normalLoad)
 }
 
 func (m *Model) handleBack() tea.Cmd {
@@ -237,7 +237,8 @@ func (m *Model) reconcileNavigation() {
 			continue
 		}
 		m.popTo(i)
-		m.notify(noticeAlert, "Item no longer exists in this view — navigation reset")
+		m.footer.show(noticeAlert, "Item no longer exists in this view — navigation reset")
 		return
 	}
+	m.updateLayout()
 }

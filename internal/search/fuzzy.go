@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // match carries the ranking and highlight positions for one title.
@@ -19,28 +21,61 @@ type match struct {
 type token struct {
 	text  string
 	runes []rune
-	start int // rune offset in original title
+	start int // rune offset in folded title
 	end   int // exclusive rune offset
 }
 
 type preparedTitle struct {
-	lower  string
-	runes  []rune
-	tokens []token
+	folded  string
+	offsets []int
+	runes   []rune
+	tokens  []token
+}
+
+// fold makes Latin accents optional without removing marks from other scripts.
+// Only titles with separate combining marks need a map back to original rune boundaries.
+func fold(s string) ([]rune, []int) {
+	runes := []rune(s)
+	out := runes[:0]
+	var offsets []int
+	for i, r := range runes {
+		if isLatinAccent(r, out) {
+			if offsets == nil {
+				offsets = appendRange(make([]int, 0, len(runes)+1), 0, i+1)
+			}
+			offsets[len(out)] = i + 1
+			continue
+		}
+		if r >= utf8.RuneSelf && unicode.Is(unicode.Latin, r) {
+			// A precomposed letter such as ō decomposes to its base followed by marks.
+			r, _ = utf8.DecodeRuneInString(norm.NFD.String(string(r)))
+		}
+		out = append(out, unicode.ToLower(r))
+		if offsets != nil {
+			offsets = append(offsets, i+1)
+		}
+	}
+	return out, offsets
+}
+
+func isLatinAccent(r rune, prefix []rune) bool {
+	return r >= utf8.RuneSelf && unicode.Is(unicode.Mn, r) && unicode.Is(unicode.Diacritic, r) &&
+		len(prefix) > 0 && unicode.Is(unicode.Latin, prefix[len(prefix)-1])
 }
 
 func prepareTitle(title string) preparedTitle {
-	lower := strings.ToLower(title)
-	runes := []rune(lower)
-	return preparedTitle{
-		lower:  lower,
-		runes:  runes,
-		tokens: tokenizeRunes(runes),
-	}
+	runes, offsets := fold(title)
+	return preparedTitle{folded: string(runes), runes: runes, tokens: tokenizeRunes(runes), offsets: offsets}
 }
 
-// MatchTitles returns the indexes of matching titles, best match first.
-func MatchTitles(query string, titles []string) []int {
+// TitleMatch identifies a title and the sorted rune positions that matched.
+type TitleMatch struct {
+	Index          int
+	MatchedIndexes []int
+}
+
+// MatchTitles returns matching titles, best match first.
+func MatchTitles(query string, titles []string) []TitleMatch {
 	q := prepareQuery(query)
 	if len(q.tokens) == 0 {
 		return nil
@@ -52,11 +87,11 @@ func MatchTitles(query string, titles []string) []int {
 		}
 	}
 	slices.SortFunc(matches, compareMatches)
-	indexes := make([]int, len(matches))
+	results := make([]TitleMatch, len(matches))
 	for i, m := range matches {
-		indexes[i] = m.index
+		results[i] = TitleMatch{Index: m.index, MatchedIndexes: m.positions}
 	}
-	return indexes
+	return results
 }
 
 func compareMatches(a, b match) int {
@@ -73,11 +108,7 @@ type preparedQuery struct {
 }
 
 func prepareQuery(query string) preparedQuery {
-	query = strings.TrimSpace(strings.ToLower(query))
-	if query == "" {
-		return preparedQuery{}
-	}
-	runes := []rune(query)
+	runes, _ := fold(strings.TrimSpace(query))
 	var subseq []rune
 	for _, r := range runes {
 		if !unicode.IsSpace(r) {
@@ -118,6 +149,13 @@ func matchPrepared(pt preparedTitle, q preparedQuery, index int) (match, bool) {
 	if !ok {
 		idxs, score, ok = matchSubsequence(q.subseq, pt.runes)
 	}
+	if ok && pt.offsets != nil {
+		var original []int
+		for _, i := range idxs {
+			original = appendRange(original, pt.offsets[i], pt.offsets[i+1])
+		}
+		idxs = original
+	}
 	return match{index: index, runeLen: len(pt.runes), score: score, positions: idxs}, ok
 }
 
@@ -149,8 +187,8 @@ func matchByTokens(pt preparedTitle, queryTokens []token) ([]int, int, bool) {
 			}
 		}
 		if bestScore < 0 {
-			if idx := strings.Index(pt.lower, qt.text); idx >= 0 {
-				runeStart := utf8.RuneCountInString(pt.lower[:idx])
+			if idx := strings.Index(pt.folded, qt.text); idx >= 0 {
+				runeStart := utf8.RuneCountInString(pt.folded[:idx])
 				bestScore = 150 + runeStart
 				bestIdxs = appendRange(nil, runeStart, runeStart+len(qt.runes))
 			} else {

@@ -19,21 +19,21 @@ func TestMatchTitlesQualityAndUTF8(t *testing.T) {
 
 	t.Run("word order independent", func(t *testing.T) {
 		got := MatchTitles("robot mr", titles)
-		if len(got) == 0 || titles[got[0]] != "Mr. Robot" {
+		if len(got) == 0 || titles[got[0].Index] != "Mr. Robot" {
 			t.Fatalf("got %+v, want Mr. Robot", got)
 		}
 	})
 
 	t.Run("typo tolerance", func(t *testing.T) {
 		got := MatchTitles("incpetion", titles)
-		if len(got) == 0 || titles[got[0]] != "Inception" {
+		if len(got) == 0 || titles[got[0].Index] != "Inception" {
 			t.Fatalf("got %+v, want Inception", got)
 		}
 	})
 
 	t.Run("subsequence fallback", func(t *testing.T) {
 		got := MatchTitles("mrrbt", titles)
-		if len(got) == 0 || titles[got[0]] != "Mr. Robot" {
+		if len(got) == 0 || titles[got[0].Index] != "Mr. Robot" {
 			t.Fatalf("got %+v, want Mr. Robot", got)
 		}
 	})
@@ -41,7 +41,7 @@ func TestMatchTitlesQualityAndUTF8(t *testing.T) {
 	t.Run("UTF-8 substring highlights use rune offsets", func(t *testing.T) {
 		// "Amélie" runes: 0:A, 1:m, 2:é (2 bytes!), 3:l, 4:i, 5:e
 		got := MatchTitles("lie", titles)
-		if len(got) != 1 || titles[got[0]] != "Amélie" {
+		if len(got) != 1 || titles[got[0].Index] != "Amélie" {
 			t.Fatalf("got %+v, want Amélie", got)
 		}
 		ix := NewIndex()
@@ -51,10 +51,48 @@ func TestMatchTitlesQualityAndUTF8(t *testing.T) {
 			t.Fatalf("expected one global result, got %v", results)
 		}
 		want := []int{3, 4, 5}
-		if !slices.Equal(results[0].MatchedIndexes, want) {
+		if !slices.Equal(got[0].MatchedIndexes, want) || !slices.Equal(results[0].MatchedIndexes, want) {
 			t.Fatalf("MatchedIndexes = %v, want %v", results[0].MatchedIndexes, want)
 		}
 	})
+}
+
+func TestAccentInsensitiveSearch(t *testing.T) {
+	for _, tc := range []struct {
+		title, query string
+		want         []int
+	}{
+		{"Shōgun", "sho", []int{0, 1, 2}},
+		{"SHŌGUN", "shogun", []int{0, 1, 2, 3, 4, 5}},
+		{"Shogun", "Shōgun", []int{0, 1, 2, 3, 4, 5}},
+		{"Sho\u0304gun", "sho", []int{0, 1, 2, 3}},
+		{"Sho\u0304gun", "gun", []int{4, 5, 6}},
+		{"Shōgun", "sho\u0304gun", []int{0, 1, 2, 3, 4, 5}},
+		{"Sho\u0304gun", "shogun", []int{0, 1, 2, 3, 4, 5, 6}},
+		{"Shōgun", "sgn", []int{0, 3, 5}},
+		{"Amélie", "ame", []int{0, 1, 2}},
+		{"São Tomé", "sao tome", []int{0, 1, 2, 4, 5, 6, 7}},
+	} {
+		t.Run(tc.title+"/"+tc.query, func(t *testing.T) {
+			local := MatchTitles(tc.query, []string{tc.title})
+			if len(local) != 1 || !slices.Equal(local[0].MatchedIndexes, tc.want) {
+				t.Errorf("local = %+v, want %v", local, tc.want)
+			}
+			ix := NewIndex()
+			ix.ReplaceLibrary("tv", []media.ListItem{&media.Show{Title: tc.title}})
+			global := ix.Search(tc.query, []media.Library{{ID: "tv"}})
+			if len(global) != 1 || global[0].Title != tc.title || !slices.Equal(global[0].MatchedIndexes, tc.want) {
+				t.Errorf("global = %+v, want %q at %v", global, tc.title, tc.want)
+			}
+		})
+	}
+}
+
+func TestAccentsDoNotConsumeTypoAllowance(t *testing.T) {
+	got := MatchTitles("shogun", []string{"Shogan", "Shōgun"})
+	if len(got) != 2 || got[0].Index != 1 {
+		t.Fatalf("expected Shōgun before Shogan, got %+v", got)
+	}
 }
 
 func BenchmarkSearch10kTitles(b *testing.B) {

@@ -106,7 +106,7 @@ func TestOpeningLibraryReusesInFlightSyncWithoutDuplicateFetch(t *testing.T) {
 	m.setLibraries(b.libraries)
 
 	// Start background sync (without waiting yet).
-	syncCmd := m.loadLibrary(b.libraries[0], false)
+	syncCmd := m.loadLibrary(b.libraries[0], normalLoad)
 	done := make(chan tea.Msg, 1)
 	go func() {
 		// Extract the fetch command from the batch.
@@ -157,9 +157,9 @@ func TestRemovedShowPrunesOrphanedColumns(t *testing.T) {
 
 	// Server removes show1; refreshing the shows library prunes the seasons column.
 	b.items["shows"] = nil
-	runCmd(m, m.loadLibrary(b.libraries[0], true))
-	if len(m.columns) != 2 || m.notice.Kind != noticeAlert {
-		t.Fatalf("orphaned column was not pruned: cols=%d notice=%+v", len(m.columns), m.notice)
+	runCmd(m, m.loadLibrary(b.libraries[0], forcedLoad))
+	if len(m.columns) != 2 || m.footer.notice.Kind != noticeAlert {
+		t.Fatalf("orphaned column was not pruned: cols=%d notice=%+v", len(m.columns), m.footer.notice)
 	}
 }
 
@@ -180,8 +180,8 @@ func TestSetWatchedFailureShowsErrorAndReloads(t *testing.T) {
 	beforeCalls := b.itemCalls.Load()
 	runCmd(m, m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("w")}))
 
-	if m.notice.Kind != noticeError {
-		t.Fatalf("expected error notice, got %+v", m.notice)
+	if m.footer.notice.Kind != noticeError {
+		t.Fatalf("expected error notice, got %+v", m.footer.notice)
 	}
 	if b.itemCalls.Load() <= beforeCalls {
 		t.Fatal("failed SetWatched did not reload active column")
@@ -220,7 +220,7 @@ func TestFilteredParentIsNotFalselyPrunedAndRefreshAllFetchesOnce(t *testing.T) 
 		t.Fatalf("refresh-all fetched %d library calls for 2 libraries, want 2", got)
 	}
 	// A non-forced load must use the refreshed library version and hit the cache.
-	runCmd(m, m.loadColumn(m.topColumn(), false))
+	runCmd(m, m.loadColumn(m.topColumn(), normalLoad))
 	if got := b.itemCalls.Load() - before; got != 2 {
 		t.Fatalf("reloading the open library bypassed the fresh cache: %d calls", got)
 	}
@@ -263,8 +263,8 @@ func TestMixedSmartAndBuiltInLists(t *testing.T) {
 	m.libraryColumn().selectByID(playlistsLibraryID)
 	runCmd(m, m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyEnter}))
 	runCmd(m, m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")}))
-	if m.overlay != overlayNone || m.notice.Kind != noticeInfo {
-		t.Fatalf("built-in Watchlist should not open delete confirmation: overlay=%v notice=%+v", m.overlay, m.notice)
+	if m.overlay != overlayNone || m.footer.notice.Kind != noticeInfo {
+		t.Fatalf("built-in Watchlist should not open delete confirmation: overlay=%v notice=%+v", m.overlay, m.footer.notice)
 	}
 
 	// Open Watchlist: first item is a Show, Enter drills into its seasons.
@@ -305,8 +305,8 @@ func TestMixedSmartAndBuiltInLists(t *testing.T) {
 	m.topColumn().selectByID("smart1")
 	runCmd(m, m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyEnter}))
 	runCmd(m, m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")}))
-	if len(b.removed) != 1 || m.notice.Kind != noticeInfo {
-		t.Fatalf("smart list item removal should be blocked: removed=%v notice=%+v", b.removed, m.notice)
+	if len(b.removed) != 1 || m.footer.notice.Kind != noticeInfo {
+		t.Fatalf("smart list item removal should be blocked: removed=%v notice=%+v", b.removed, m.footer.notice)
 	}
 
 	// On Plex and Jellyfin, Space on a show is rejected.
@@ -323,8 +323,8 @@ func TestMixedSmartAndBuiltInLists(t *testing.T) {
 	runCmd(pm, pm.Init())
 	runCmd(pm, pm.handleKeyMsg(tea.KeyMsg{Type: tea.KeyEnter})) // TV Shows
 	runCmd(pm, pm.handleKeyMsg(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(" ")}))
-	if pm.overlay != overlayNone || pm.notice.Kind != noticeInfo {
-		t.Fatalf("Space on show should be refused on non-show-playlist backends: overlay=%v notice=%+v", pm.overlay, pm.notice)
+	if pm.overlay != overlayNone || pm.footer.notice.Kind != noticeInfo {
+		t.Fatalf("Space on show should be refused on non-show-playlist backends: overlay=%v notice=%+v", pm.overlay, pm.footer.notice)
 	}
 }
 
@@ -344,13 +344,13 @@ func TestOpenPlaylistUsesRefreshedRulesEvenWhenFilteredOut(t *testing.T) {
 	parent.setFilter("Other")
 
 	b.playlists[0] = &media.Playlist{ID: "p", Title: "Recommended", Smart: true}
-	runCmd(m, m.loadPlaylists(true))
+	runCmd(m, m.loadPlaylists(forcedLoad))
 	if col := m.topColumn(); col.kind != colPlaylistItems || col.title != "Recommended" || col.selectedMediaItem() == nil {
 		t.Fatalf("expected renamed playlist with its movie, got %q (%v)", col.title, col.kind)
 	}
 	runCmd(m, m.handleDelete())
-	if len(b.removed) != 0 || m.notice.Kind != noticeInfo {
-		t.Fatalf("newly smart list allowed removal: removed=%v notice=%+v", b.removed, m.notice)
+	if len(b.removed) != 0 || m.footer.notice.Kind != noticeInfo {
+		t.Fatalf("newly smart list allowed removal: removed=%v notice=%+v", b.removed, m.footer.notice)
 	}
 }
 
@@ -358,9 +358,9 @@ func TestBackKeepsSharedLoadAndCancelsChild(t *testing.T) {
 	m := testModel(t)
 	m.openLibrary(m.libraries[0])
 	lib := m.topColumn()
-	shared, _ := m.beginLoad(lib.load)
+	shared, _ := m.beginLoad(lib.load, normalLoad)
 	m.openSeasons(lib.id, &media.Show{ID: "show"})
-	child, _ := m.beginLoad(m.topColumn().load)
+	child, _ := m.beginLoad(m.topColumn().load, normalLoad)
 	m.popTo(1)
 	if child.Err() != context.Canceled || shared.Err() != nil {
 		t.Fatalf("unexpected cancellation: child=%v shared=%v", child.Err(), shared.Err())
@@ -371,9 +371,9 @@ func TestSupersededLoadIgnoresLateSpinnerAndResult(t *testing.T) {
 	m := testModel(t)
 	m.openLibrary(m.libraries[0])
 	col := m.topColumn()
-	previous, old := m.beginLoad(col.load)
+	previous, old := m.beginLoad(col.load, normalLoad)
 	m.revealSpinner(old)
-	m.loadColumn(col, true)
+	m.loadColumn(col, forcedLoad)
 	if previous.Err() != context.Canceled {
 		t.Fatal("refresh did not cancel previous load")
 	}
@@ -381,5 +381,40 @@ func TestSupersededLoadIgnoresLateSpinnerAndResult(t *testing.T) {
 	m.handleLibraryLoaded(libraryLoadedMsg{libID: col.id, loadID: old, err: errors.New("late failure")})
 	if !col.load.loading || col.load.showSpinner || col.load.err != nil {
 		t.Fatalf("superseded load changed current state: %+v", col.load)
+	}
+}
+
+func TestManualRefreshFeedback(t *testing.T) {
+	b := &stubBackend{libraries: []media.Library{{ID: "tv", Name: "TV", Type: media.LibraryShow}, {ID: "films", Name: "Films", Type: media.LibraryMovie}}}
+	m := New(context.Background(), catalog.New(b, ""), &stubPlayback{}, Options{})
+	t.Cleanup(m.cancel)
+	runCmd(m, m.Init())
+	tv := m.statusFor("tv")
+	if tv.refreshed() {
+		t.Fatal("startup showed manual feedback")
+	}
+	m.libraryColumn().moveTo(0)
+	m.handleRefresh()
+	st := m.statusFor(m.libraryColumn().selectedLibrary().ID)
+	old := clearRefreshMsg{&st.loadState, st.loadID}
+	if cmd := st.finishSync(0, nil); cmd == nil || !st.refreshed() {
+		t.Fatal("fast refresh had no feedback")
+	}
+	runCmd(m, m.handleRefreshAll())
+	m.update(old)
+	for _, id := range []string{"tv", "films", playlistsLibraryID} {
+		s := m.statusFor(id)
+		if !s.refreshed() {
+			t.Fatalf("missing feedback for %s", id)
+		}
+		m.update(clearRefreshMsg{&s.loadState, s.loadID})
+		if s.refreshed() {
+			t.Fatal("feedback did not expire")
+		}
+	}
+	m.handleRefresh()
+	st.finishSync(0, errors.New("offline"))
+	if st.refreshed() {
+		t.Fatal("failed refresh marked successful")
 	}
 }

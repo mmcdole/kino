@@ -56,6 +56,7 @@ With Kivo, kino reports where you are as you watch, so your resume point follows
 | `/` | Local filter (current column) |
 | `s` | Sort options |
 | `i` | Toggle inspector panel |
+| `b` | Toggle column borders (off by default) |
 | `r` | Refresh current view |
 | `R` | Refresh all libraries |
 | `g` / `G` | Jump to top / bottom |
@@ -64,6 +65,11 @@ With Kivo, kino reports where you are as you watch, so your resume point follows
 | `?` | Show help |
 | `L` | Logout |
 | `q` / `Ctrl+c` | Quit |
+
+Press `?` to see actions for the current selection. The footer shows up to two of them.
+Both `/` and `f` highlight matching characters. Latin accents are optional, so `shogun` finds `Shōgun`.
+While filtering, press Enter to keep
+the results and browse them. Esc clears the filter.
 
 ### Launcher Mode
 
@@ -84,6 +90,25 @@ Kino auto-detects video players (mpv, VLC, IINA, Celluloid, etc.) with resume su
 On WSL and Windows, Kino detects Windows-side players (PotPlayer, mpv.exe, VLC) from `PATH` and standard `Program Files` locations, so normal GUI installations work without extra configuration. Custom install locations can be configured via `player.command` in `config.yaml`.
 
 If no media player is found, Kino returns an error prompting you to install mpv (or VLC) or set `player.command`.
+
+### Appearance
+
+Create `theme.yaml` beside your active `config.yaml` (usually `~/.config/kino/theme.yaml`) and restart Kino. Include only the settings you want to change. The [built-in theme](internal/tui/theme.yaml) lists every color and default.
+
+```yaml
+borders: true
+watched: "✓"
+in_progress: ">"
+colors:
+  accent: "#E5A00D"
+  selection: "#383838"
+```
+
+Kino starts borderless by default. Press `b` to toggle column borders for this session. The browser uses your terminal background. Quote `#RRGGBB` colors so YAML preserves them.
+
+Each marker must be one printable character that fits in one terminal cell. The default `▶` marks items in progress. Set `ui.show_watch_status` to `false` in `config.yaml` to hide both markers in lists.
+
+After a manual refresh (`r` or `R`), a check briefly appears beside each successfully refreshed library or column heading.
 
 ## Development
 

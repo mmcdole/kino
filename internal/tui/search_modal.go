@@ -23,26 +23,14 @@ type searchModal struct {
 	height       int
 }
 
-var (
-	searchBgStyle             = lipgloss.NewStyle().Background(surfaceColor)
-	searchTitleStyle          = lipgloss.NewStyle().Foreground(brightColor).Bold(true).Background(surfaceColor)
-	searchDimStyle            = lipgloss.NewStyle().Foreground(mutedColor).Background(surfaceColor)
-	searchHintKeyStyle        = lipgloss.NewStyle().Foreground(textColor).Background(surfaceColor)
-	searchAccentBgStyle       = lipgloss.NewStyle().Foreground(accentColor).Background(surfaceColor)
-	searchNormalStyle         = lipgloss.NewStyle().Foreground(textColor).Background(surfaceColor)
-	searchMatchStyle          = lipgloss.NewStyle().Foreground(accentColor).Background(surfaceColor).Bold(true)
-	searchSelectedNormalStyle = lipgloss.NewStyle().Foreground(brightColor).Background(highlightColor)
-	searchSelectedMatchStyle  = lipgloss.NewStyle().Foreground(accentColor).Background(highlightColor).Bold(true)
-)
-
 func newSearchModal() searchModal {
 	ti := textinput.New()
-	ti.Placeholder = "Search movies & shows..."
+	ti.Placeholder = "Search across all libraries..."
 	ti.CharLimit = 100
 	ti.Prompt = "❯ "
-	ti.PromptStyle = lipgloss.NewStyle().Foreground(accentColor).Bold(true).Background(surfaceColor)
-	ti.TextStyle = lipgloss.NewStyle().Foreground(brightColor).Background(surfaceColor)
-	ti.PlaceholderStyle = searchDimStyle
+	ti.PromptStyle = theme.searchMatch
+	ti.TextStyle = lipgloss.NewStyle().Foreground(theme.brightColor).Background(theme.surfaceColor)
+	ti.PlaceholderStyle = theme.surfaceDim
 	ti.Cursor.TextStyle = ti.TextStyle
 
 	return searchModal{
@@ -172,24 +160,24 @@ type searchLayout struct {
 	inputRow      int
 	resultsStart  int
 	rows          int
-	dividers      bool
+	divider       bool
 }
 
 // Geometry depends on terminal size so query and result changes cannot move the modal.
 func (m *searchModal) layout() searchLayout {
-	frameWidth, frameHeight := modalStyle.GetFrameSize()
+	frameWidth, frameHeight := theme.modalStyle.GetFrameSize()
 	width := min(76, max(44, m.width*2/3), max(0, m.width-4))
-	height := min(23, max(0, m.height-2))
+	height := min(18, max(0, m.height-2))
 	l := searchLayout{
 		width:  max(1, width-frameWidth),
 		height: max(1, height-frameHeight),
 	}
 	if l.height >= 9 {
-		// Header (0), blank (1), input (2), divider (3), results (4..h-3), divider (h-2), footer (h-1)
+		// Header (0), blank (1), input (2), divider (3), results (4..h-3), blank (h-2), footer (h-1)
 		l.inputRow = 2
 		l.resultsStart = 4
 		l.rows = l.height - 6
-		l.dividers = true
+		l.divider = true
 	} else {
 		// Compact: header (0), input (1), results (2..h-2), footer (h-1)
 		l.inputRow = 1
@@ -208,8 +196,8 @@ func (m *searchModal) view() string {
 		return ansi.Truncate("Global Search", m.width, "")
 	}
 	l := m.layout()
-	blank := searchBgStyle.Render(strings.Repeat(" ", l.width))
-	divider := searchDimStyle.Render(strings.Repeat("─", l.width))
+	blank := theme.surface.Render(strings.Repeat(" ", l.width))
+	divider := theme.surfaceDim.Render(strings.Repeat("─", l.width))
 
 	lines := make([]string, l.height)
 	for i := range lines {
@@ -217,10 +205,9 @@ func (m *searchModal) view() string {
 	}
 
 	lines[0] = m.renderHeader(l.width)
-	lines[l.inputRow] = fillLine(m.input.View(), l.width, surfaceColor)
-	if l.dividers {
+	lines[l.inputRow] = fillLine(m.input.View(), l.width, theme.surfaceColor)
+	if l.divider {
 		lines[l.resultsStart-1] = divider
-		lines[l.height-2] = divider
 	}
 
 	switch {
@@ -231,9 +218,7 @@ func (m *searchModal) view() string {
 		}
 	case l.rows > 0 && m.query() != "":
 		msg := fmt.Sprintf("  No matches for %q", truncate(m.query(), max(8, l.width-20)))
-		lines[l.resultsStart] = fillLine(searchDimStyle.Render(msg), l.width, surfaceColor)
-	case l.rows > 0:
-		lines[l.resultsStart] = fillLine(searchDimStyle.Render("  Type to search across all libraries"), l.width, surfaceColor)
+		lines[l.resultsStart] = fillLine(theme.surfaceDim.Render(msg), l.width, theme.surfaceColor)
 	}
 
 	lines[l.height-1] = m.renderFooter(l)
@@ -241,99 +226,67 @@ func (m *searchModal) view() string {
 	for i, line := range lines {
 		lines[i] = ansi.Truncate(line, l.width, "…")
 	}
-	content := searchBgStyle.Width(l.width).Height(l.height).Render(strings.Join(lines, "\n"))
-	return modalStyle.Render(content)
+	content := theme.surface.Width(l.width).Height(l.height).Render(strings.Join(lines, "\n"))
+	return theme.modalStyle.Render(content)
 }
 
 func (m *searchModal) renderHeader(width int) string {
-	left := searchTitleStyle.Render("Global Search")
+	left := theme.surfaceTitle.Render("Global Search")
 	var right string
 	switch {
 	case len(m.results) > 0:
-		right = searchAccentBgStyle.Render(fmt.Sprintf("%d", m.cursor+1)) +
-			searchDimStyle.Render(fmt.Sprintf(" / %d", len(m.results)))
+		right = theme.surfaceAccent.Render(fmt.Sprintf("%d", m.cursor+1)) +
+			theme.surfaceDim.Render(fmt.Sprintf(" / %d", len(m.results)))
 	case m.query() != "":
-		right = searchDimStyle.Render("0 matches")
+		right = theme.surfaceDim.Render("0 matches")
 	}
-	return joinSides(left, right, width, surfaceColor)
+	return joinSides(left, right, width, theme.surfaceColor)
 }
 
 func (m *searchModal) renderFooter(l searchLayout) string {
 	var left string
 	switch {
 	case l.width >= 48:
-		left = searchHintKeyStyle.Render("↑↓") + searchDimStyle.Render(" move  ") +
-			searchHintKeyStyle.Render("Enter") + searchDimStyle.Render(" open  ") +
-			searchHintKeyStyle.Render("Esc") + searchDimStyle.Render(" close")
+		left = theme.surfaceText.Render("↑↓") + theme.surfaceDim.Render(" move  ") +
+			theme.surfaceText.Render("Enter") + theme.surfaceDim.Render(" open  ") +
+			theme.surfaceText.Render("Esc") + theme.surfaceDim.Render(" close")
 	case l.width >= 24:
-		left = searchHintKeyStyle.Render("↑↓") + searchDimStyle.Render(" ") +
-			searchHintKeyStyle.Render("Enter") + searchDimStyle.Render(" ") +
-			searchHintKeyStyle.Render("Esc")
+		left = theme.surfaceText.Render("↑↓") + theme.surfaceDim.Render(" ") +
+			theme.surfaceText.Render("Enter") + theme.surfaceDim.Render(" ") +
+			theme.surfaceText.Render("Esc")
 	}
 
 	var right string
 	remaining := len(m.results) - (m.offset + l.rows)
 	switch {
 	case m.offset > 0 && remaining > 0:
-		right = searchDimStyle.Render(fmt.Sprintf("↑ %d · ↓ %d", m.offset, remaining))
+		right = theme.surfaceDim.Render(fmt.Sprintf("↑ %d · ↓ %d", m.offset, remaining))
 	case remaining > 0:
-		right = searchDimStyle.Render(fmt.Sprintf("↓ %d more", remaining))
+		right = theme.surfaceDim.Render(fmt.Sprintf("↓ %d more", remaining))
 	case m.offset > 0:
-		right = searchDimStyle.Render(fmt.Sprintf("↑ %d above", m.offset))
+		right = theme.surfaceDim.Render(fmt.Sprintf("↑ %d above", m.offset))
 	}
-	return joinSides(left, right, l.width, surfaceColor)
-}
-
-// highlightMatches renders text with matched rune positions highlighted.
-func highlightMatches(text string, matchedIndexes []int, selected bool) string {
-	normal, match := searchNormalStyle, searchMatchStyle
-	if selected {
-		normal, match = searchSelectedNormalStyle, searchSelectedMatchStyle
-	}
-	if len(matchedIndexes) == 0 {
-		return normal.Render(text)
-	}
-	matchSet := make(map[int]bool, len(matchedIndexes))
-	for _, idx := range matchedIndexes {
-		matchSet[idx] = true
-	}
-
-	var result strings.Builder
-	runes := []rune(text)
-	for i := 0; i < len(runes); {
-		isMatch := matchSet[i]
-		start := i
-		for i < len(runes) && matchSet[i] == isMatch {
-			i++
-		}
-		seg := string(runes[start:i])
-		if isMatch {
-			result.WriteString(match.Render(seg))
-		} else {
-			result.WriteString(normal.Render(seg))
-		}
-	}
-	return result.String()
+	return joinSides(left, right, l.width, theme.surfaceColor)
 }
 
 func (m *searchModal) renderResult(result search.Result, selected bool, width int) string {
-	bg := surfaceColor
+	bg := theme.surfaceColor
 	if selected {
-		bg = highlightColor
+		bg = theme.highlightColor
 	}
 
 	var indicator string
 	if selected {
-		indicator = lipgloss.NewStyle().Foreground(accentColor).Background(bg).Render("▌ ")
+		indicator = lipgloss.NewStyle().Foreground(theme.accentColor).Background(bg).Render("▌ ")
 	} else {
 		indicator = lipgloss.NewStyle().Background(bg).Render("  ")
 	}
 
-	tagText, tagColor := "MOV ", mutedColor
+	tagText, tagColor := "MOV ", theme.mutedColor
 	if result.Type == media.TypeShow {
-		tagText, tagColor = "SHOW", infoColor
+		tagText, tagColor = "SHOW", theme.infoColor
 	} else if selected {
-		tagColor = textColor
+		tagColor = theme.textColor
 	}
 	tag := lipgloss.NewStyle().Foreground(tagColor).Background(bg).Render(tagText) +
 		lipgloss.NewStyle().Background(bg).Render("  ")
@@ -344,9 +297,9 @@ func (m *searchModal) renderResult(result search.Result, selected bool, width in
 	year := result.Year
 	yearStr := ""
 	if year > 0 && width-prefixW-7 >= 12 {
-		yearColor := mutedColor
+		yearColor := theme.mutedColor
 		if selected {
-			yearColor = textColor
+			yearColor = theme.textColor
 		}
 		yearStr = lipgloss.NewStyle().Foreground(yearColor).Background(bg).Render(fmt.Sprintf("%d", year)) +
 			lipgloss.NewStyle().Background(bg).Render(" ")
@@ -355,9 +308,13 @@ func (m *searchModal) renderResult(result search.Result, selected bool, width in
 
 	title := strings.NewReplacer("\n", " ", "\r", " ", "\t", " ").Replace(result.Title)
 	titleBudget := max(1, width-prefixW-yearW-2)
-	title = truncate(title, titleBudget)
+	style := theme.surfaceText
+	if selected {
+		style = theme.selectedText
+	}
+	part := rowPart{Text: title, Matches: result.MatchedIndexes}.truncated(titleBudget)
 
-	left := prefix + highlightMatches(title, result.MatchedIndexes, selected)
+	left := prefix + part.render(style)
 	if yearStr == "" {
 		return fillLine(left, width, bg)
 	}

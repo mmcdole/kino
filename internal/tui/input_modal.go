@@ -18,8 +18,8 @@ func newInputModal() inputModal {
 	ti.CharLimit = 50
 	ti.Width = 30
 	ti.Prompt = ""
-	ti.TextStyle = lipgloss.NewStyle().Foreground(brightColor)
-	ti.PlaceholderStyle = dimStyle
+	ti.TextStyle = theme.surfaceTitle.Bold(false)
+	ti.PlaceholderStyle = theme.surfaceDim
 
 	return inputModal{
 		input: ti,
@@ -56,26 +56,10 @@ func (m *inputModal) update(msg tea.Msg) (tea.Cmd, outcome) {
 func (m *inputModal) view() string {
 	const modalWidth = 36
 
-	titleStyle := lipgloss.NewStyle().
-		Foreground(brightColor).
-		Bold(true).
-		Width(modalWidth).
-		Background(surfaceColor)
-
-	inputStyle := lipgloss.NewStyle().
-		Width(modalWidth).
-		Background(surfaceColor)
-
-	spacer := lipgloss.NewStyle().
-		Width(modalWidth).
-		Background(surfaceColor).
-		Render("")
-
-	content := lipgloss.JoinVertical(lipgloss.Left,
-		titleStyle.Render(m.title),
-		spacer,
-		inputStyle.Render(m.input.View()),
-	)
-
-	return modalStyle.Render(content)
+	field := theme.surface.Width(modalWidth)
+	return theme.modalStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
+		theme.surfaceTitle.Width(modalWidth).Render(m.title),
+		field.Render(""),
+		field.Render(m.input.View()),
+	))
 }

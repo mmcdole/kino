@@ -133,7 +133,7 @@ func logoutCmd(logout func() error) tea.Cmd {
 func (m *Model) beginSetWatched(item media.Item, played bool) tea.Cmd {
 	key := "watch:" + item.ID
 	if m.pending[key] {
-		return m.notify(noticeInfo, "Already updating — waiting for the server")
+		return m.footer.show(noticeInfo, "Already updating — waiting for the server")
 	}
 	m.pending[key] = true
 	cat, ctx := m.catalog, m.ctx
@@ -145,7 +145,7 @@ func (m *Model) beginSetWatched(item media.Item, played bool) tea.Cmd {
 
 func (m *Model) beginPlaylistAction(key, playlistID string, deleted bool, successText string, fn func(context.Context) error) tea.Cmd {
 	if m.pending[key] {
-		return m.notify(noticeInfo, "Already updating — waiting for the server")
+		return m.footer.show(noticeInfo, "Already updating — waiting for the server")
 	}
 	m.pending[key] = true
 	ctx := m.ctx
@@ -197,7 +197,7 @@ func (m *Model) beginPlayback(item media.Item, at time.Duration) tea.Cmd {
 	m.pending[key] = true
 	playback, ctx := m.playback, m.ctx
 	return tea.Batch(
-		m.notify(noticeInfo, "Launching: "+item.Title),
+		m.footer.show(noticeInfo, "Launching: "+item.Title),
 		func() tea.Msg {
 			err := playback.Play(ctx, item, at)
 			return playbackMsg{pendingKey: key, title: item.Title, err: err}

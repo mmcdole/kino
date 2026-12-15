@@ -13,8 +13,8 @@ func TestLogoutCallbackAndFailureReporting(t *testing.T) {
 	m = updateModel(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("L")})
 	cmd := m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
 	m = updateModel(m, cmd())
-	if m.LoggedOut() || m.loggingOut || m.notice.Kind != noticeError {
-		t.Fatalf("failed logout was not reported: %+v", m.notice)
+	if m.LoggedOut() || m.loggingOut || m.footer.notice.Kind != noticeError {
+		t.Fatalf("failed logout was not reported: %+v", m.footer.notice)
 	}
 
 	m.opts.Logout = func() error { return nil }

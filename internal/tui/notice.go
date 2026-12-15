@@ -41,17 +41,15 @@ const (
 // clear a newer one.
 type clearNoticeMsg struct{ Seq int }
 
-// notify posts a footer notification and returns its expiry timer command.
+// show posts a footer notification and returns its expiry timer command.
 // Alerts return nil (no timer) and cannot be displaced by non-alert notices.
-func (m *Model) notify(kind noticeKind, text string) tea.Cmd {
-	if m.notice.Kind == noticeAlert && m.notice.Text != "" && kind != noticeAlert {
-		// An active alert outranks transient notices; drop them rather than
-		// hide an actionable message
+func (f *footer) show(kind noticeKind, text string) tea.Cmd {
+	// Keep errors readable even when background operations finish.
+	if f.notice.Kind >= noticeError && kind < f.notice.Kind {
 		return nil
 	}
-
-	m.noticeSeq++
-	m.notice = notice{Text: text, Kind: kind}
+	f.seq++
+	f.notice = notice{Text: text, Kind: kind}
 
 	if kind == noticeAlert {
 		return nil
@@ -61,30 +59,39 @@ func (m *Model) notify(kind noticeKind, text string) tea.Cmd {
 	if kind == noticeError {
 		duration = noticeDurationLong
 	}
-	seq := m.noticeSeq
+	seq := f.seq
 	return tea.Tick(duration, func(time.Time) tea.Msg {
 		return clearNoticeMsg{Seq: seq}
 	})
 }
 
-func (m *Model) notifyError(scope string, err error) tea.Cmd {
+func (f *footer) report(scope string, err error) tea.Cmd {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return nil
 	}
 	if errors.Is(err, media.ErrAuthFailed) {
-		return m.notify(noticeAlert, authFailedStatusMsg)
+		return f.show(noticeAlert, authFailedStatusMsg)
 	}
-	return m.notify(noticeError, fmt.Sprintf("%s: %v", scope, err))
+	return f.show(noticeError, fmt.Sprintf("%s: %v", scope, err))
 }
 
-// clearNotice removes the current notice unconditionally (explicit dismiss).
-func (m *Model) clearNotice() {
-	m.notice = notice{}
+// An alert owns Esc even while the user is editing a filter.
+func (f *footer) dismissAlert() bool {
+	if f.notice.Kind != noticeAlert {
+		return false
+	}
+	f.dismiss()
+	return true
 }
 
-// expireNotice clears the notice only if seq still identifies it.
-func (m *Model) expireNotice(seq int) {
-	if m.noticeSeq == seq {
-		m.clearNotice()
+// dismiss removes the current notice unconditionally (explicit dismiss).
+func (f *footer) dismiss() {
+	f.notice = notice{}
+}
+
+// expire clears the notice only if seq still identifies it.
+func (f *footer) expire(seq int) {
+	if f.seq == seq {
+		f.dismiss()
 	}
 }

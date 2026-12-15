@@ -4,12 +4,18 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/cellbuf"
 	"github.com/mmcdole/kino/internal/media"
+	"github.com/mmcdole/kino/internal/search"
+	"github.com/muesli/termenv"
 )
 
 func TestLibraryCountVisibilityIsIndependentOfActivity(t *testing.T) {
+	focused, _ := panelStyles(false)
 	for _, show := range []bool{false, true} {
 		for _, count := range []int{0, 12} {
 			for _, active := range []bool{false, true} {
@@ -20,7 +26,7 @@ func TestLibraryCountVisibilityIsIndependentOfActivity(t *testing.T) {
 				c.libraryStatus = map[string]*libraryStatus{
 					"lib": {known: true, count: count, loadState: loadState{loading: active, showSpinner: active}},
 				}
-				view := c.view(true)
+				view := ansi.Strip(c.view(focused))
 				if strings.Contains(view, "Movies (") != show || strings.Contains(view, "✓") {
 					t.Fatalf("count visibility depends on activity: show=%v active=%v count=%d: %s", show, active, count, view)
 				}
@@ -30,29 +36,31 @@ func TestLibraryCountVisibilityIsIndependentOfActivity(t *testing.T) {
 }
 
 func TestColumnIndicatorDoesNotMoveTitleOrHideContent(t *testing.T) {
+	focused, _ := panelStyles(false)
 	c := newListColumn("Movies", columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle})
 	c.setSize(40, 20)
 	c.replaceItems(testMovies("Alpha"))
 	c.load.loading = true
-	before := strings.Split(c.renderContent(), "\n")[0]
+	before := strings.Split(c.renderContent(focused), "\n")[0]
 	c.load.showSpinner = true
-	during := strings.Split(c.renderContent(), "\n")[0]
+	during := strings.Split(c.renderContent(focused), "\n")[0]
 	beforePrefix := before[:strings.Index(before, "Movies")]
 	duringPrefix := during[:strings.Index(during, "Movies")]
 	if lipgloss.Width(beforePrefix) != lipgloss.Width(duringPrefix) {
 		t.Fatal("loading indicator moved the title")
 	}
-	if !strings.Contains(c.view(true), "Alpha") {
+	if !strings.Contains(c.view(focused), "Alpha") {
 		t.Fatal("refresh hides cached items")
 	}
 }
 
 func TestFailedRefreshKeepsKnownEmptyColumnAndRetry(t *testing.T) {
+	focused, _ := panelStyles(false)
 	c := newListColumn("Movies", columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle})
 	c.setSize(40, 20)
 	c.replaceItems(nil)
 	c.load.err = errors.New("offline")
-	view := c.view(true)
+	view := ansi.Strip(c.view(focused))
 	if !strings.Contains(view, "No items") || !strings.Contains(view, "Refresh failed") || !strings.Contains(view, "r to retry") {
 		t.Fatal("known empty column lost its meaning after failed refresh")
 	}
@@ -108,7 +116,7 @@ func TestFilterUsesSortedRowOrder(t *testing.T) {
 	c.replaceItems(testMovies("Go aa", "Other", "Go bb"))
 	c.applySort(sortTitle, sortDesc)
 	c.setFilter("go")
-	if len(c.visible) != 2 || c.visible[0] != 2 || c.visible[1] != 0 {
+	if len(c.visible) != 2 || c.visible[0].Index != 2 || c.visible[1].Index != 0 {
 		t.Fatalf("visible rows = %v, want [2 0]", c.visible)
 	}
 }
@@ -142,6 +150,7 @@ func TestReplaceItemsOnEmptyColumn(t *testing.T) {
 }
 
 func TestRowsFollowItemTypeNotColumn(t *testing.T) {
+	focused, _ := panelStyles(false)
 	episode := &media.Item{ID: "e", Title: "Pilot", Type: media.TypeEpisode, ShowTitle: "Show", SeasonNum: 1, EpisodeNum: 1}
 	for _, tc := range []struct {
 		opts columnConfig
@@ -154,7 +163,7 @@ func TestRowsFollowItemTypeNotColumn(t *testing.T) {
 		c.setSize(60, 10)
 		c.replaceItems(nil)
 		c.replaceItems([]media.ListItem{episode, &media.Show{ID: "s", Title: "Mixed Show", Year: 2020}})
-		view := c.view(true)
+		view := ansi.Strip(c.view(focused))
 		if !strings.Contains(view, tc.want) || !strings.Contains(view, "Mixed Show (2020)") {
 			t.Fatalf("rows ignored item types: %s", view)
 		}
@@ -162,11 +171,12 @@ func TestRowsFollowItemTypeNotColumn(t *testing.T) {
 }
 
 func TestLoadFailureAndRetryKeepCachedContentVisible(t *testing.T) {
+	focused, _ := panelStyles(false)
 	c := newListColumn("Movies", columnConfig{SortFields: movieSortOptions(), DefaultSort: sortTitle})
 	c.setSize(50, 20)
 	c.load.loading = true
 	c.load.loading, c.load.err = false, errors.New("offline")
-	if c.isLoading() || !strings.Contains(c.view(true), "press r to retry") {
+	if c.isLoading() || !strings.Contains(c.view(focused), "press r to retry") {
 		t.Fatal("cold failure did not become retryable")
 	}
 	c.load.loading, c.load.err = true, nil
@@ -175,7 +185,7 @@ func TestLoadFailureAndRetryKeepCachedContentVisible(t *testing.T) {
 	}
 	c.replaceItems(testMovies("Alpha"))
 	c.load.loading, c.load.err = false, errors.New("offline")
-	if !strings.Contains(c.view(true), "Refresh failed") || !strings.Contains(c.view(true), "Alpha") {
+	if !strings.Contains(c.view(focused), "Refresh failed") || !strings.Contains(c.view(focused), "Alpha") {
 		t.Fatal("refresh failure hid cached content or retry state")
 	}
 	c.load.loading, c.load.err = true, nil
@@ -186,5 +196,98 @@ func TestLoadFailureAndRetryKeepCachedContentVisible(t *testing.T) {
 	c.load.loading, c.load.err = true, nil
 	if c.isLoading() || !c.isRefreshing() {
 		t.Fatal("empty list treated as no content")
+	}
+}
+
+func TestWatchIndicatorsAndYearFit(t *testing.T) {
+	c := newListColumn("TV", columnConfig{})
+	c.showWatchStatus = true
+	item := &media.Item{Title: "Pantheon", Year: 2022}
+	for _, tc := range []struct {
+		played bool
+		offset time.Duration
+		mark   string
+	}{{false, 0, " "}, {false, time.Minute, "▶"}, {true, 0, "✓"}} {
+		item.IsPlayed, item.ViewOffset = tc.played, tc.offset
+		got := ansi.Strip(c.renderRow(item, nil, normalRow, 16))
+		if got != " "+tc.mark+" Pantheon     " {
+			t.Fatalf("partial year or misaligned mark: %q", got)
+		}
+	}
+	c.showWatchStatus = false
+	if got := ansi.Strip(c.renderRow(item, nil, activeRow, 20)); got != "   Pantheon (2022)  " {
+		t.Fatalf("hidden watch indicator or full year: %q", got)
+	}
+}
+
+func TestHeadingShowsPositionWhenScrolling(t *testing.T) {
+	c := newListColumn("TV", columnConfig{})
+	c.kind = colLibrary
+	c.setSize(32, 7)
+	c.replaceItems(testMovies("A", "B", "C", "D", "E"))
+	c.moveTo(3)
+	active, _ := panelStyles(false)
+	view := ansi.Strip(c.renderContent(active))
+	if !strings.HasPrefix(view, "   TV") || !strings.Contains(view, "4 / 5") || strings.Contains(view, "more") {
+		t.Fatalf("unexpected column:\n%s", view)
+	}
+}
+
+func TestSearchAndFilterHighlightSameRunes(t *testing.T) {
+	previous := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
+	item := &media.Item{Title: "Amélie", Year: 2001}
+	c := newListColumn("Films", columnConfig{})
+	c.replaceItems([]media.ListItem{&media.Item{Title: "Zulu"}, item})
+	c.applySort(sortTitle, sortAsc)
+	c.setFilter("lie")
+	if len(c.visible) != 1 || c.selectedItem() != item {
+		t.Fatal("wrong sorted result")
+	}
+	row := c.visible[0]
+	modal := newSearchModal()
+	result := search.Result{Entry: search.Entry{Title: item.Title}, MatchedIndexes: row.MatchedIndexes}
+	local := c.renderRow(item, row.MatchedIndexes, activeRow, 30)
+	global := modal.renderResult(result, true, 30)
+	for _, line := range []string{local, global} {
+		buf := cellbuf.NewBuffer(30, 1)
+		cellbuf.SetContent(buf, line)
+		prefix, _, found := strings.Cut(ansi.Strip(line), item.Title)
+		x := lipgloss.Width(prefix)
+		if !found || lipgloss.Width(line) != 30 {
+			t.Fatal(line)
+		}
+		first := buf.Cell(x, 0).Style
+		for i := range 6 {
+			style := buf.Cell(x+i, 0).Style
+			if style.Bg != first.Bg || (style.Fg != first.Fg) != (i >= 3) {
+				t.Fatalf("wrong style at rune %d in %q", i, line)
+			}
+		}
+	}
+	clipped := rowPart{Text: "Amélie", Matches: row.MatchedIndexes}.truncated(5)
+	if len(clipped.Matches) != 1 || clipped.Matches[0] != 3 || clipped.Text != "Amél…" {
+		t.Fatalf("highlight leaked into ellipsis: %+v", clipped)
+	}
+	c.clearFilter()
+	for _, row := range c.visible {
+		if len(row.MatchedIndexes) != 0 {
+			t.Fatal("stale highlight")
+		}
+	}
+}
+
+func TestFilterFitsNarrowColumn(t *testing.T) {
+	c := newListColumn("Films", columnConfig{})
+	c.replaceItems(testMovies("Dune", "Arrival"))
+	c.toggleFilter()
+	c.filterInput.SetValue(strings.Repeat("界", 50))
+	c.setFilter(c.filterInput.Value())
+	for _, width := range []int{15, 26, 80} {
+		c.setSize(width, 10)
+		if got := lipgloss.Width(c.renderFilterBar()); got > width-borderWidth {
+			t.Fatalf("filter bar width %d in column %d", got, width)
+		}
 	}
 }

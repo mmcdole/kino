@@ -212,3 +212,14 @@ func TestDeviceIDPersistenceDoesNotWriteEnvOverrides(t *testing.T) {
 		t.Fatalf("disk token or generated device ID missing:\n%s", content)
 	}
 }
+
+func TestThemePath(t *testing.T) {
+	cfg := Config{}
+	if got := cfg.ThemePath(); got != filepath.Join(defaultConfigPath(), "theme.yaml") {
+		t.Fatalf("default theme path = %q", got)
+	}
+	cfg.path = filepath.Join("local", "config.yml")
+	if got := cfg.ThemePath(); got != filepath.Join("local", "theme.yaml") {
+		t.Fatalf("local theme path = %q", got)
+	}
+}

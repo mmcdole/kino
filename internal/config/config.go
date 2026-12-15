@@ -58,7 +58,7 @@ type MenuConfig struct {
 
 // UIConfig holds UI configuration.
 type UIConfig struct {
-	ShowWatchStatus   bool `yaml:"show_watch_status"`   // Show watched/unwatched/in-progress indicators
+	ShowWatchStatus   bool `yaml:"show_watch_status"`   // Mark watched and in-progress items
 	ShowLibraryCounts bool `yaml:"show_library_counts"` // Show known library item counts, independently of loading activity
 }
 
@@ -171,6 +171,15 @@ func defaultLogPath() string {
 		home, _ := os.UserHomeDir()
 		return filepath.Join(home, ".local", "share", "kino", "kino.log")
 	}
+}
+
+// ThemePath locates the optional theme beside the active config file.
+func (c *Config) ThemePath() string {
+	dir := defaultConfigPath()
+	if c.path != "" {
+		dir = filepath.Dir(c.path)
+	}
+	return filepath.Join(dir, "theme.yaml")
 }
 
 // defaultConfigPath returns the default config file path for the current OS

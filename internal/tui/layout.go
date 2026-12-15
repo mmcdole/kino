@@ -1,22 +1,13 @@
 package tui
 
-// Layout proportions for Miller Columns
+import "github.com/charmbracelet/lipgloss"
+
 const (
-	// 3-Column Smart Ratios (inspector visible)
-	parentColumnPercent3   = 25 // Parent context
-	inspectorColumnPercent = 30 // inspector (summary)
-
-	// 3-Column Focus Mode (inspector hidden) - show more navigation context
-	grandparentColumnPercent = 25 // Grandparent context
-	parentColumnPercent2     = 30 // Parent context
-
-	// Root level (single column + inspector)
-	rootColumnPercent = 40
-
-	minColumnWidth = 15
-
-	// Vertical layout: single footer line
-	chromeHeight = 1
+	chromeHeight      = 1 // footer
+	minContextWidth   = 15
+	minActiveWidth    = 26
+	minInspectorWidth = 22
+	maxInspectorWidth = 66 // keep synopsis lines readable on wide screens
 )
 
 // columnLayout holds calculated column widths for the View
@@ -27,39 +18,60 @@ type columnLayout struct {
 	inspectorWidth   int // 0 if not shown
 }
 
-// calculateColumnLayout computes column widths based on stack depth and inspector visibility
-func (m *Model) calculateColumnLayout(availableWidth int) columnLayout {
-	stackLen := len(m.columns)
-	layout := columnLayout{}
-
-	applyMin := func(width int) int {
-		return max(width, minColumnWidth)
+// Fit short navigation lists to their labels. Measure all rows so scrolling
+// and filtering never change the width. Media lists use their full allowance.
+func (c *listColumn) contextWidth(available, limit int) int {
+	if available < minContextWidth {
+		return 0
 	}
-
-	switch {
-	case stackLen == 0:
-		layout.activeWidth = availableWidth
-	case stackLen == 1 && m.showInspector:
-		layout.activeWidth = applyMin(availableWidth * rootColumnPercent / 100)
-		layout.inspectorWidth = max(0, availableWidth-layout.activeWidth)
-	case stackLen == 1:
-		layout.activeWidth = availableWidth
-	case m.showInspector:
-		// 2+ columns with inspector: [Parent | Active | Inspector]
-		layout.parentWidth = applyMin(availableWidth * parentColumnPercent3 / 100)
-		layout.inspectorWidth = applyMin(availableWidth * inspectorColumnPercent / 100)
-		layout.activeWidth = applyMin(availableWidth - layout.parentWidth - layout.inspectorWidth)
-	case stackLen == 2:
-		// [Parent | Active]
-		layout.parentWidth = applyMin(availableWidth * parentColumnPercent2 / 100)
-		layout.activeWidth = applyMin(availableWidth - layout.parentWidth)
-	default:
-		// 3+ columns without inspector: [Grandparent | Parent | Active]
-		layout.grandparentWidth = applyMin(availableWidth * grandparentColumnPercent / 100)
-		layout.parentWidth = applyMin(availableWidth * parentColumnPercent2 / 100)
-		layout.activeWidth = applyMin(availableWidth - layout.grandparentWidth - layout.parentWidth)
+	limit = min(available, max(minContextWidth, limit))
+	if c.kind != colLibraries && c.kind != colSeasons {
+		return limit
 	}
+	width := minContextWidth
+	for _, item := range c.items {
+		label := displayTitle(item)
+		if c.kind == colLibraries {
+			label = c.libraryLabel(item.GetID(), label)
+		}
+		// Two margins and two cells for the status indicator.
+		width = max(width, lipgloss.Width(label)+borderWidth+4)
+		if width >= limit {
+			return limit
+		}
+	}
+	return width
+}
 
+// Keep the active list and inspector readable before spending space on
+// ancestors. Hidden columns stay in the stack for back navigation.
+func (m *Model) calculateColumnLayout(width int) columnLayout {
+	top := len(m.columns) - 1
+	var layout columnLayout
+	remaining := width
+	if m.showInspector && width >= minActiveWidth+minInspectorWidth {
+		if top == 0 {
+			layout.activeWidth = max(minActiveWidth, width*40/100)
+			layout.inspectorWidth = width - layout.activeWidth
+			return layout
+		}
+		if top > 0 {
+			budget := width - minActiveWidth - minInspectorWidth
+			layout.parentWidth = m.columns[top-1].contextWidth(budget, width/4)
+			remaining -= layout.parentWidth
+		}
+		layout.inspectorWidth = min(maxInspectorWidth, max(minInspectorWidth, remaining*42/100))
+		remaining -= layout.inspectorWidth
+	} else if top > 0 {
+		layout.parentWidth = m.columns[top-1].contextWidth(remaining-minActiveWidth, width/3)
+		remaining -= layout.parentWidth
+		if top > 1 {
+			// A compact season list leaves room for the show titles beside it.
+			layout.grandparentWidth = m.columns[top-2].contextWidth(remaining-minActiveWidth, remaining*40/100)
+			remaining -= layout.grandparentWidth
+		}
+	}
+	layout.activeWidth = remaining
 	return layout
 }
 
@@ -79,6 +91,7 @@ func (m *Model) updateLayout() {
 	}
 
 	layout := m.calculateColumnLayout(m.width)
+	m.layout = layout
 	topIdx := stackLen - 1
 
 	if layout.grandparentWidth > 0 {

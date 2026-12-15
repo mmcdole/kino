@@ -9,135 +9,147 @@ import (
 	"github.com/mmcdole/kino/internal/media"
 )
 
-// renderRow renders one item. The row's layout follows the item's type.
-func (c *listColumn) renderRow(item media.ListItem, selected bool, width int) string {
+func (c *listColumn) rowTitle(item media.ListItem) string {
+	if ep, ok := item.(*media.Item); ok && ep.Type == media.TypeEpisode && c.opts.ShowParent && ep.ShowTitle != "" {
+		return fmt.Sprintf("%s - %s %s", ep.ShowTitle, episodeCode(*ep), ep.Title)
+	}
+	return displayTitle(item)
+}
+
+func (c *listColumn) renderRow(item media.ListItem, matches []int, state rowState, width int) string {
+	title := rowPart{Text: c.rowTitle(item), Matches: matches}
 	switch v := item.(type) {
 	case *media.Library:
-		return c.renderLibraryItem(*v, selected, width)
+		return c.renderLibraryItem(*v, title, state, width)
 	case *media.Show:
-		return c.renderWatchedRow(v.WatchStatus(), titleWithYear(v.Title, v.Year), c.sortTag(v), selected, width)
+		return c.renderWatchedRow(v.WatchStatus(), title, v.Year, c.sortTag(v), state, width)
 	case *media.Season:
-		return c.renderWatchedRow(v.WatchStatus(), seasonTitle(*v), "", selected, width)
+		return c.renderWatchedRow(v.WatchStatus(), title, 0, "", state, width)
 	case *media.Playlist:
-		return c.renderPlaylistItem(*v, selected, width)
+		return c.renderPlaylistItem(*v, title, state, width)
 	case *media.Item:
-		switch {
-		case v.Type != media.TypeEpisode:
-			return c.renderWatchedRow(v.WatchStatus(), titleWithYear(v.Title, v.Year), c.sortTag(v), selected, width)
-		case c.opts.ShowParent:
-			title := titleWithYear(v.Title, v.Year)
-			if v.ShowTitle != "" {
-				title = fmt.Sprintf("%s - %s %s", v.ShowTitle, episodeCode(*v), v.Title)
+		if v.Type == media.TypeEpisode {
+			if !c.opts.ShowParent {
+				return c.renderEpisodeItem(*v, title, state, width)
 			}
-			return c.renderWatchedRow(v.WatchStatus(), title, "", selected, width)
-		default:
-			return c.renderEpisodeItem(*v, selected, width)
+			return c.renderWatchedRow(v.WatchStatus(), title, 0, "", state, width)
 		}
+		return c.renderWatchedRow(v.WatchStatus(), title, v.Year, c.sortTag(v), state, width)
 	}
 	return ""
 }
 
-func titleWithYear(title string, year int) string {
-	if year > 0 {
-		return fmt.Sprintf("%s (%d)", title, year)
+func (c *listColumn) libraryLabel(id, name string) string {
+	if st := c.libraryStatus[id]; c.showLibraryCounts && st != nil && st.known {
+		return fmt.Sprintf("%s (%d)", name, st.count)
 	}
-	return title
+	return name
 }
 
-func (c *listColumn) renderLibraryItem(lib media.Library, selected bool, width int) string {
+func (c *listColumn) renderLibraryItem(lib media.Library, title rowPart, state rowState, width int) string {
 	st := c.libraryStatus[lib.ID]
 
 	prefix := "  "
-	prefixFg := mutedColor
+	prefixFg := theme.mutedColor
 	if st != nil {
 		switch {
 		case st.loading && st.showSpinner:
 			prefix = spinnerFrames[c.spinnerFrame%len(spinnerFrames)] + " "
-			prefixFg = accentColor
+			prefixFg = theme.accentColor
+		case st.refreshed():
+			prefix = "✓ "
+			prefixFg = theme.successColor
 		case st.err != nil:
 			prefix = "✗ "
-			prefixFg = errorColor
+			prefixFg = theme.errorColor
 		}
 	}
 
-	title := lib.Name
-	if c.showLibraryCounts && st != nil && st.known {
-		title = fmt.Sprintf("%s (%d)", lib.Name, st.count)
-	}
-	title = truncate(title, width-4)
+	title.Text = c.libraryLabel(lib.ID, lib.Name)
+	title = title.truncated(width - 4)
 
 	parts := []rowPart{
 		{Text: prefix, Foreground: &prefixFg},
-		{Text: title},
+		title,
 	}
-	return renderListRow(parts, selected, width)
+	// The status prefix doubles as the two-cell left margin.
+	return renderRowParts(parts, state, width)
 }
 
 func (c *listColumn) watchPart(status media.WatchStatus) rowPart {
 	if !c.showWatchStatus {
 		return rowPart{Text: " "}
 	}
-	ch, fg := watchIndicator(status)
-	return rowPart{Text: ch, Foreground: &fg}
+	switch status {
+	case media.WatchStatusWatched:
+		return rowPart{Text: theme.watched, Foreground: &theme.mutedColor}
+	case media.WatchStatusInProgress:
+		return rowPart{Text: theme.inProgress, Foreground: &theme.accentColor}
+	default:
+		return rowPart{Text: " "}
+	}
 }
 
-func (c *listColumn) renderWatchedRow(status media.WatchStatus, title, tag string, selected bool, width int) string {
+func (c *listColumn) renderWatchedRow(status media.WatchStatus, title rowPart, year int, tag string, state rowState, width int) string {
 	availableForTitle := width - 4
 	if tag != "" {
 		availableForTitle -= len(tag) + 1
 	}
-	title = truncate(title, max(5, availableForTitle))
-
-	parts := appendSortTag([]rowPart{
+	parts := []rowPart{
 		c.watchPart(status),
-		{Text: " " + title},
-	}, tag, width)
-	return renderListRow(parts, selected, width)
+		{Text: " "}, title.truncated(availableForTitle),
+	}
+	// Keep the whole title when only the year would be clipped.
+	if year > 0 {
+		suffix := fmt.Sprintf(" (%d)", year)
+		if lipgloss.Width(title.Text)+len(suffix) <= availableForTitle {
+			color := &theme.mutedColor
+			if state == activeRow {
+				color = &theme.textColor
+			}
+			parts = append(parts, rowPart{Text: suffix, Foreground: color})
+		}
+	}
+	parts = appendSortTag(parts, tag, width)
+	return renderListRow(parts, state, width)
 }
 
-func (c *listColumn) renderEpisodeItem(item media.Item, selected bool, width int) string {
+func (c *listColumn) renderEpisodeItem(item media.Item, title rowPart, state rowState, width int) string {
 	code := episodeCode(item)
+	codeColor := theme.mutedColor
+	if state == activeRow {
+		codeColor = theme.accentColor
+	}
 	tag := c.sortTag(&item)
 
 	availableForTitle := width - 4 - len(code) - 1
 	if tag != "" {
 		availableForTitle -= len(tag) + 1
 	}
-	title := truncate(item.Title, max(5, availableForTitle))
+	title = title.truncated(max(5, availableForTitle))
 
 	parts := appendSortTag([]rowPart{
 		c.watchPart(item.WatchStatus()),
-		{Text: " " + code, Foreground: &accentColor},
-		{Text: " " + title},
+		{Text: " " + code, Foreground: &codeColor},
+		{Text: " "}, title,
 	}, tag, width)
-	return renderListRow(parts, selected, width)
+	return renderListRow(parts, state, width)
 }
 
-func (c *listColumn) renderPlaylistItem(playlist media.Playlist, selected bool, width int) string {
+func (c *listColumn) renderPlaylistItem(playlist media.Playlist, title rowPart, state rowState, width int) string {
 	countStr := fmt.Sprintf(" (%d)", playlist.ItemCount)
-	title := truncate(playlist.Title, max(5, width-4-len(countStr)))
-	icon := "▶ "
+	title = title.truncated(max(5, width-4-len(countStr)))
+	icon := "≡ "
 	if playlist.Smart {
 		icon = "✦ "
 	}
 
 	parts := []rowPart{
-		{Text: icon, Foreground: &accentColor},
-		{Text: title},
-		{Text: countStr, Foreground: &mutedColor},
+		{Text: icon, Foreground: &theme.mutedColor},
+		title,
+		{Text: countStr, Foreground: &theme.mutedColor},
 	}
-	return renderListRow(parts, selected, width)
-}
-
-func watchIndicator(status media.WatchStatus) (string, lipgloss.Color) {
-	switch status {
-	case media.WatchStatusWatched:
-		return playedChar, successColor
-	case media.WatchStatusInProgress:
-		return inProgressChar, accentColor
-	default:
-		return unplayedChar, accentColor
-	}
+	return renderListRow(parts, state, width)
 }
 
 // sortTag returns a right-aligned tag string for the active sort field.
@@ -177,5 +189,5 @@ func appendSortTag(parts []rowPart, tag string, width int) []rowPart {
 		used += lipgloss.Width(p.Text)
 	}
 	gap := max(1, width-used-len(tag))
-	return append(parts, rowPart{Text: strings.Repeat(" ", gap) + tag, Foreground: &mutedColor})
+	return append(parts, rowPart{Text: strings.Repeat(" ", gap) + tag, Foreground: &theme.mutedColor})
 }

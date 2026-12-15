@@ -82,7 +82,7 @@ func TestSearchNavigationCompletesFromFreshCache(t *testing.T) {
 	m.setLibraries(b.libraries)
 
 	// Warm the cache via background load.
-	runCmd(m, m.loadLibrary(b.libraries[0], false))
+	runCmd(m, m.loadLibrary(b.libraries[0], normalLoad))
 
 	results := m.searchIndex.Search("Prince", m.libraries)
 	if len(results) != 1 {
@@ -118,7 +118,7 @@ func TestSearchNavigationOpensShow(t *testing.T) {
 	m := New(context.Background(), cat, &stubPlayback{}, Options{})
 	t.Cleanup(m.cancel)
 	m.setLibraries(b.libraries)
-	runCmd(m, m.loadLibrary(b.libraries[0], false))
+	runCmd(m, m.loadLibrary(b.libraries[0], normalLoad))
 
 	entry := search.Entry{ID: "show", LibraryID: "a", Type: media.TypeShow}
 	m.navigateToSearchResult(entry)
@@ -209,7 +209,7 @@ func TestSearchModalAlignmentHeaderAndPaging(t *testing.T) {
 	m.setSize(100, 36)
 
 	emptyView := ansi.Strip(m.view())
-	if !strings.Contains(emptyView, "Type to search across all libraries") {
+	if !strings.Contains(emptyView, "Search across all libraries") {
 		t.Fatalf("missing empty state hint:\n%s", emptyView)
 	}
 

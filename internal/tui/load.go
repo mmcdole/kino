@@ -2,14 +2,29 @@ package tui
 
 import (
 	"context"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mmcdole/kino/internal/media"
 )
 
+type loadMode uint8
+
+const (
+	normalLoad    loadMode = iota
+	forcedLoad             // bypass the cache on startup or after a mutation
+	manualRefresh          // bypass the cache and briefly acknowledge success
+)
+
+type clearRefreshMsg struct {
+	state  *loadState
+	loadID uint64
+}
+
 // loadState tracks one in-flight fetch (shared between a libraryStatus and any
 // open column viewing that library or playlists, or owned by a single column).
 type loadState struct {
+	mode        loadMode
 	loading     bool
 	showSpinner bool
 	err         error
@@ -17,17 +32,17 @@ type loadState struct {
 	cancel      context.CancelFunc
 }
 
-func (m *Model) beginLoad(state *loadState) (context.Context, uint64) {
+func (m *Model) beginLoad(state *loadState, mode loadMode) (context.Context, uint64) {
 	if state.cancel != nil {
 		state.cancel()
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.nextLoadID++
-	*state = loadState{loading: true, loadID: m.nextLoadID, cancel: cancel}
+	*state = loadState{mode: mode, loading: true, loadID: m.nextLoadID, cancel: cancel}
 	return ctx, state.loadID
 }
 
-func (l *loadState) finish(err error) {
+func (l *loadState) finish(err error) tea.Cmd {
 	if l.cancel != nil {
 		l.cancel()
 		l.cancel = nil
@@ -35,6 +50,15 @@ func (l *loadState) finish(err error) {
 	l.loading = false
 	l.showSpinner = false
 	l.err = err
+	if !l.refreshed() {
+		return nil
+	}
+	msg := clearRefreshMsg{l, l.loadID}
+	return tea.Tick(1500*time.Millisecond, func(time.Time) tea.Msg { return msg })
+}
+
+func (l *loadState) refreshed() bool {
+	return l.mode == manualRefresh && !l.loading && l.err == nil
 }
 
 // libraryStatus tracks one library's (or Playlists') item count and sync state
@@ -46,17 +70,18 @@ type libraryStatus struct {
 	stale bool
 }
 
-func (s *libraryStatus) finishSync(count int, err error) {
-	s.loadState.finish(err)
+func (s *libraryStatus) finishSync(count int, err error) tea.Cmd {
+	cmd := s.loadState.finish(err)
 	if err != nil {
 		if s.known {
 			s.stale = true
 		}
-		return
+		return nil
 	}
 	s.known = true
 	s.stale = false
 	s.count = count
+	return cmd
 }
 
 func (m *Model) statusFor(id string) *libraryStatus {
@@ -77,68 +102,68 @@ func (m *Model) seedLibraryStatus(id string, count int) {
 	}
 }
 
-func (m *Model) loadLibraries(force bool) tea.Cmd {
+func (m *Model) loadLibraries(mode loadMode) tea.Cmd {
 	root := m.libraryColumn()
 	if root == nil {
 		return nil
 	}
-	ctx, id := m.beginLoad(root.load)
+	ctx, id := m.beginLoad(root.load, mode)
 	return tea.Batch(
-		fetchLibrariesCmd(ctx, m.catalog, id, force),
+		fetchLibrariesCmd(ctx, m.catalog, id, mode != normalLoad),
 		showSpinnerCmd(id),
 	)
 }
 
-func (m *Model) loadLibrary(lib media.Library, force bool) tea.Cmd {
+func (m *Model) loadLibrary(lib media.Library, mode loadMode) tea.Cmd {
 	st := m.statusFor(lib.ID)
-	if !force && st.loading {
+	if mode == normalLoad && st.loading {
 		return nil
 	}
-	ctx, id := m.beginLoad(&st.loadState)
+	ctx, id := m.beginLoad(&st.loadState, mode)
 	return tea.Batch(
-		fetchLibraryItemsCmd(ctx, m.catalog, lib, id, force),
+		fetchLibraryItemsCmd(ctx, m.catalog, lib, id, mode != normalLoad),
 		showSpinnerCmd(id),
 	)
 }
 
-func (m *Model) loadPlaylists(force bool) tea.Cmd {
+func (m *Model) loadPlaylists(mode loadMode) tea.Cmd {
 	st := m.statusFor(playlistsLibraryID)
-	if !force && st.loading {
+	if mode == normalLoad && st.loading {
 		return nil
 	}
-	ctx, id := m.beginLoad(&st.loadState)
+	ctx, id := m.beginLoad(&st.loadState, mode)
 	return tea.Batch(
-		fetchPlaylistsCmd(ctx, m.catalog, id, force),
+		fetchPlaylistsCmd(ctx, m.catalog, id, mode != normalLoad),
 		showSpinnerCmd(id),
 	)
 }
 
-func (m *Model) loadColumn(c *listColumn, force bool) tea.Cmd {
+func (m *Model) loadColumn(c *listColumn, mode loadMode) tea.Cmd {
 	switch c.kind {
 	case colLibraries:
-		return m.loadLibraries(force)
+		return m.loadLibraries(mode)
 	case colLibrary:
 		lib := m.findLibrary(c.id)
 		if lib == nil {
 			return nil
 		}
-		return m.loadLibrary(*lib, force)
+		return m.loadLibrary(*lib, mode)
 	case colPlaylists:
-		return m.loadPlaylists(force)
+		return m.loadPlaylists(mode)
 	}
-	ctx, id := m.beginLoad(c.load)
+	ctx, id := m.beginLoad(c.load, mode)
 	return tea.Batch(
-		fetchColumnCmd(ctx, m.catalog, c.kind, c.id, id, force),
+		fetchColumnCmd(ctx, m.catalog, c.kind, c.id, id, mode != normalLoad),
 		showSpinnerCmd(id),
 	)
 }
 
-func (m *Model) syncAllLibraries(force bool) tea.Cmd {
+func (m *Model) syncAllLibraries(mode loadMode) tea.Cmd {
 	var cmds []tea.Cmd
 	for _, lib := range m.libraries {
-		cmds = append(cmds, m.loadLibrary(lib, force))
+		cmds = append(cmds, m.loadLibrary(lib, mode))
 	}
-	cmds = append(cmds, m.loadPlaylists(force))
+	cmds = append(cmds, m.loadPlaylists(mode))
 	return tea.Batch(cmds...)
 }
 
@@ -147,16 +172,20 @@ func (m *Model) handleLibrariesLoaded(msg librariesLoadedMsg) tea.Cmd {
 	if root == nil || root.load.loadID != msg.loadID {
 		return nil
 	}
-	root.load.finish(msg.err)
+	ack := root.load.finish(msg.err)
 	forceAll := m.refreshAllPending
 	m.refreshAllPending = false
 	if msg.err != nil {
-		return m.notifyError("Loading libraries", msg.err)
+		return m.footer.report("Loading libraries", msg.err)
 	}
 	m.setLibraries(msg.libs)
 	m.pruneRemovedLibraries()
 	m.reconcileNavigation()
-	return m.syncAllLibraries(forceAll)
+	mode := normalLoad
+	if forceAll {
+		mode = manualRefresh
+	}
+	return tea.Batch(ack, m.syncAllLibraries(mode))
 }
 
 func (m *Model) handleLibraryLoaded(msg libraryLoadedMsg) tea.Cmd {
@@ -164,9 +193,9 @@ func (m *Model) handleLibraryLoaded(msg libraryLoadedMsg) tea.Cmd {
 	if st == nil || st.loadID != msg.loadID {
 		return nil
 	}
-	st.finishSync(len(msg.items), msg.err)
+	ack := st.finishSync(len(msg.items), msg.err)
 	if msg.err != nil {
-		return m.notifyError("Loading "+m.libraryName(msg.libID), msg.err)
+		return m.footer.report("Loading "+m.libraryName(msg.libID), msg.err)
 	}
 	m.searchIndex.ReplaceLibrary(msg.libID, msg.items)
 	if m.overlay == overlaySearch {
@@ -178,7 +207,7 @@ func (m *Model) handleLibraryLoaded(msg libraryLoadedMsg) tea.Cmd {
 		}
 	}
 	m.reconcileNavigation()
-	return nil
+	return ack
 }
 
 func (m *Model) handleColumnLoaded(msg columnLoadedMsg) tea.Cmd {
@@ -186,15 +215,15 @@ func (m *Model) handleColumnLoaded(msg columnLoadedMsg) tea.Cmd {
 	if col == nil {
 		return nil
 	}
-	col.load.finish(msg.err)
+	ack := col.load.finish(msg.err)
 	if msg.err != nil {
-		return m.notifyError("Loading "+col.title, msg.err)
+		return m.footer.report("Loading "+col.title, msg.err)
 	}
 	col.replaceItems(msg.items)
 	if msg.kind == colSeasons || msg.kind == colPlaylistItems {
 		m.reconcileNavigation()
 	}
-	return nil
+	return ack
 }
 
 func (m *Model) handlePlaylistsLoaded(msg playlistsLoadedMsg) tea.Cmd {
@@ -202,9 +231,9 @@ func (m *Model) handlePlaylistsLoaded(msg playlistsLoadedMsg) tea.Cmd {
 	if st == nil || st.loadID != msg.loadID {
 		return nil
 	}
-	st.finishSync(len(msg.items), msg.err)
+	ack := st.finishSync(len(msg.items), msg.err)
 	if msg.err != nil {
-		return m.notifyError("Loading playlists", msg.err)
+		return m.footer.report("Loading playlists", msg.err)
 	}
 	for _, c := range m.columns {
 		if c.kind == colPlaylists {
@@ -212,7 +241,7 @@ func (m *Model) handlePlaylistsLoaded(msg playlistsLoadedMsg) tea.Cmd {
 		}
 	}
 	m.reconcileNavigation()
-	return nil
+	return ack
 }
 
 // populateFromCache paints a column immediately, even if its data is stale.

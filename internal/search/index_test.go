@@ -42,7 +42,7 @@ func TestLocalAndGlobalRanking(t *testing.T) {
 		t.Fatalf("got %d local and %d global matches, want %d", len(local), len(global), len(want))
 	}
 	for i, title := range want {
-		if got := titles[local[i]]; got != title || global[i].Title != title {
+		if got := titles[local[i].Index]; got != title || global[i].Title != title {
 			t.Errorf("rank %d: local %q, global %q, want %q", i, got, global[i].Title, title)
 		}
 	}

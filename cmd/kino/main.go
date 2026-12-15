@@ -63,6 +63,15 @@ func runBrowser() error {
 		}
 	}
 
+	path := cfg.ThemePath()
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err := tui.SetTheme(data); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+
 	a, err := newApp(cfg, logger)
 	if err != nil {
 		return err

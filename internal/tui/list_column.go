@@ -7,15 +7,16 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mmcdole/kino/internal/media"
 	"github.com/mmcdole/kino/internal/search"
 )
 
 // Layout constants for list columns.
 const (
-	borderWidth          = 2 // left + right border
-	borderHeight         = 2 // top + bottom border
-	scrollIndicatorLines = 2 // "↑ more" and "↓ more"
+	borderWidth  = 2 // left + right border
+	borderHeight = 2 // top + bottom border
 )
 
 // columnKind identifies what kind of list a column displays.
@@ -53,7 +54,7 @@ type listColumn struct {
 	hasContent    bool
 
 	items        []media.ListItem
-	visible      []int // indices into items after sorting and filtering
+	visible      []search.TitleMatch // ranked rows and highlights
 	sortField    sortField
 	sortDir      sortDirection
 	filterActive bool
@@ -71,8 +72,9 @@ func newListColumn(title string, opts columnConfig) *listColumn {
 	ti := textinput.New()
 	ti.Placeholder = "type to filter..."
 	ti.Prompt = "/ "
-	ti.PromptStyle = filterPromptStyle
-	ti.TextStyle = accentStyle
+	ti.PromptStyle = theme.filterPromptStyle
+	ti.TextStyle = theme.accentStyle
+	ti.PlaceholderStyle = theme.dimStyle
 
 	return &listColumn{
 		opts:        opts,
@@ -131,16 +133,12 @@ func (c *listColumn) update(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
-func (c *listColumn) view(focused bool) string {
-	style := inactiveBorder
-	if focused {
-		style = activeBorder
-	}
-	frameW, frameH := style.GetFrameSize()
-	return style.
+func (c *listColumn) view(style panelStyle) string {
+	frameW, frameH := style.frame.GetFrameSize()
+	return style.frame.
 		Width(c.width - frameW).
 		Height(c.height - frameH).
-		Render(c.renderContent())
+		Render(c.renderContent(style))
 }
 
 func (c *listColumn) setSize(width, height int) {
@@ -153,7 +151,7 @@ func (c *listColumn) selectedItem() media.ListItem {
 	if c.cursor < 0 || c.cursor >= len(c.visible) {
 		return nil
 	}
-	return c.items[c.visible[c.cursor]]
+	return c.items[c.visible[c.cursor].Index]
 }
 
 func (c *listColumn) selectedLibrary() *media.Library {
@@ -240,7 +238,7 @@ func (c *listColumn) selectByID(id string) bool {
 		return true
 	}
 	for pos, idx := range c.visible {
-		if c.items[idx].GetID() == id {
+		if c.items[idx.Index].GetID() == id {
 			c.moveTo(pos)
 			return true
 		}
@@ -266,13 +264,13 @@ func (c *listColumn) scroll() {
 }
 
 func (c *listColumn) rebuild() {
-	order := make([]int, len(c.items))
+	order := make([]search.TitleMatch, len(c.items))
 	for i := range order {
-		order[i] = i
+		order[i].Index = i
 	}
 	if c.sortField != sortDefault {
-		slices.SortStableFunc(order, func(a, b int) int {
-			res := compareItems(c.sortField, c.items[a], c.items[b])
+		slices.SortStableFunc(order, func(a, b search.TitleMatch) int {
+			res := compareItems(c.sortField, c.items[a.Index], c.items[b.Index])
 			if c.sortDir == sortDesc {
 				return -res
 			}
@@ -284,12 +282,12 @@ func (c *listColumn) rebuild() {
 		return
 	}
 	titles := make([]string, len(order))
-	for i, idx := range order {
-		titles[i] = displayTitle(c.items[idx])
+	for i, row := range order {
+		titles[i] = c.rowTitle(c.items[row.Index])
 	}
 	c.visible = search.MatchTitles(c.query, titles)
-	for i, idx := range c.visible {
-		c.visible[i] = order[idx]
+	for i, match := range c.visible {
+		c.visible[i].Index = order[match.Index].Index
 	}
 }
 
@@ -310,7 +308,7 @@ func (c *listColumn) clearFilter() {
 }
 
 func (c *listColumn) resizeRows() {
-	rows := c.height - borderHeight - scrollIndicatorLines - 1 // -1 for title
+	rows := c.height - borderHeight - 2 // heading and status line
 	if c.filterActive {
 		rows--
 	}
@@ -318,40 +316,56 @@ func (c *listColumn) resizeRows() {
 	c.scroll()
 }
 
-func (c *listColumn) renderContent() string {
-	itemWidth := max(c.width-borderWidth, 10)
-
-	title := "  " + c.title
+func (c *listColumn) heading(style panelStyle, width int) string {
+	// Align the heading with the first character after the row indicator.
+	prefix := "  "
 	if c.isRefreshing() && c.load.showSpinner {
-		title = spinnerFrames[c.spinnerFrame%len(spinnerFrames)] + " " + c.title
+		prefix = spinnerFrames[c.spinnerFrame%len(spinnerFrames)] + " "
+	} else if c.load.refreshed() {
+		prefix = "✓ "
 	}
-	titleLine := accentStyle.Render(truncate(title, itemWidth))
+	if c.kind != colLibraries {
+		prefix = " " + prefix
+	}
+	title := prefix + c.title
+	if count := len(c.visible); count > c.rows {
+		position := fmt.Sprintf(" %d / %d ", c.cursor+1, count)
+		if gap := width - lipgloss.Width(title) - len(position); gap >= 2 {
+			return style.heading.Render(title) + strings.Repeat(" ", gap) + theme.dimStyle.Render(position)
+		}
+	}
+	return style.heading.Render(truncate(title, width))
+}
+
+func (c *listColumn) renderContent(style panelStyle) string {
+	itemWidth := max(c.width-borderWidth, 10)
+	titleLine := c.heading(style, itemWidth)
 
 	if c.isLoading() {
 		spinner := spinnerFrames[c.spinnerFrame%len(spinnerFrames)]
 		loadingLine := " "
 		if c.load.showSpinner {
-			loadingLine = dimStyle.Render(spinner + " Loading...")
+			loadingLine = theme.dimStyle.Render(spinner + " Loading...")
 		}
 		return titleLine + "\n" + " " + "\n" + loadingLine + "\n" + " "
 	}
 
 	if c.hasLoadFailed() && !c.hasContent {
-		failedLine := errorStyle.Render("✗ Failed to load")
-		retryLine := dimStyle.Render("press r to retry")
+		failedLine := theme.errorStyle.Render("✗ Failed to load")
+		retryLine := theme.dimStyle.Render("press r to retry")
 		return titleLine + "\n" + " " + "\n" + failedLine + "\n" + retryLine
 	}
 
 	count := len(c.visible)
 	if count == 0 {
-		emptyMsg := dimStyle.Render("No items")
+		emptyMsg := theme.dimStyle.Render("No items")
 		if c.filterActive && c.query != "" {
-			emptyMsg = dimStyle.Render("No matches")
+			emptyMsg = theme.dimStyle.Render("No matches")
 		}
 		header, footer := " ", " "
 		if c.hasLoadFailed() {
-			header = errorStyle.Render("Refresh failed")
-			footer = dimStyle.Render("press r to retry")
+			header = theme.errorStyle.Render("Refresh failed")
+			footer = theme.dimStyle.Render("press r to retry")
 		}
 		content := titleLine + "\n" + header + "\n" + emptyMsg + "\n" + footer
 		if c.filterActive {
@@ -361,23 +375,19 @@ func (c *listColumn) renderContent() string {
 	}
 
 	end := min(c.offset+c.rows, count)
-	lines := make([]string, 0, end-c.offset)
-	for pos := c.offset; pos < end; pos++ {
-		lines = append(lines, c.renderRow(c.items[c.visible[pos]], pos == c.cursor, itemWidth))
-	}
-
-	header := " "
+	lines := []string{titleLine, ""}
 	if c.hasLoadFailed() {
-		header = errorStyle.Render(truncate("Refresh failed · r to retry", itemWidth))
-	} else if c.offset > 0 {
-		header = dimStyle.Render("↑ more")
+		lines[1] = theme.errorStyle.Render(truncate("Refresh failed · r to retry", itemWidth))
 	}
-	footer := " "
-	if end < count {
-		footer = dimStyle.Render("↓ more")
+	for pos := c.offset; pos < end; pos++ {
+		state := normalRow
+		if pos == c.cursor {
+			state = style.selection
+		}
+		row := c.visible[pos]
+		lines = append(lines, c.renderRow(c.items[row.Index], row.MatchedIndexes, state, itemWidth))
 	}
-
-	content := titleLine + "\n" + header + "\n" + strings.Join(lines, "\n") + "\n" + footer
+	content := strings.Join(lines, "\n")
 	if c.filterActive {
 		content += "\n" + c.renderFilterBar()
 	}
@@ -385,11 +395,18 @@ func (c *listColumn) renderContent() string {
 }
 
 func (c *listColumn) renderFilterBar() string {
-	input := c.filterInput.View()
-	if c.query == "" {
-		return input
+	width := max(1, c.width-borderWidth)
+	var count string
+	if c.query != "" {
+		count = fmt.Sprintf(" [%d/%d]", len(c.visible), len(c.items))
+		if width-len(count) < 8 {
+			count = ""
+		}
 	}
-	return input + dimStyle.Render(fmt.Sprintf(" [%d/%d]", len(c.visible), len(c.items)))
+	field := c.filterInput
+	field.Width = max(1, width-len(count)-lipgloss.Width(field.Prompt)-1)
+	field.SetCursor(field.Position())
+	return ansi.Truncate(field.View(), width-len(count), "") + theme.dimStyle.Render(count)
 }
 
 func displayTitle(item media.ListItem) string {

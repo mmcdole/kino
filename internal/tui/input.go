@@ -14,6 +14,9 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 
 	switch m.overlay {
 	case overlayHelp:
+		if msg.String() == " " && m.nextHelpPage() {
+			return nil
+		}
 		m.overlay = overlayNone
 		return nil
 	case overlayConfirmLogout:
@@ -44,6 +47,9 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 	case overlayInput:
 		return m.handleInputModalInput(msg)
 	}
+	if msg.String() == "esc" && m.footer.dismissAlert() {
+		return nil
+	}
 	if top := m.topColumn(); top != nil && top.isFilterTyping() {
 		return top.update(msg)
 	}
@@ -53,6 +59,7 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 		m.cancel()
 		return tea.Quit
 	case "?":
+		m.helpPage = 0
 		m.overlay = overlayHelp
 		return nil
 	case "esc":
@@ -80,6 +87,9 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 		return m.handleSetWatched(false)
 	case "p":
 		return m.handlePlay()
+	case "b":
+		m.showBorders = !m.showBorders
+		return nil
 	case "i":
 		m.showInspector = !m.showInspector
 		m.updateLayout()
@@ -106,10 +116,7 @@ func (m *Model) handleEscape() tea.Cmd {
 		top.clearFilter()
 		return nil
 	}
-	if m.notice.Kind == noticeAlert && m.notice.Text != "" {
-		m.clearNotice()
-		return nil
-	}
+	m.footer.dismiss()
 	return nil
 }
 
@@ -152,28 +159,28 @@ func (m *Model) handleRefresh() tea.Cmd {
 	}
 	if top.kind == colLibraries {
 		if top.load.err != nil {
-			return m.loadLibraries(true)
+			return m.loadLibraries(manualRefresh)
 		}
 		lib := top.selectedLibrary()
 		if lib == nil {
-			return m.loadLibraries(true)
+			return m.loadLibraries(manualRefresh)
 		}
 		if lib.ID == playlistsLibraryID {
-			return m.loadPlaylists(true)
+			return m.loadPlaylists(manualRefresh)
 		}
-		return m.loadLibrary(*lib, true)
+		return m.loadLibrary(*lib, manualRefresh)
 	}
-	return m.loadColumn(top, true)
+	return m.loadColumn(top, manualRefresh)
 }
 
 func (m *Model) handleRefreshAll() tea.Cmd {
 	m.refreshAllPending = true
 	cmds := []tea.Cmd{
-		m.loadLibraries(true),
+		m.loadLibraries(forcedLoad),
 	}
 	for _, c := range m.columns[1:] {
 		if !c.sharesLoad() {
-			cmds = append(cmds, m.loadColumn(c, true))
+			cmds = append(cmds, m.loadColumn(c, manualRefresh))
 		}
 	}
 	return tea.Batch(cmds...)
@@ -211,7 +218,15 @@ func (m *Model) handlePlay() tea.Cmd {
 }
 
 func (m *Model) notAvailableHere(action string) tea.Cmd {
-	return m.notify(noticeInfo, action+" is not available for this item")
+	return m.footer.show(noticeInfo, action+" is not available for this item")
+}
+
+func (m *Model) playlistTarget(c *listColumn) media.ListItem {
+	target := c.selectedListTarget()
+	if _, show := target.(*media.Show); show && !m.catalog.SupportsShowPlaylists() {
+		return nil
+	}
+	return target
 }
 
 func (m *Model) handlePlaylistModal() tea.Cmd {
@@ -219,12 +234,7 @@ func (m *Model) handlePlaylistModal() tea.Cmd {
 	if top == nil {
 		return nil
 	}
-	var item media.ListItem
-	if m.catalog.SupportsShowPlaylists() {
-		item = top.selectedListTarget()
-	} else if v := top.selectedMediaItem(); v != nil {
-		item = v
-	}
+	item := m.playlistTarget(top)
 	if item == nil {
 		return m.notAvailableHere("Playlists (space)")
 	}
@@ -246,7 +256,7 @@ func (m *Model) handleDelete() tea.Cmd {
 			return nil
 		}
 		if !pl.CanEdit() {
-			return m.notify(noticeInfo, "Smart lists are managed by rules")
+			return m.footer.show(noticeInfo, "Smart lists are managed by rules")
 		}
 		if item := top.selectedListTarget(); item != nil {
 			return m.beginRemoveFromPlaylist(top.id, item.GetID())
@@ -254,13 +264,13 @@ func (m *Model) handleDelete() tea.Cmd {
 	case colPlaylists:
 		if playlist := top.selectedPlaylist(); playlist != nil {
 			if !playlist.CanDelete() {
-				return m.notify(noticeInfo, playlist.Title+" cannot be deleted")
+				return m.footer.show(noticeInfo, playlist.Title+" cannot be deleted")
 			}
 			m.overlay, m.confirmDelete = overlayConfirmDelete, playlist
 			return nil
 		}
 	default:
-		return m.notify(noticeInfo, "Remove (x) only works in playlists")
+		return m.footer.show(noticeInfo, "Remove (x) only works in playlists")
 	}
 	return nil
 }
