@@ -36,6 +36,15 @@ func (f footer) view(width int, ctx footerContext) string {
 	if width <= 0 {
 		return ""
 	}
+	// One frame cell and two status cells precede the Libraries label.
+	const inset = "   "
+	if width >= minActiveWidth {
+		return inset + f.line(width-len(inset), ctx)
+	}
+	return f.line(width, ctx)
+}
+
+func (f footer) line(width int, ctx footerContext) string {
 	if f.notice.Kind == noticeAlert {
 		return f.notice.view(width, shortcut{"Esc", "dismiss"}.hint())
 	}
@@ -68,23 +77,21 @@ func (s shortcut) hint() string {
 	return theme.accentStyle.Render(s.key) + theme.dimStyle.Render(" "+strings.ToLower(s.action))
 }
 
-// Keep hints centered as activity comes and goes. Drop whole hints when space is tight.
+// Drop whole hints as activity takes up space on the right.
 func footerLine(width int, hints []shortcut, right string) string {
-	rightWidth := lipgloss.Width(right)
-	var center string
+	available := width - lipgloss.Width(right)
+	var left string
 	for _, hint := range hints[:min(len(hints), 2)] {
 		next := hint.hint()
-		if center != "" {
-			next = center + "   " + next
+		if left != "" {
+			next = left + "   " + next
 		}
-		if lipgloss.Width(next)+2*(rightWidth+1) > width {
+		if lipgloss.Width(next)+2 > available {
 			break
 		}
-		center = next
+		left = next
 	}
-	gap := width - lipgloss.Width(center)
-	left := min(gap/2, gap-rightWidth)
-	return strings.Repeat(" ", left) + center + strings.Repeat(" ", gap-left-rightWidth) + right
+	return left + strings.Repeat(" ", available-lipgloss.Width(left)) + right
 }
 
 func (n notice) view(width int, right string) string {

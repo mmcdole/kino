@@ -110,10 +110,11 @@ func truncate(s string, width int) string {
 	if ansi.StringWidth(s) <= width {
 		return s
 	}
-	if width <= 3 {
-		return ansi.Truncate(s, width, "")
-	}
-	return ansi.Truncate(s, width, "...")
+	return withEllipsis(s, width)
+}
+
+func withEllipsis(s string, width int) string {
+	return strings.TrimRight(ansi.Truncate(s, width-1, ""), " .…") + "…"
 }
 
 // pad pads or truncates a string to the given display width.
@@ -182,10 +183,7 @@ type rowPart struct {
 func (p rowPart) truncated(width int) rowPart {
 	text := truncate(p.Text, width)
 	if len(p.Matches) > 0 && text != p.Text {
-		end := utf8.RuneCountInString(text)
-		if width > 3 {
-			end -= 3
-		} // exclude the ellipsis
+		end := utf8.RuneCountInString(text) - 1 // exclude the ellipsis
 		for len(p.Matches) > 0 && p.Matches[len(p.Matches)-1] >= end {
 			p.Matches = p.Matches[:len(p.Matches)-1]
 		}

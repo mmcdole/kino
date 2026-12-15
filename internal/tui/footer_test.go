@@ -49,14 +49,14 @@ func TestFooterPriorityAndWidth(t *testing.T) {
 	var f footer
 	ctx := footerContext{actions: []shortcut{{"Enter", "Play"}, {"Space", "Playlists"}}, pending: 1, syncing: 2}
 	before := ansi.Strip(f.view(120, ctx))
-	if !strings.Contains(before, "Enter play   Space playlists") || !strings.Contains(before, "1 pending") || !strings.Contains(before, "2 syncing") {
+	if !strings.HasPrefix(before, "   Enter play   Space playlists") || !strings.Contains(before, "1 pending") || !strings.Contains(before, "2 syncing") {
 		t.Fatal(before)
 	}
 	f.show(noticeError, "Offline")
 	if f.show(noticeSuccess, "Updated") != nil {
 		t.Fatal("success displaced an error")
 	}
-	if got := ansi.Strip(f.view(120, ctx)); !strings.HasPrefix(got, "Offline") || strings.Contains(got, "Enter") {
+	if got := ansi.Strip(f.view(120, ctx)); !strings.HasPrefix(got, "   Offline") || strings.Contains(got, "Enter") {
 		t.Fatal(got)
 	}
 	f.expire(f.seq)

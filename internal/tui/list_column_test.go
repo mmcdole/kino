@@ -267,7 +267,7 @@ func TestSearchAndFilterHighlightSameRunes(t *testing.T) {
 		}
 	}
 	clipped := rowPart{Text: "Amélie", Matches: row.MatchedIndexes}.truncated(5)
-	if len(clipped.Matches) != 0 || clipped.Text != "Am..." {
+	if len(clipped.Matches) != 1 || clipped.Matches[0] != 3 || clipped.Text != "Amél…" {
 		t.Fatalf("highlight leaked into ellipsis: %+v", clipped)
 	}
 	c.clearFilter()

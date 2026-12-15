@@ -173,3 +173,23 @@ func TestHelpBackground(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowserFooterAlignment(t *testing.T) {
+	m, _ := summaryModel(t, &media.Item{
+		Title: "Firestarter", Year: 2022, Rating: 5.4,
+		Summary: strings.Repeat("A long synopsis that continues across many lines. ", 30),
+	})
+	m.topColumn().kind = colLibrary
+	m.topColumn().title = "Movies"
+	m.showInspector = true
+	updateModel(m, tea.WindowSizeMsg{Width: 104, Height: 29})
+	lines := strings.Split(ansi.Strip(m.View()), "\n")
+
+	footer := lines[len(lines)-1]
+	if !strings.HasPrefix(footer, "   Enter play   Space playlists") || !strings.HasSuffix(footer, "? help") || strings.Index(lines[1], "Libraries") != strings.Index(footer, "Enter") {
+		t.Fatalf("footer misaligned: %q", footer)
+	}
+	if !strings.HasSuffix(strings.TrimSpace(lines[len(lines)-4]), "…") || strings.TrimSpace(lines[len(lines)-3]) != "" {
+		t.Fatal("expected a clear line below the truncated synopsis")
+	}
+}

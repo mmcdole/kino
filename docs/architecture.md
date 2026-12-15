@@ -110,7 +110,7 @@ flowchart LR
 ### Footer and help
 
 `Model.actions()` returns the shortcuts for the current selection in priority
-order. Help shows the full set. The footer centers up to two hints and drops
+order. Help shows the full set. The footer aligns up to two hints under Libraries and drops
 whole hints as space runs out. Activity counts come from the current frame.
 Refresh completion appears beside the library or column it belongs to.
 

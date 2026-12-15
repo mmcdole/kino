@@ -55,10 +55,14 @@ func (i *inspector) view(item media.ListItem, style panelStyle) string {
 		space = space[1:]
 		bodyHeight--
 	}
+	// Keep a line clear below the synopsis when there is room.
+	if headerHeight > 0 && bodyHeight > 2 {
+		bodyHeight--
+	}
 	copy(space[:bodyHeight], body)
 	if bodyHeight > 0 && len(body) > bodyHeight {
 		last := bodyHeight - 1
-		space[last] = ansi.Truncate(space[last], width-1, "") + "…"
+		space[last] = theme.subtitleStyle.Render(withEllipsis(ansi.Strip(space[last]), width))
 	}
 
 	return frame.Width(width + frame.GetHorizontalPadding()).Render(strings.Join(lines, "\n"))
@@ -119,7 +123,7 @@ func inspectorTitle(title string, width int) string {
 	lines := strings.SplitN(cellbuf.Wrap(title, width, ""), "\n", 3)
 	if len(lines) > 2 {
 		lines = lines[:2]
-		lines[1] = ansi.Truncate(lines[1], width-1, "") + "…"
+		lines[1] = withEllipsis(lines[1], width)
 	}
 	for i, line := range lines {
 		lines[i] = theme.titleStyle.Render(line)

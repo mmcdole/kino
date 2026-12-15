@@ -103,7 +103,11 @@ func (c *listColumn) renderWatchedRow(status media.WatchStatus, title rowPart, y
 	if year > 0 {
 		suffix := fmt.Sprintf(" (%d)", year)
 		if lipgloss.Width(title.Text)+len(suffix) <= availableForTitle {
-			parts = append(parts, rowPart{Text: suffix, Foreground: &theme.mutedColor})
+			color := &theme.mutedColor
+			if state == activeRow {
+				color = &theme.textColor
+			}
+			parts = append(parts, rowPart{Text: suffix, Foreground: color})
 		}
 	}
 	parts = appendSortTag(parts, tag, width)
