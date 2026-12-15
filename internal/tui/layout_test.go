@@ -7,7 +7,9 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/cellbuf"
 	"github.com/mmcdole/kino/internal/media"
+	"github.com/muesli/termenv"
 )
 
 func TestLibraryWidthFollowsLabelsNotSelection(t *testing.T) {
@@ -146,6 +148,27 @@ func TestHelpLayout(t *testing.T) {
 		m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyEsc})
 		if m.overlay != overlayNone {
 			t.Fatal("escape did not close help")
+		}
+	}
+}
+
+func TestHelpBackground(t *testing.T) {
+	previous := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
+	for _, width := range []int{104, 40} {
+		m := Model{width: width, height: 30}
+		view := m.renderHelp()
+		w, h := lipgloss.Size(view)
+		buf := cellbuf.NewBuffer(w, h)
+		cellbuf.SetContent(buf, view)
+		want := buf.Cell(0, 0).Style.Bg
+		for y := range h {
+			for x := range w {
+				if bg := buf.Cell(x, y).Style.Bg; bg == nil || bg != want {
+					t.Fatalf("help at width %d: background at (%d,%d) = %v, want %v", width, x, y, bg, want)
+				}
+			}
 		}
 	}
 }

@@ -66,10 +66,12 @@ func (m *Model) helpLines() ([]string, bool) {
 
 	frameW, frameH := theme.modalStyle.GetFrameSize()
 	rows := max(1, m.height-frameH-2) // blank line and footer
-	const gap = "      "
+	const gap = 6
 	var content string
-	if lipgloss.Width(left)+len(gap)+lipgloss.Width(right) <= m.width-frameW {
-		content = lipgloss.JoinHorizontal(lipgloss.Top, left, gap, right)
+	if lipgloss.Width(left)+gap+lipgloss.Width(right) <= m.width-frameW {
+		// Paint the padding before joining so no bare spaces inherit the terminal background.
+		column := theme.surface.Height(max(lipgloss.Height(left), lipgloss.Height(right)))
+		content = lipgloss.JoinHorizontal(lipgloss.Top, column.PaddingRight(gap).Render(left), column.Render(right))
 	} else if lipgloss.Height(left)+1+lipgloss.Height(right) <= rows {
 		content = left + "\n\n" + right
 	} else {
