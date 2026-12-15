@@ -8,6 +8,50 @@ import (
 
 type shortcut struct{ key, action string }
 
+// actions lists shortcuts for this selection, with the most useful hints first.
+func (m *Model) actions() []shortcut {
+	c := m.topColumn()
+	if c == nil {
+		return nil
+	}
+	if c.isFilterTyping() {
+		return []shortcut{{"Enter", "Apply"}, {"Esc", "Cancel"}}
+	}
+	var actions []shortcut
+	if c.filterActive {
+		actions = append(actions, shortcut{"Esc", "Clear filter"})
+	}
+	item := c.selectedMediaItem()
+	if item != nil {
+		label := "Play"
+		if item.ResumePosition() > 0 {
+			label = "Resume"
+		}
+		actions = append(actions, shortcut{"Enter", label})
+	} else if c.selectedItem() != nil {
+		actions = append(actions, shortcut{"Enter", "Open"})
+	}
+	switch c.kind {
+	case colPlaylists:
+		if pl := c.selectedPlaylist(); pl != nil && pl.CanDelete() {
+			actions = append(actions, shortcut{"x", "Delete playlist"})
+		}
+		actions = append(actions, shortcut{"n", "New playlist"})
+	case colPlaylistItems:
+		if pl := m.currentPlaylist(); pl != nil && pl.CanEdit() && c.selectedListTarget() != nil {
+			actions = append(actions, shortcut{"x", "Remove item"})
+		}
+	}
+	if m.playlistTarget(c) != nil {
+		actions = append(actions, shortcut{"Space", "Playlists"})
+	}
+	if item != nil {
+		actions = append(actions, shortcut{"p", "Play from start"})
+		actions = append(actions, shortcut{"w", "Mark watched"}, shortcut{"u", "Mark unwatched"})
+	}
+	return actions
+}
+
 func helpColumn(rows []shortcut) string {
 	keyWidth := 0
 	for _, row := range rows {
@@ -28,12 +72,20 @@ func helpColumn(rows []shortcut) string {
 	return strings.Join(lines, "\n")
 }
 
-func (m *Model) helpLines() ([]string, bool) {
-	left := helpColumn([]shortcut{
-		{"", "Navigation"},
-		{"j k  ↓ ↑", "Move down / up"},
-		{"h l  ← →", "Back / open"},
-		{"Backspace", "Go back"},
+func (m *Model) navigationShortcuts() []shortcut {
+	rows := []shortcut{{"", "Navigation"}, {"j k  ↓ ↑", "Move down / up"}}
+	c := m.topColumn()
+	if len(m.columns) > 1 {
+		rows = append(rows, shortcut{"h ←", "Back"}, shortcut{"Backspace", "Back"})
+	}
+	if c != nil && c.selectedItem() != nil {
+		label := "Open"
+		if c.selectedMediaItem() != nil {
+			label = "Play or resume"
+		}
+		rows = append(rows, shortcut{"l →", label})
+	}
+	rows = append(rows, []shortcut{
 		{"g / Home", "First item"},
 		{"G / End", "Last item"},
 		{"PgUp/PgDn", "Move one page"},
@@ -41,28 +93,27 @@ func (m *Model) helpLines() ([]string, bool) {
 		{"", "Search & view"},
 		{"/", "Filter this list"},
 		{"f", "Global search"},
-		{"s", "Sort"},
+	}...)
+	if c != nil && len(c.opts.SortFields) > 0 {
+		rows = append(rows, shortcut{"s", "Sort"})
+	}
+	return append(rows, []shortcut{
 		{"i", "Toggle inspector"},
 		{"b", "Toggle borders"},
 		{"r", "Refresh view"},
 		{"R", "Refresh all"},
-	})
-	right := helpColumn([]shortcut{
-		{"", "Playback"},
-		{"Enter", "Play or resume"},
-		{"p", "Play from start"},
-		{"w", "Mark watched"},
-		{"u", "Mark unwatched"},
-		{"", "Playlists"},
-		{"Space", "Manage playlists"},
-		{"n", "New playlist"},
-		{"x", "Delete or remove"},
-		{"", "General"},
-		{"Esc", "Cancel or close"},
-		{"L", "Log out"},
-		{"q", "Quit"},
-		{"Ctrl+c", "Quit from anywhere"},
-	})
+	}...)
+}
+
+func (m *Model) helpLines() ([]string, bool) {
+	left := helpColumn(m.navigationShortcuts())
+	var rightRows []shortcut
+	if actions := m.actions(); len(actions) > 0 {
+		rightRows = append(rightRows, shortcut{"", "Actions"})
+		rightRows = append(rightRows, actions...)
+	}
+	rightRows = append(rightRows, []shortcut{{"", "General"}, {"L", "Log out"}, {"q", "Quit"}, {"Ctrl+c", "Quit from anywhere"}}...)
+	right := helpColumn(rightRows)
 
 	frameW, frameH := theme.modalStyle.GetFrameSize()
 	rows := max(1, m.height-frameH-2) // blank line and footer

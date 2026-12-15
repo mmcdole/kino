@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mmcdole/kino/internal/media"
 	"github.com/mmcdole/kino/internal/search"
 )
@@ -53,7 +54,7 @@ type listColumn struct {
 	hasContent    bool
 
 	items        []media.ListItem
-	visible      []int // indices into items after sorting and filtering
+	visible      []search.TitleMatch // ranked rows and highlights
 	sortField    sortField
 	sortDir      sortDirection
 	filterActive bool
@@ -150,7 +151,7 @@ func (c *listColumn) selectedItem() media.ListItem {
 	if c.cursor < 0 || c.cursor >= len(c.visible) {
 		return nil
 	}
-	return c.items[c.visible[c.cursor]]
+	return c.items[c.visible[c.cursor].Index]
 }
 
 func (c *listColumn) selectedLibrary() *media.Library {
@@ -237,7 +238,7 @@ func (c *listColumn) selectByID(id string) bool {
 		return true
 	}
 	for pos, idx := range c.visible {
-		if c.items[idx].GetID() == id {
+		if c.items[idx.Index].GetID() == id {
 			c.moveTo(pos)
 			return true
 		}
@@ -263,13 +264,13 @@ func (c *listColumn) scroll() {
 }
 
 func (c *listColumn) rebuild() {
-	order := make([]int, len(c.items))
+	order := make([]search.TitleMatch, len(c.items))
 	for i := range order {
-		order[i] = i
+		order[i].Index = i
 	}
 	if c.sortField != sortDefault {
-		slices.SortStableFunc(order, func(a, b int) int {
-			res := compareItems(c.sortField, c.items[a], c.items[b])
+		slices.SortStableFunc(order, func(a, b search.TitleMatch) int {
+			res := compareItems(c.sortField, c.items[a.Index], c.items[b.Index])
 			if c.sortDir == sortDesc {
 				return -res
 			}
@@ -281,12 +282,12 @@ func (c *listColumn) rebuild() {
 		return
 	}
 	titles := make([]string, len(order))
-	for i, idx := range order {
-		titles[i] = displayTitle(c.items[idx])
+	for i, row := range order {
+		titles[i] = c.rowTitle(c.items[row.Index])
 	}
 	c.visible = search.MatchTitles(c.query, titles)
-	for i, idx := range c.visible {
-		c.visible[i] = order[idx]
+	for i, match := range c.visible {
+		c.visible[i].Index = order[match.Index].Index
 	}
 }
 
@@ -383,7 +384,8 @@ func (c *listColumn) renderContent(style panelStyle) string {
 		if pos == c.cursor {
 			state = style.selection
 		}
-		lines = append(lines, c.renderRow(c.items[c.visible[pos]], state, itemWidth))
+		row := c.visible[pos]
+		lines = append(lines, c.renderRow(c.items[row.Index], row.MatchedIndexes, state, itemWidth))
 	}
 	content := strings.Join(lines, "\n")
 	if c.filterActive {
@@ -393,11 +395,18 @@ func (c *listColumn) renderContent(style panelStyle) string {
 }
 
 func (c *listColumn) renderFilterBar() string {
-	input := c.filterInput.View()
-	if c.query == "" {
-		return input
+	width := max(1, c.width-borderWidth)
+	var count string
+	if c.query != "" {
+		count = fmt.Sprintf(" [%d/%d]", len(c.visible), len(c.items))
+		if width-len(count) < 8 {
+			count = ""
+		}
 	}
-	return input + theme.dimStyle.Render(fmt.Sprintf(" [%d/%d]", len(c.visible), len(c.items)))
+	field := c.filterInput
+	field.Width = max(1, width-len(count)-lipgloss.Width(field.Prompt)-1)
+	field.SetCursor(field.Position())
+	return ansi.Truncate(field.View(), width-len(count), "") + theme.dimStyle.Render(count)
 }
 
 func displayTitle(item media.ListItem) string {

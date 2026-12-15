@@ -10,15 +10,15 @@ import (
 func TestNotifySetsNoticeAndTimer(t *testing.T) {
 	m := &Model{}
 
-	cmd := m.notify(noticeInfo, "hello")
-	if m.notice.Text != "hello" || m.notice.Kind != noticeInfo {
-		t.Fatalf("notice not set: %+v", m.notice)
+	cmd := m.footer.show(noticeInfo, "hello")
+	if m.footer.notice.Text != "hello" || m.footer.notice.Kind != noticeInfo {
+		t.Fatalf("notice not set: %+v", m.footer.notice)
 	}
 	if cmd == nil {
 		t.Fatal("transient notice must return an expiry timer")
 	}
 
-	if cmd := m.notify(noticeAlert, "act now"); cmd != nil {
+	if cmd := m.footer.show(noticeAlert, "act now"); cmd != nil {
 		t.Fatal("alerts must not have expiry timers")
 	}
 }
@@ -27,44 +27,44 @@ func TestNotifySetsNoticeAndTimer(t *testing.T) {
 func TestStaleTimerCannotClearNewerNotice(t *testing.T) {
 	m := &Model{}
 
-	m.notify(noticeInfo, "first")
-	firstSeq := m.noticeSeq
-	m.clearNotice()
+	m.footer.show(noticeInfo, "first")
+	firstSeq := m.footer.seq
+	m.footer.dismiss()
 
-	m.notify(noticeSuccess, "second")
+	m.footer.show(noticeSuccess, "second")
 
-	m.expireNotice(firstSeq) // first notice's timer fires late
-	if m.notice.Text != "second" {
-		t.Fatalf("stale timer cleared newer notice: %+v", m.notice)
+	m.footer.expire(firstSeq) // first notice's timer fires late
+	if m.footer.notice.Text != "second" {
+		t.Fatalf("stale timer cleared newer notice: %+v", m.footer.notice)
 	}
 
-	m.expireNotice(m.noticeSeq) // the right timer clears it
-	if m.notice.Text != "" {
-		t.Fatalf("matching timer failed to clear: %+v", m.notice)
+	m.footer.expire(m.footer.seq) // the right timer clears it
+	if m.footer.notice.Text != "" {
+		t.Fatalf("matching timer failed to clear: %+v", m.footer.notice)
 	}
 }
 
 func TestAlertOutranksTransientNotices(t *testing.T) {
 	m := &Model{}
 
-	m.notify(noticeAlert, "session expired")
+	m.footer.show(noticeAlert, "session expired")
 
-	if cmd := m.notify(noticeSuccess, "Marked watched"); cmd != nil {
+	if cmd := m.footer.show(noticeSuccess, "Marked watched"); cmd != nil {
 		t.Fatal("suppressed notice must not schedule a timer")
 	}
-	if m.notice.Text != "session expired" {
-		t.Fatalf("transient notice displaced an alert: %+v", m.notice)
+	if m.footer.notice.Text != "session expired" {
+		t.Fatalf("transient notice displaced an alert: %+v", m.footer.notice)
 	}
 
 	// Another alert may replace it
-	m.notify(noticeAlert, "library gone")
-	if m.notice.Text != "library gone" {
-		t.Fatalf("alert failed to replace alert: %+v", m.notice)
+	m.footer.show(noticeAlert, "library gone")
+	if m.footer.notice.Text != "library gone" {
+		t.Fatalf("alert failed to replace alert: %+v", m.footer.notice)
 	}
 
 	// Explicit dismiss always works
-	m.clearNotice()
-	if m.notice.Text != "" {
+	m.footer.dismiss()
+	if m.footer.notice.Text != "" {
 		t.Fatal("clearNotice failed")
 	}
 }
@@ -87,8 +87,8 @@ func TestAllOperationErrorsUseAuthenticationAlert(t *testing.T) {
 				msg = watchedMsg{pendingKey: "watch:1", err: media.ErrAuthFailed}
 			}
 			m = updateModel(m, msg)
-			if m.notice.Kind != noticeAlert || m.notice.Text != authFailedStatusMsg {
-				t.Fatalf("%s bypassed error classification: %+v", kind, m.notice)
+			if m.footer.notice.Kind != noticeAlert || m.footer.notice.Text != authFailedStatusMsg {
+				t.Fatalf("%s bypassed error classification: %+v", kind, m.footer.notice)
 			}
 		})
 	}

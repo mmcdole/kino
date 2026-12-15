@@ -62,8 +62,7 @@ type Model struct {
 	summarySeq    uint64
 	cancelSummary context.CancelFunc
 
-	notice    notice
-	noticeSeq int
+	footer footer
 
 	pending    map[string]bool // in-flight mutations and playback launches by target key
 	loggingOut bool
@@ -153,7 +152,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if result.err != nil {
 				m.loggingOut = false
 				m.overlay = overlayNone
-				return m.notifyError("Logout failed", result.err)
+				return m.footer.report("Logout failed", result.err)
 			}
 			m.loggedOut = true
 			m.cancel()
@@ -211,13 +210,13 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		if msg.err != nil {
 			m.overlay = overlayNone
-			return m.notifyError("Loading playlists", msg.err)
+			return m.footer.report("Loading playlists", msg.err)
 		}
 		m.playlistModal.open(msg.memberships, msg.item)
 		m.playlistModal.setWidth(m.width)
 		return nil
 	case clearNoticeMsg:
-		m.expireNotice(msg.Seq)
+		m.footer.expire(msg.Seq)
 		return nil
 	case summaryDebounceMsg:
 		return m.startSummary(msg)
@@ -245,7 +244,7 @@ func (m *Model) handleWatched(msg watchedMsg) tea.Cmd {
 	delete(m.pending, msg.pendingKey)
 	if msg.err != nil {
 		var cmds []tea.Cmd
-		cmds = append(cmds, m.notifyError("Update failed", msg.err))
+		cmds = append(cmds, m.footer.report("Update failed", msg.err))
 		if top := m.topColumn(); top != nil && top.kind != colLibraries {
 			cmds = append(cmds, m.loadColumn(top, forcedLoad))
 		}
@@ -256,7 +255,7 @@ func (m *Model) handleWatched(msg watchedMsg) tea.Cmd {
 	if msg.played {
 		text = "Marked watched: " + msg.item.Title
 	}
-	return m.notify(noticeSuccess, text)
+	return m.footer.show(noticeSuccess, text)
 }
 
 func (m *Model) handlePlaylistAction(msg playlistActionMsg) tea.Cmd {
@@ -270,7 +269,7 @@ func (m *Model) handlePlaylistAction(msg playlistActionMsg) tea.Cmd {
 		}
 	}
 	if msg.err != nil {
-		cmds = append(cmds, m.notifyError("Update failed", msg.err))
+		cmds = append(cmds, m.footer.report("Update failed", msg.err))
 		return tea.Batch(cmds...)
 	}
 	if msg.deleted {
@@ -278,14 +277,14 @@ func (m *Model) handlePlaylistAction(msg playlistActionMsg) tea.Cmd {
 			cmds = append(cmds, m.handleBack())
 		}
 	}
-	cmds = append(cmds, m.notify(noticeSuccess, msg.successText))
+	cmds = append(cmds, m.footer.show(noticeSuccess, msg.successText))
 	return tea.Batch(cmds...)
 }
 
 func (m *Model) handlePlayback(msg playbackMsg) tea.Cmd {
 	delete(m.pending, msg.pendingKey)
 	if msg.err != nil {
-		return m.notifyError("Starting playback", msg.err)
+		return m.footer.report("Starting playback", msg.err)
 	}
-	return m.notify(noticeSuccess, "Launched: "+msg.title)
+	return m.footer.show(noticeSuccess, "Launched: "+msg.title)
 }

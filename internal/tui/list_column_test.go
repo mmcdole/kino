@@ -8,7 +8,10 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/cellbuf"
 	"github.com/mmcdole/kino/internal/media"
+	"github.com/mmcdole/kino/internal/search"
+	"github.com/muesli/termenv"
 )
 
 func TestLibraryCountVisibilityIsIndependentOfActivity(t *testing.T) {
@@ -113,7 +116,7 @@ func TestFilterUsesSortedRowOrder(t *testing.T) {
 	c.replaceItems(testMovies("Go aa", "Other", "Go bb"))
 	c.applySort(sortTitle, sortDesc)
 	c.setFilter("go")
-	if len(c.visible) != 2 || c.visible[0] != 2 || c.visible[1] != 0 {
+	if len(c.visible) != 2 || c.visible[0].Index != 2 || c.visible[1].Index != 0 {
 		t.Fatalf("visible rows = %v, want [2 0]", c.visible)
 	}
 }
@@ -206,13 +209,13 @@ func TestWatchIndicatorsAndYearFit(t *testing.T) {
 		mark   string
 	}{{false, 0, " "}, {false, time.Minute, "▶"}, {true, 0, "✓"}} {
 		item.IsPlayed, item.ViewOffset = tc.played, tc.offset
-		got := ansi.Strip(c.renderRow(item, normalRow, 16))
+		got := ansi.Strip(c.renderRow(item, nil, normalRow, 16))
 		if got != " "+tc.mark+" Pantheon     " {
 			t.Fatalf("partial year or misaligned mark: %q", got)
 		}
 	}
 	c.showWatchStatus = false
-	if got := ansi.Strip(c.renderRow(item, activeRow, 20)); got != "   Pantheon (2022)  " {
+	if got := ansi.Strip(c.renderRow(item, nil, activeRow, 20)); got != "   Pantheon (2022)  " {
 		t.Fatalf("hidden watch indicator or full year: %q", got)
 	}
 }
@@ -227,5 +230,64 @@ func TestHeadingShowsPositionWhenScrolling(t *testing.T) {
 	view := ansi.Strip(c.renderContent(active))
 	if !strings.HasPrefix(view, "   TV") || !strings.Contains(view, "4 / 5") || strings.Contains(view, "more") {
 		t.Fatalf("unexpected column:\n%s", view)
+	}
+}
+
+func TestSearchAndFilterHighlightSameRunes(t *testing.T) {
+	previous := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
+	item := &media.Item{Title: "Amélie", Year: 2001}
+	c := newListColumn("Films", columnConfig{})
+	c.replaceItems([]media.ListItem{&media.Item{Title: "Zulu"}, item})
+	c.applySort(sortTitle, sortAsc)
+	c.setFilter("lie")
+	if len(c.visible) != 1 || c.selectedItem() != item {
+		t.Fatal("wrong sorted result")
+	}
+	row := c.visible[0]
+	modal := newSearchModal()
+	result := search.Result{Entry: search.Entry{Title: item.Title}, MatchedIndexes: row.MatchedIndexes}
+	local := c.renderRow(item, row.MatchedIndexes, activeRow, 30)
+	global := modal.renderResult(result, true, 30)
+	for _, line := range []string{local, global} {
+		buf := cellbuf.NewBuffer(30, 1)
+		cellbuf.SetContent(buf, line)
+		prefix, _, found := strings.Cut(ansi.Strip(line), item.Title)
+		x := lipgloss.Width(prefix)
+		if !found || lipgloss.Width(line) != 30 {
+			t.Fatal(line)
+		}
+		first := buf.Cell(x, 0).Style
+		for i := range 6 {
+			style := buf.Cell(x+i, 0).Style
+			if style.Bg != first.Bg || (style.Fg != first.Fg) != (i >= 3) {
+				t.Fatalf("wrong style at rune %d in %q", i, line)
+			}
+		}
+	}
+	clipped := rowPart{Text: "Amélie", Matches: row.MatchedIndexes}.truncated(5)
+	if len(clipped.Matches) != 0 || clipped.Text != "Am..." {
+		t.Fatalf("highlight leaked into ellipsis: %+v", clipped)
+	}
+	c.clearFilter()
+	for _, row := range c.visible {
+		if len(row.MatchedIndexes) != 0 {
+			t.Fatal("stale highlight")
+		}
+	}
+}
+
+func TestFilterFitsNarrowColumn(t *testing.T) {
+	c := newListColumn("Films", columnConfig{})
+	c.replaceItems(testMovies("Dune", "Arrival"))
+	c.toggleFilter()
+	c.filterInput.SetValue(strings.Repeat("界", 50))
+	c.setFilter(c.filterInput.Value())
+	for _, width := range []int{15, 26, 80} {
+		c.setSize(width, 10)
+		if got := lipgloss.Width(c.renderFilterBar()); got > width-borderWidth {
+			t.Fatalf("filter bar width %d in column %d", got, width)
+		}
 	}
 }

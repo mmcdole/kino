@@ -2,6 +2,7 @@ package tui
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -39,7 +40,6 @@ type styles struct {
 	surfaceText         lipgloss.Style
 	searchMatch         lipgloss.Style
 	selectedText        lipgloss.Style
-	selectedMatch       lipgloss.Style
 }
 
 func newStyles(cfg themeConfig) styles {
@@ -72,7 +72,6 @@ func newStyles(cfg themeConfig) styles {
 	t.surfaceText = t.subtitleStyle.Background(t.surfaceColor)
 	t.searchMatch = t.surfaceAccent.Bold(true)
 	t.selectedText = base.Foreground(t.brightColor).Background(t.highlightColor)
-	t.selectedMatch = t.searchMatch.Background(t.highlightColor)
 	return t
 }
 
@@ -164,7 +163,7 @@ func renderRowParts(parts []rowPart, state rowState, width int) string {
 		if part.Foreground != nil {
 			style = style.Foreground(*part.Foreground).Bold(false)
 		}
-		row.WriteString(style.Render(part.Text))
+		row.WriteString(part.render(style))
 		width -= lipgloss.Width(part.Text)
 	}
 	if width > 0 {
@@ -177,4 +176,52 @@ func renderRowParts(parts []rowPart, state rowState, width int) string {
 type rowPart struct {
 	Text       string
 	Foreground *lipgloss.Color
+	Matches    []int
+}
+
+func (p rowPart) truncated(width int) rowPart {
+	text := truncate(p.Text, width)
+	if len(p.Matches) > 0 && text != p.Text {
+		end := utf8.RuneCountInString(text)
+		if width > 3 {
+			end -= 3
+		} // exclude the ellipsis
+		for len(p.Matches) > 0 && p.Matches[len(p.Matches)-1] >= end {
+			p.Matches = p.Matches[:len(p.Matches)-1]
+		}
+	}
+	p.Text = text
+	return p
+}
+
+// Highlight contiguous runs without changing the selection background.
+func (p rowPart) render(base lipgloss.Style) string {
+	if len(p.Matches) == 0 {
+		return base.Render(p.Text)
+	}
+	accent := base.Foreground(theme.accentColor).Bold(true)
+	var out strings.Builder
+	text := []rune(p.Text)
+	pos := 0
+	for len(p.Matches) > 0 {
+		start := p.Matches[0]
+		if start >= len(text) {
+			break
+		}
+		end := start + 1
+		p.Matches = p.Matches[1:]
+		for len(p.Matches) > 0 && p.Matches[0] == end && end < len(text) {
+			end++
+			p.Matches = p.Matches[1:]
+		}
+		if pos < start {
+			out.WriteString(base.Render(string(text[pos:start])))
+		}
+		out.WriteString(accent.Render(string(text[start:end])))
+		pos = end
+	}
+	if pos < len(text) {
+		out.WriteString(base.Render(string(text[pos:])))
+	}
+	return out.String()
 }

@@ -52,7 +52,7 @@ flowchart LR
 - **Search (`internal/search`):** pre-tokenized in-memory title index and
   word-level fuzzy + subsequence matcher used by both global search (`f`) and
   in-column filtering (`/`). Both rank by score, title length in runes, then
-  input order. Local filters return indexes into the sorted titles.
+  input order. Both return the matched rune positions for highlighting. Local filters map ranked titles back to the sorted column.
   The global index stores display fields and IDs. Opening a result
   selects the current catalog item, so watch updates need no reindexing.
 - **Menu (`internal/menu`):** dmenu/rofi/fuzzel/vicinae line formatting,
@@ -106,6 +106,20 @@ flowchart LR
   loads never flash.
 - **Navigation pruning:** when a parent list refreshes and removes an item that
   opened a child column, orphaned columns are popped and an alert explains why.
+
+### Footer and help
+
+`Model.actions()` returns the shortcuts for the current selection in priority
+order. Help shows the full set. The footer centers up to two hints and drops
+whole hints as space runs out. Activity counts come from the current frame.
+Refresh completion appears beside the library or column it belongs to.
+
+Return `m.footer.show(kind, text)` for a message or `m.footer.report(scope, err)`
+for an operation failure. Batch the returned command with any other work.
+The footer owns the single notice slot and its expiry timer. Info and success
+last three seconds. Errors take precedence for six seconds. Alerts persist
+until Esc or another alert. Cancellation is silent and authentication failures
+become alerts. An older timer cannot clear a newer notice.
 
 ## Mutations
 

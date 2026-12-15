@@ -176,7 +176,7 @@ func (m *Model) handleLibrariesLoaded(msg librariesLoadedMsg) tea.Cmd {
 	forceAll := m.refreshAllPending
 	m.refreshAllPending = false
 	if msg.err != nil {
-		return m.notifyError("Loading libraries", msg.err)
+		return m.footer.report("Loading libraries", msg.err)
 	}
 	m.setLibraries(msg.libs)
 	m.pruneRemovedLibraries()
@@ -195,7 +195,7 @@ func (m *Model) handleLibraryLoaded(msg libraryLoadedMsg) tea.Cmd {
 	}
 	ack := st.finishSync(len(msg.items), msg.err)
 	if msg.err != nil {
-		return m.notifyError("Loading "+m.libraryName(msg.libID), msg.err)
+		return m.footer.report("Loading "+m.libraryName(msg.libID), msg.err)
 	}
 	m.searchIndex.ReplaceLibrary(msg.libID, msg.items)
 	if m.overlay == overlaySearch {
@@ -217,7 +217,7 @@ func (m *Model) handleColumnLoaded(msg columnLoadedMsg) tea.Cmd {
 	}
 	ack := col.load.finish(msg.err)
 	if msg.err != nil {
-		return m.notifyError("Loading "+col.title, msg.err)
+		return m.footer.report("Loading "+col.title, msg.err)
 	}
 	col.replaceItems(msg.items)
 	if msg.kind == colSeasons || msg.kind == colPlaylistItems {
@@ -233,7 +233,7 @@ func (m *Model) handlePlaylistsLoaded(msg playlistsLoadedMsg) tea.Cmd {
 	}
 	ack := st.finishSync(len(msg.items), msg.err)
 	if msg.err != nil {
-		return m.notifyError("Loading playlists", msg.err)
+		return m.footer.report("Loading playlists", msg.err)
 	}
 	for _, c := range m.columns {
 		if c.kind == colPlaylists {

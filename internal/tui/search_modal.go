@@ -269,38 +269,6 @@ func (m *searchModal) renderFooter(l searchLayout) string {
 	return joinSides(left, right, l.width, theme.surfaceColor)
 }
 
-// highlightMatches renders text with matched rune positions highlighted.
-func highlightMatches(text string, matchedIndexes []int, selected bool) string {
-	normal, match := theme.surfaceText, theme.searchMatch
-	if selected {
-		normal, match = theme.selectedText, theme.selectedMatch
-	}
-	if len(matchedIndexes) == 0 {
-		return normal.Render(text)
-	}
-	matchSet := make(map[int]bool, len(matchedIndexes))
-	for _, idx := range matchedIndexes {
-		matchSet[idx] = true
-	}
-
-	var result strings.Builder
-	runes := []rune(text)
-	for i := 0; i < len(runes); {
-		isMatch := matchSet[i]
-		start := i
-		for i < len(runes) && matchSet[i] == isMatch {
-			i++
-		}
-		seg := string(runes[start:i])
-		if isMatch {
-			result.WriteString(match.Render(seg))
-		} else {
-			result.WriteString(normal.Render(seg))
-		}
-	}
-	return result.String()
-}
-
 func (m *searchModal) renderResult(result search.Result, selected bool, width int) string {
 	bg := theme.surfaceColor
 	if selected {
@@ -340,9 +308,13 @@ func (m *searchModal) renderResult(result search.Result, selected bool, width in
 
 	title := strings.NewReplacer("\n", " ", "\r", " ", "\t", " ").Replace(result.Title)
 	titleBudget := max(1, width-prefixW-yearW-2)
-	title = truncate(title, titleBudget)
+	style := theme.surfaceText
+	if selected {
+		style = theme.selectedText
+	}
+	part := rowPart{Text: title, Matches: result.MatchedIndexes}.truncated(titleBudget)
 
-	left := prefix + highlightMatches(title, result.MatchedIndexes, selected)
+	left := prefix + part.render(style)
 	if yearStr == "" {
 		return fillLine(left, width, bg)
 	}

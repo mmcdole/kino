@@ -104,7 +104,8 @@ func TestToggleBordersPreservesLayout(t *testing.T) {
 
 func TestHelpLayout(t *testing.T) {
 	for _, size := range []tea.WindowSizeMsg{{Width: 104, Height: 30}, {Width: 80, Height: 24}, {Width: 40, Height: 24}, {Width: 32, Height: 12}} {
-		m := &Model{ready: true, width: size.Width, height: size.Height}
+		m, _ := summaryModel(t, &media.Item{Title: "Arrival"})
+		updateModel(m, size)
 		key := func(r rune) { m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}) }
 		key('?')
 		var pages string
@@ -119,7 +120,7 @@ func TestHelpLayout(t *testing.T) {
 			pages += ansi.Strip(view)
 			key(' ')
 		}
-		for _, label := range []string{"Navigation", "Search & view", "Playback", "Playlists", "General", "Quit from anywhere"} {
+		for _, label := range []string{"Navigation", "Search & view", "Actions", "General", "Quit from anywhere"} {
 			if !strings.Contains(pages, label) {
 				t.Fatalf("missing %q at %+v:\n%s", label, size, pages)
 			}
@@ -130,7 +131,7 @@ func TestHelpLayout(t *testing.T) {
 			}
 			column := -1
 			for _, line := range strings.Split(pages, "\n") {
-				for _, label := range []string{"Playback", "Playlists", "General"} {
+				for _, label := range []string{"Actions", "General"} {
 					if i := strings.Index(line, label); i >= 0 {
 						x := lipgloss.Width(line[:i])
 						if column >= 0 && x != column {

@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 )
@@ -78,75 +77,6 @@ func (m *Model) renderOverlay() string {
 	default:
 		return ""
 	}
-}
-
-// renderFooter renders a single-line minimal footer.
-//
-// Feedback scopes (see docs/architecture.md and notice.go):
-//   - Row-scoped work (library sync) renders on the row; the footer only
-//     carries a compact activity segment on the right, never full-width text.
-//   - Column-scoped work (loads, refreshes, failures) renders in the column.
-//   - The footer's left side is exclusively the notification slot: transient
-//     events and persistent alerts.
-func (m *Model) renderFooter() string {
-	// Left side: current notification, styled by kind
-	var left string
-	if m.notice.Text != "" {
-		switch m.notice.Kind {
-		case noticeAlert:
-			left = theme.alertStyle.Render(m.notice.Text) + theme.dimStyle.Render("  esc to dismiss")
-		case noticeError:
-			left = theme.errorStyle.Render(m.notice.Text)
-		case noticeSuccess:
-			left = theme.successStyle.Render(m.notice.Text)
-		default:
-			left = theme.dimStyle.Render(m.notice.Text)
-		}
-	}
-
-	// Center section: context-specific hints based on column type
-	var center string
-	if top := m.topColumn(); top != nil {
-		switch top.kind {
-		case colPlaylists:
-			if pl := top.selectedPlaylist(); pl != nil && pl.CanDelete() {
-				center = theme.accentStyle.Render("x") + theme.dimStyle.Render(" Delete")
-			}
-		case colPlaylistItems:
-			if pl := m.currentPlaylist(); pl != nil && pl.CanEdit() {
-				center = theme.accentStyle.Render("x") + theme.dimStyle.Render(" Remove")
-			}
-		}
-	}
-
-	// Right side: compact background-sync segment + "? help" hint
-	right := theme.accentStyle.Render("?") + theme.dimStyle.Render(" help")
-	if n := m.activeSyncCount(); n > 0 {
-		right = renderSpinner(m.spinnerFrame) + theme.dimStyle.Render(fmt.Sprintf(" %d syncing", n)) + "   " + right
-	}
-
-	if pending := len(m.pending); pending > 0 {
-		right = renderSpinner(m.spinnerFrame) + theme.dimStyle.Render(fmt.Sprintf(" %d pending", pending)) + "   " + right
-	}
-
-	// Layout: left + centered hints + right
-	leftWidth := lipgloss.Width(left)
-	centerWidth := lipgloss.Width(center)
-	rightWidth := lipgloss.Width(right)
-
-	totalContent := leftWidth + centerWidth + rightWidth
-	if totalContent >= m.width {
-		// Not enough space - just left + right
-		gap := max(0, m.width-leftWidth-rightWidth)
-		return left + strings.Repeat(" ", gap) + right
-	}
-
-	// Center the hints in available space
-	available := m.width - leftWidth - rightWidth
-	leftPad := (available - centerWidth) / 2
-	rightPad := available - centerWidth - leftPad
-
-	return left + strings.Repeat(" ", leftPad) + center + strings.Repeat(" ", rightPad) + right
 }
 
 // renderLogoutConfirmation renders the logout confirmation modal

@@ -96,7 +96,7 @@ func TestInspectorSmartAndBuiltInPlaylists(t *testing.T) {
 
 	smart := &media.Playlist{ID: "s1", Title: "Unwatched 80s", Smart: true, ItemCount: 14}
 	smartView := ansi.Strip(i.view(smart, inactive))
-	if !strings.Contains(smartView, "Type: Smart List") || !strings.Contains(smartView, "x: Delete Playlist") {
+	if !strings.Contains(smartView, "Type: Smart List") || strings.Contains(smartView, "x: Delete Playlist") {
 		t.Fatalf("unexpected smart list inspector:\n%s", smartView)
 	}
 }

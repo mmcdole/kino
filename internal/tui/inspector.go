@@ -324,8 +324,6 @@ func (i inspector) renderLibraryInspector(lib *media.Library, width int) string 
 		b.WriteString(theme.dimStyle.Render("Browse and manage your playlists"))
 		b.WriteString("\n")
 		b.WriteString(i.renderLibraryStatus(lib.ID))
-		b.WriteString("\n\n")
-		b.WriteString(theme.subtitleStyle.Render("Press Enter to browse"))
 		return b.String()
 	}
 
@@ -347,9 +345,6 @@ func (i inspector) renderLibraryInspector(lib *media.Library, width int) string 
 	b.WriteString("\n")
 
 	b.WriteString(i.renderLibraryStatus(lib.ID))
-
-	b.WriteString("\n")
-	b.WriteString(theme.subtitleStyle.Render("Press Enter to browse"))
 
 	return b.String()
 }
@@ -379,15 +374,6 @@ func (i inspector) renderPlaylistInspector(playlist media.Playlist, width int) s
 	if playlist.Duration > 0 {
 		b.WriteString(theme.dimStyle.Render("Duration: " + formatDuration(playlist.Duration)))
 		b.WriteString("\n")
-	}
-
-	b.WriteString("\n")
-	b.WriteString(theme.subtitleStyle.Render("Press Enter to browse"))
-	b.WriteString("\n")
-	b.WriteString(theme.dimStyle.Render("n: New Playlist"))
-	if playlist.CanDelete() {
-		b.WriteString("\n")
-		b.WriteString(theme.dimStyle.Render("x: Delete Playlist"))
 	}
 
 	return b.String()

@@ -47,6 +47,9 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 	case overlayInput:
 		return m.handleInputModalInput(msg)
 	}
+	if msg.String() == "esc" && m.footer.dismissAlert() {
+		return nil
+	}
 	if top := m.topColumn(); top != nil && top.isFilterTyping() {
 		return top.update(msg)
 	}
@@ -113,10 +116,7 @@ func (m *Model) handleEscape() tea.Cmd {
 		top.clearFilter()
 		return nil
 	}
-	if m.notice.Kind == noticeAlert && m.notice.Text != "" {
-		m.clearNotice()
-		return nil
-	}
+	m.footer.dismiss()
 	return nil
 }
 
@@ -218,7 +218,15 @@ func (m *Model) handlePlay() tea.Cmd {
 }
 
 func (m *Model) notAvailableHere(action string) tea.Cmd {
-	return m.notify(noticeInfo, action+" is not available for this item")
+	return m.footer.show(noticeInfo, action+" is not available for this item")
+}
+
+func (m *Model) playlistTarget(c *listColumn) media.ListItem {
+	target := c.selectedListTarget()
+	if _, show := target.(*media.Show); show && !m.catalog.SupportsShowPlaylists() {
+		return nil
+	}
+	return target
 }
 
 func (m *Model) handlePlaylistModal() tea.Cmd {
@@ -226,12 +234,7 @@ func (m *Model) handlePlaylistModal() tea.Cmd {
 	if top == nil {
 		return nil
 	}
-	var item media.ListItem
-	if m.catalog.SupportsShowPlaylists() {
-		item = top.selectedListTarget()
-	} else if v := top.selectedMediaItem(); v != nil {
-		item = v
-	}
+	item := m.playlistTarget(top)
 	if item == nil {
 		return m.notAvailableHere("Playlists (space)")
 	}
@@ -253,7 +256,7 @@ func (m *Model) handleDelete() tea.Cmd {
 			return nil
 		}
 		if !pl.CanEdit() {
-			return m.notify(noticeInfo, "Smart lists are managed by rules")
+			return m.footer.show(noticeInfo, "Smart lists are managed by rules")
 		}
 		if item := top.selectedListTarget(); item != nil {
 			return m.beginRemoveFromPlaylist(top.id, item.GetID())
@@ -261,13 +264,13 @@ func (m *Model) handleDelete() tea.Cmd {
 	case colPlaylists:
 		if playlist := top.selectedPlaylist(); playlist != nil {
 			if !playlist.CanDelete() {
-				return m.notify(noticeInfo, playlist.Title+" cannot be deleted")
+				return m.footer.show(noticeInfo, playlist.Title+" cannot be deleted")
 			}
 			m.overlay, m.confirmDelete = overlayConfirmDelete, playlist
 			return nil
 		}
 	default:
-		return m.notify(noticeInfo, "Remove (x) only works in playlists")
+		return m.footer.show(noticeInfo, "Remove (x) only works in playlists")
 	}
 	return nil
 }

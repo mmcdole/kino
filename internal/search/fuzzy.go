@@ -39,8 +39,14 @@ func prepareTitle(title string) preparedTitle {
 	}
 }
 
-// MatchTitles returns the indexes of matching titles, best match first.
-func MatchTitles(query string, titles []string) []int {
+// TitleMatch identifies a title and the sorted rune positions that matched.
+type TitleMatch struct {
+	Index          int
+	MatchedIndexes []int
+}
+
+// MatchTitles returns matching titles, best match first.
+func MatchTitles(query string, titles []string) []TitleMatch {
 	q := prepareQuery(query)
 	if len(q.tokens) == 0 {
 		return nil
@@ -52,11 +58,11 @@ func MatchTitles(query string, titles []string) []int {
 		}
 	}
 	slices.SortFunc(matches, compareMatches)
-	indexes := make([]int, len(matches))
+	results := make([]TitleMatch, len(matches))
 	for i, m := range matches {
-		indexes[i] = m.index
+		results[i] = TitleMatch{Index: m.index, MatchedIndexes: m.positions}
 	}
-	return indexes
+	return results
 }
 
 func compareMatches(a, b match) int {
