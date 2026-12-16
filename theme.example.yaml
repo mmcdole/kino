@@ -1,0 +1,22 @@
+# Kino embeds these defaults. Copy only the settings you want to change
+# into theme.yaml beside config.yaml, then restart Kino.
+
+borders: false    # Show column borders at startup. Press b to toggle them.
+
+# Choose one printable character per marker, each one terminal cell wide.
+watched: "✓"      # Finished items
+in_progress: "▶"  # Items with saved progress
+
+# Quote hex colors so YAML preserves the leading #.
+# The browser uses your terminal's background.
+colors:
+  bright: "#E6E6E6"            # Titles and selected text
+  text: "#A6A6A6"              # List entries and summaries
+  muted: "#808080"             # Years, counters and secondary hints
+  accent: "#E5A00D"            # Focus, shortcuts and search matches
+  selection: "#383838"         # Selected row in the active column
+  parent_selection: "#292929"  # Selected rows in ancestor columns
+  surface: "#262626"           # Dialog background
+  info: "#A6A6A6"              # SHOW label in global search
+  success: "#46B887"           # Success notices and refresh confirmations
+  error: "#F06464"             # Errors and alerts

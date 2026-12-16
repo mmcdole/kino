@@ -2,7 +2,6 @@ package tui
 
 import (
 	"bytes"
-	_ "embed"
 	"fmt"
 	"io"
 	"regexp"
@@ -10,11 +9,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/mmcdole/kino"
 	"go.yaml.in/yaml/v3"
 )
-
-//go:embed theme.yaml
-var defaultTheme []byte
 
 type themeConfig struct {
 	Borders    bool                      `yaml:"borders"`
@@ -27,7 +24,7 @@ var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 func parseTheme(data []byte) (themeConfig, error) {
 	var cfg themeConfig
-	if err := yaml.Unmarshal(defaultTheme, &cfg); err != nil {
+	if err := yaml.Unmarshal([]byte(kino.DefaultTheme), &cfg); err != nil {
 		return cfg, err
 	}
 	colors := cfg.Colors

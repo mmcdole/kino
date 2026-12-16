@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="200" viewBox="0 0 880 200">
+  <title>Kino default theme</title>
+  <rect width="880" height="200" rx="10" fill="#1D1F21"/>
+  <g font-family="Menlo, monospace" font-size="14" fill="#E6E6E6">
+    <g transform="translate(20 18)">
+      <rect width="155" height="26" rx="4" fill="#E6E6E6" stroke="#FFFFFF" stroke-opacity=".18"/>
+      <text y="47">bright</text>
+      <text y="66" fill="#A6A6A6">#E6E6E6</text>
+    </g>
+    <g transform="translate(191 18)">
+      <rect width="155" height="26" rx="4" fill="#A6A6A6" stroke="#FFFFFF" stroke-opacity=".18"/>
+      <text y="47">text</text>
+      <text y="66" fill="#A6A6A6">#A6A6A6</text>
+    </g>
+    <g transform="translate(362 18)">
+      <rect width="155" height="26" rx="4" fill="#808080" stroke="#FFFFFF" stroke-opacity=".18"/>
+      <text y="47">muted</text>
+      <text y="66" fill="#A6A6A6">#808080</text>
+    </g>
+    <g transform="translate(533 18)">
+      <rect width="155" height="26" rx="4" fill="#E5A00D" stroke="#FFFFFF" stroke-opacity=".18"/>
+      <text y="47">accent</text>
+      <text y="66" fill="#A6A6A6">#E5A00D</text>
+    </g>
+    <g transform="translate(704 18)">
+      <rect width="155" height="26" rx="4" fill="#A6A6A6" stroke="#FFFFFF" stroke-opacity=".18"/>
+      <text y="47">info</text>
+      <text y="66" fill="#A6A6A6">#A6A6A6</text>
+    </g>
+    <g transform="translate(20 108)">
+      <rect width="155" height="26" rx="4" fill="#383838" stroke="#FFFFFF" stroke-opacity=".18"/>
+      <text y="47">selection</text>
+      <text y="66" fill="#A6A6A6">#383838</text>
+    </g>
+    <g transform="translate(191 108)">
+      <rect width="155" height="26" rx="4" fill="#292929" stroke="#FFFFFF" stroke-opacity=".18"/>
+      <text y="47">parent_selection</text>
+      <text y="66" fill="#A6A6A6">#292929</text>
+    </g>
+    <g transform="translate(362 108)">
+      <rect width="155" height="26" rx="4" fill="#262626" stroke="#FFFFFF" stroke-opacity=".18"/>
+      <text y="47">surface</text>
+      <text y="66" fill="#A6A6A6">#262626</text>
+    </g>
+    <g transform="translate(533 108)">
+      <rect width="155" height="26" rx="4" fill="#46B887" stroke="#FFFFFF" stroke-opacity=".18"/>
+      <text y="47">success</text>
+      <text y="66" fill="#A6A6A6">#46B887</text>
+    </g>
+    <g transform="translate(704 108)">
+      <rect width="155" height="26" rx="4" fill="#F06464" stroke="#FFFFFF" stroke-opacity=".18"/>
+      <text y="47">error</text>
+      <text y="66" fill="#A6A6A6">#F06464</text>
+    </g>
+  </g>
+</svg>

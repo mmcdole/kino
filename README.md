@@ -93,15 +93,16 @@ If no media player is found, Kino returns an error prompting you to install mpv 
 
 ### Appearance
 
-Create `theme.yaml` beside your active `config.yaml` (usually `~/.config/kino/theme.yaml`) and restart Kino. Include only the settings you want to change. The [built-in theme](internal/tui/theme.yaml) lists every color and default.
+Kino uses [theme.example.yaml](theme.example.yaml) as its built-in theme. To customize it, create `theme.yaml` beside your active `config.yaml` (usually `~/.config/kino/theme.yaml`) and restart Kino. Include only the settings you want to change.
+
+![Kino’s default colors, labeled with their theme keys and hex values](docs/theme.svg)
+
+For example, to start with borders and use a blue accent, add these settings to `theme.yaml`.
 
 ```yaml
 borders: true
-watched: "✓"
-in_progress: ">"
 colors:
-  accent: "#E5A00D"
-  selection: "#383838"
+  accent: "#80BFFF"
 ```
 
 Kino starts borderless by default. Press `b` to toggle column borders for this session. The browser uses your terminal background. Quote `#RRGGBB` colors so YAML preserves them.
